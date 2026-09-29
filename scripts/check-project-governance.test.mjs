@@ -115,8 +115,8 @@ test('reject weakening of new-project Git requirements and repository boundaries
   }
 });
 
-test('reject loss of single-agent, item confirmation and scope boundaries', () => {
-  for (const rule of ["只有用户明确允许，才可开启子 Agent", "默认等待当前可体验模块的试用反馈", "请更换到新的会话窗口", "只修改规则时不启动业务开发"]) {
+test('reject loss of single-agent, continuous progress and scope boundaries', () => {
+  for (const rule of ["只有用户明确允许，才可开启子 Agent", "默认连续推进已授权工作，不等待模块确认或用户试用", "用户自主决定何时介入", "模块、阶段完成或出现阻塞时主动报告进度", "换会话由用户自主决定", "产品内业务确认保持原边界", "只修改规则时不启动业务开发"]) {
     rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
   }
 });
