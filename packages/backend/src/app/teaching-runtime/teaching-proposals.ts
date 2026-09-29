@@ -24,7 +24,7 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
       parameters: { type: 'object', additionalProperties: false,
         properties: schedule ? {
           day: { type: 'string', description: '北京时间 YYYY-MM-DD；单次必填，每周可省略由可信时钟计算最近一次' }, start: { type: 'string', description: 'HH:mm' }, end: { type: 'string', description: 'HH:mm' },
-          location: { type: 'string', description: '未提供可省略，显示待补充，不阻塞排课' }, participants: { type: 'array', items: { type: 'string' } }, format: { type: 'string', enum: ['一对一', '小班'], description: '可省略，一人默认一对一，多人默认小班' },
+          location: { type: 'string', description: '未提供可省略，显示待补充，不阻塞排课' }, participants: { type: 'array', description: '本教师的学生 ID 数组，必须先调用 students.list/get 获取 id，不能传姓名或编造编号', items: { type: 'string' } }, format: { type: 'string', enum: ['一对一', '小班'], description: '教师明确形式时保留；小班可暂时只有一人。未明确时，一人默认一对一，多人默认小班' },
           recurrence: { type: 'string', enum: ['once', 'weekly'] },
           weekdays: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 }, description: '每周的星期，周一1至周日7；未传时从明确day推定' },
           endDate: { type: 'string', description: '每周重复的可选结束日期 YYYY-MM-DD；未提供不要追问或编造' }, note: { type: 'string' },

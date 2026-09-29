@@ -55,6 +55,24 @@ async function continueTask(
 }
 
 describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
+  it('answers a new unsupported request locally despite prior teaching work, with no model or tools', async () => {
+    const value = await received('补录合成学生之前两次课');
+    const old = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver: createSyntheticTeachingRuntime({ actions: [{ type: 'pause' }] }) });
+    await old.run({ teacherId: TEACHER, taskId: value.taskId });
+    const receipt = await continueTask(value.tasks, value.taskId, '写一个高一物理第一章的教学ppt讲稿', 'scope-ppt-test');
+    const driver = createSyntheticTeachingRuntime({ actions: [{ type: 'reply', content: '不得调用模型' }] });
+    const run = vi.spyOn(driver, 'run');
+    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver });
+    expect((await runner.run({ teacherId: TEACHER, taskId: value.taskId })).ok).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+    const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: receipt.receipt.executionId } });
+    expect(cipher.tryDecrypt(execution.reply!)).toContain('暂不在范围内');
+    expect(await prisma.stepReceipt.count({ where: { executionId: execution.id } })).toBe(0);
+    const after = await prisma.taskRuntime.findUniqueOrThrow({ where: { id: value.taskId } });
+    expect(after.dshSessionRef).toBeNull();
+    expect(after.dshCheckpoint).toBeNull();
+    expect(after.contextEpoch).toBe(1);
+  });
   it('persists a server session reference and encrypted checkpoint before finish', async () => {
     const value = await received();
     const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver: createSyntheticTeachingRuntime({ actions: [{ type: 'reply', content: '已完成合成教学查询。' }] }) });

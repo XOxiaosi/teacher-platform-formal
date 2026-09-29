@@ -133,7 +133,7 @@ export function createSchedulingWebService(options: SchedulingWebServiceOptions)
     if (!value.location?.trim()) return err(validationError('地点不能为空', 'location'));
     const ids = unique(value.participants);
     if (value.format !== '一对一' && value.format !== '小班') return err(validationError('课程形式无效', 'format'));
-    if ((value.format === '一对一' && ids.length !== 1) || (value.format === '小班' && ids.length < 2)) return err(validationError('参与人数量不符合课程形式', 'participants'));
+    if ((value.format === '一对一' && ids.length !== 1) || ids.length === 0) return err(validationError('参与人数量不符合课程形式', 'participants'));
     const owned = await prisma.student.count({ where: { teacherId, id: { in: ids } } });
     return owned === ids.length ? ok(undefined) : err(notFound('学生不存在'));
   }

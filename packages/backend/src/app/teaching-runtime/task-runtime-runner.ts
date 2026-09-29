@@ -1,6 +1,7 @@
 import { registerTeachingProposals } from './teaching-proposals.js';
 import type { ActionTokenSigner } from '../../features/pending-action/index.js';
 import { createHash } from 'node:crypto';
+import { assessTeachingRequest } from './teaching-request-policy.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, ok, type CommonError, type Result } from '@teacher-platform/contracts';
 import {
@@ -389,6 +390,25 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         // lease to a driver that would otherwise begin model work or await a
         // future abort event that has already happened.
         if (monitor.lost) return failed(runtimeFailure('教学任务租约已丢失，拒绝启动运行器', false));
+        const message = decryptFieldValue(options.cipher, userTurn.content);
+        const history = conversationHistory(snapshot.conversation.turns, userTurn, options.cipher);
+        const policy = assessTeachingRequest(message, history);
+        if (policy.reply) {
+          // A locally answered turn is absent from DSH persistence. A later
+          // explicit continuation must seed a fresh session from platform
+          // history, rather than resume a stale pre-answer checkpoint.
+          if (snapshot.dshSessionRef) {
+            const reset = await db.taskRuntime.updateMany({ where: { id: snapshot.id, teacherId: input.teacherId,
+              currentExecutionId: claimed.executionId, leaseToken: claimed.lease.leaseToken, leaseEpoch: claimed.lease.leaseEpoch },
+            data: { dshSessionRef: null, dshCheckpoint: Prisma.DbNull, contextEpoch: { increment: 1 } } });
+            if (reset.count !== 1) return failed(runtimeFailure('任务上下文已改变', false));
+          }
+          await monitor.stop();
+          if (monitor.lost) return err(internalError('教学任务租约已丢失'));
+          const finished = await options.tasks.finish({ ...claimed.lease, executionId: claimed.executionId,
+            status: 'succeeded', reply: policy.reply });
+          return finished.ok ? ok({ status: 'succeeded', executionId: claimed.executionId }) : err(finished.error);
+        }
         const registry = createTeachingRegistry(getClient);
         if (options.actionTokenSigner) registerTeachingProposals(registry, { getClient, teacherId: input.teacherId,
           conversationId: snapshot.conversationId, signer: options.actionTokenSigner, cipher: options.cipher });
@@ -396,11 +416,11 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           teacherId: input.teacherId,
           taskId: snapshot.id,
           executionId: execution.id,
-          message: decryptFieldValue(options.cipher, userTurn.content),
+          message,
           sessionRef: snapshot.dshSessionRef,
           contextEpoch: snapshot.contextEpoch,
           checkpoint,
-          history: conversationHistory(snapshot.conversation.turns, userTurn, options.cipher),
+          history,
           tools: stepBoundTools(
             createTeachingQueryTools(registry, input.teacherId),
             claimed,

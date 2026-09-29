@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
+import { assessTeachingRequest, scopedTeachingTools } from './teaching-request-policy.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { err, ok, type Result } from '@teacher-platform/contracts';
@@ -119,7 +120,9 @@ export const REAL_DSH_WRITE_TOOL_NAMES = new Set(['students.create', 'scheduling
 function wireToolName(name: string): string { return name.replaceAll('.', '_'); }
 
 function safeToolDefinitions(input: TeachingRuntimeInput): ToolDefinition[] {
+  const allowed = new Set(scopedTeachingTools(input.tools.definitions.map(tool => tool.name), assessTeachingRequest(input.message, input.history)));
   return input.tools.definitions
+    .filter(definition => allowed.has(definition.name))
     .filter((definition) => (definition.sideEffect === 'read'
       || REAL_DSH_WRITE_TOOL_NAMES.has(definition.name) && definition.sideEffect === 'create')
       && definition.confirmation !== 'required')

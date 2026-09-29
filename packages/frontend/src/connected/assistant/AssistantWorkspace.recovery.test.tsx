@@ -20,6 +20,20 @@ beforeEach(() => {
 });
 
 describe('persistent conversation recovery', () => {
+  it('collapses step failures and final failure into one explanation after reload', async () => {
+    api.turns.mockResolvedValue({ items: [userTurn('scope-user', '合成请求'), ...['step-a', 'step-b', 'failure'].map(id => ({
+      id, conversationId: 'persistent', taskId: 'failed-task', executionId: 'execution-a', kind: 'error',
+      createdAt: '2026-09-15T12:01:00Z', stage: 'tool', error: { code: 'VALIDATION_ERROR', message: '参与名单与课程形式不一致' },
+      retryable: false, retryAction: 'none', completedToolCallIds: [],
+    }))], previousCursor: null });
+    const transport = { ...makeTransport(), runtimeAvailability: 'available' as const };
+    transport.getTasks.mockResolvedValue([{ id: 'failed-task', status: 'failed', summary: '' }]);
+    render(<AssistantWorkspace teacherId="teacher-a" transport={transport} />);
+    expect(await screen.findByText('本次有操作未完成：参与名单与课程形式不一致')).toBeInTheDocument();
+    expect(screen.getAllByText(/参与名单与课程形式不一致/)).toHaveLength(1);
+    expect(screen.queryByText(/没有生成回复/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/本次 AI 回复未完成/)).not.toBeInTheDocument();
+  });
   it('keeps input while AI is unavailable, blocks click and Enter, and sends only after service recovers', async () => {
     const transport = { ...makeTransport(), runtimeAvailability: 'unavailable' as const };
     transport.sendMessage.mockResolvedValue({ accepted: true, task: { id: 'new-task', status: 'queued', summary: '' } });

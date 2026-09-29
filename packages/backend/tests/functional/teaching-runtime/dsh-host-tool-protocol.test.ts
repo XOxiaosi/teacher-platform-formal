@@ -1,6 +1,6 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { createHostToolBridge, parseHostRequest, startHostProtocol, TEACHING_SYSTEM_PROMPT } from '../../../../../scripts/dsh-teaching-host.js';
+import { createHostToolBridge, parseHostRequest, startHostProtocol, TEACHING_SYSTEM_PROMPT, summarizeDshTurn, compatibleHistory } from '../../../../../scripts/dsh-teaching-host.js';
 import type { DshHostRunRequest, DshHostToolCall } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 
 const request: DshHostRunRequest = {
@@ -68,12 +68,39 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     await expect(pending).rejects.toThrow('DSH_TOOL_PROTOCOL_REJECTED');
     expect(bridge.pendingCount).toBe(0);
   });
-  it('redacts platform errors and fails the invocation even if the model recovers', async () => {
+  it('redacts unknown platform details without poisoning an explanation after a business rejection', async () => {
     const bridge = createHostToolBridge(request, vi.fn());
     const pending = bridge.execute('students.balance', {});
     bridge.receive({ ...response(), result: { ok: false, error: { code: 'NOT_FOUND', message: 'sensitive-original' } } });
-    await expect(pending).rejects.toThrow('TEACHING_QUERY_DENIED');
-    expect(bridge.failed).toBe(true);
+    await expect(pending).rejects.toThrow('未找到');
+    expect(bridge.failed).toBe(false);
+  });
+  it('preserves an actionable validation error instead of inventing a permission denial', async () => {
+    const bridge = createHostToolBridge(request, vi.fn());
+    const pending = bridge.execute('students.balance', {});
+    bridge.receive({ ...response(), result: { ok: false, error: { code: 'VALIDATION_ERROR', field: 'parameters', message: '参与名单与课程形式不一致' } } });
+    await expect(pending).rejects.toThrow('参与名单与课程形式不一致');
+    expect(bridge.failed).toBe(false);
+  });
+  it('retains the final explanation after tool failure and counts cached input exactly once', () => {
+    const result = summarizeDshTurn([
+      { type: 'assistant/message', data: { usage: { inputTokens: 10, cacheReadTokens: 90, outputTokens: 20 }, message: { content: [] } } },
+      { type: 'tool/call' }, { type: 'tool/result', data: { error: { code: 'VALIDATION_ERROR' } } },
+      { type: 'assistant/message', data: { usage: { inputTokens: 5, cacheReadTokens: 95, outputTokens: 30 }, message: { content: [{ type: 'text', text: '课程未保存，请核对名单。' }] } } },
+      { type: 'turn/end', data: { reason: { kind: 'completed' } } },
+    ], false);
+    expect(result).toMatchObject({ outcome: 'waiting_input', reply: expect.stringContaining('课程未保存，请核对名单。'), inputTokens: 200, outputTokens: 50, modelCalls: 2 });
+    expect(result.reply).toContain('部分操作未完成');
+  });
+  it('can resume a completed explanation after a business error without repeating its tools', () => {
+    const events = [
+      { seq: 1, type: 'user/message', data: { content: [{ type: 'text', text: '安排课程' }], teachingExecutionId: 'one' } },
+      { seq: 2, type: 'tool/result', data: { error: { code: 'VALIDATION_ERROR' } } },
+      { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '课程未保存，请核对名单。' }] } } },
+      { seq: 4, type: 'turn/end', data: { reason: { kind: 'completed' } } },
+    ];
+    expect(compatibleHistory([{ role: 'user', content: '安排课程' },
+      { role: 'assistant', content: summarizeDshTurn(events, false).reply! }], events)).toBe(true);
   });
   it('honors abort, EOF and reply timeout without leaving pending calls', async () => {
     const controller = new AbortController(); const aborted = createHostToolBridge(request, vi.fn());

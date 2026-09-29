@@ -60,7 +60,7 @@ export function parseCreateCandidate(action: CreateAction, raw: unknown, now?: D
       || !a.participants.length || new Set(a.participants).size !== a.participants.length) return invalid('请明确不重复的参与学生名单');
   const format = a.format ?? (a.participants.length === 1 ? '一对一' : '小班');
   if (format !== '一对一' && format !== '小班') return invalid('课程形式必须为一对一或小班');
-  if (format === '一对一' ? a.participants.length !== 1 : a.participants.length < 2) return invalid('参与名单与课程形式不一致');
+  if (format === '一对一' && a.participants.length !== 1) return invalid('参与名单与课程形式不一致');
   if (a.note !== undefined && (typeof a.note !== 'string' || a.note.length > 1000)) return invalid('备注过长或格式无效');
   const base: WebFields & { kind: 'schedule' } = { kind: 'schedule', day, start: a.start, end: a.end, location: typeof a.location === 'string' && a.location.trim() ? a.location.trim() : '待补充',
     participants: [...a.participants].sort(), format, note: typeof a.note === 'string' ? a.note.trim() : '' };

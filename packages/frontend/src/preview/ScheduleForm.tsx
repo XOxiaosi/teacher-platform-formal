@@ -53,7 +53,7 @@ function validateFields(schedule: Schedule) {
   if (!schedule.location.trim()) return '地点不能为空。';
   if (schedule.end <= schedule.start) return '结束时间必须晚于开始时间。';
   if (schedule.format === '一对一' && schedule.participants.length !== 1) return '一对一需选择 1 位参与人。';
-  if (schedule.format === '小班' && schedule.participants.length < 2) return '小班至少选择 2 位参与人。';
+  if (schedule.format === '小班' && schedule.participants.length < 1) return '小班至少选择 1 位参与人。';
   return '';
 }
 

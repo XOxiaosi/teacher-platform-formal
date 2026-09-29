@@ -131,6 +131,16 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
     expect(await prisma.schedule.count({ where: { teacherId: s.teacherId } })).toBe(1);
   });
 
+  it('preserves an explicitly requested small group with one child through confirmation, without charging', async () => {
+    const s = await setup();
+    expect((await s.prepare('scheduling.prepare', { day: '2090-09-23', start: '10:00', end: '12:00',
+      participants: [s.students[0].id], format: '小班', recurrence: 'once' })).result.ok).toBe(true);
+    const { input } = await s.card();
+    expect((await s.confirm.confirm(input)).ok).toBe(true);
+    expect(await prisma.schedule.findFirst({ where: { teacherId: s.teacherId } })).toMatchObject({ classFormat: 'small_group' });
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId } })).toBe(0);
+  });
+
   it('prepares and confirms a memo with no invented reminder time', async () => {
     const s = await setup();
     expect((await s.prepare('memos.prepare', { title: '联系家长', content: '周一下午联系合成甲的家长，具体时间待定' })).result.ok).toBe(true);

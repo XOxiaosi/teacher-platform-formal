@@ -36,6 +36,16 @@ const MAX_FRAME_BYTES = 1024 * 1024;
 function wireToolName(name: string): string { return name.replaceAll('.', '_'); }
 function object(value: unknown): value is Record<string, any> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value); }
 function protocolError() { return new Error('DSH_TOOL_PROTOCOL_REJECTED'); }
+function businessError(error: { code: string; message: string }): Error {
+  // Preserve actionable public validation; never pass arbitrary internal text.
+  const publicMessages = new Set(['参与名单与课程形式不一致', '参与学生不存在', '请明确不重复的参与学生名单',
+    '请补充同一天内有效的开始和结束时间', '请提供具体日期，或每周星期以准备最近一次上课的确认卡']);
+  const message = publicMessages.has(error.message) ? error.message
+    : error.code === 'NOT_FOUND' ? '未找到可操作的教学资料，请先查询并使用返回的学生编号。'
+      : error.code === 'VALIDATION_ERROR' ? '参数不符合要求，请核对本轮提供的信息，不要原样重复调用。'
+        : '本次工具未能完成，请向教师说明并停止这项操作，不要改为备忘。';
+  return new Error(`${error.code}: ${message}`);
+}
 
 export function parseHostRequest(value: unknown): HostRequest {
   if (!object(value) || ['sessionId', 'executionId', 'message', 'model'].some(key => typeof value[key] !== 'string' || !value[key].trim())
@@ -96,7 +106,7 @@ export function createHostToolBridge(request: HostRequest, write: (frame: DshHos
       pending.delete(frame.callId);
       item.cleanup();
       if (frame.result.ok) item.resolve(frame.result.value);
-      else { failed = true; item.reject(new Error('TEACHING_QUERY_DENIED')); }
+      else item.reject(businessError(frame.result.error));
     },
     close() { if (pending.size) fail(); else closed = true; },
     fail,
@@ -115,7 +125,7 @@ function textFromMessage(message: any): string {
     .join('');
 }
 
-function compatibleHistory(expected: HostRequest['history'], events: any[]) {
+export function compatibleHistory(expected: HostRequest['history'], events: any[]) {
   // Compare platform turns, not internal model/tool chatter. A retry appends
   // another DSH attempt for the same execution, but remains one platform turn.
   const executions = new Map<string, Array<{ role: string; content: string }>>();
@@ -124,11 +134,8 @@ function compatibleHistory(expected: HostRequest['history'], events: any[]) {
     const next = userEvents[index + 1];
     const turn = events.filter(event => event.seq > user.seq && (!next || event.seq < next.seq));
     const end = turn.find(event => event.type === 'turn/end');
-    const failed = turn.some(event => event.type === 'tool/result' && (event.data?.error
-      || event.data?.message?.content?.some((block: any) => block?.type === 'tool-result' && block.isError)));
-    const assistant = turn.findLast(event => event.type === 'assistant/message');
     const items = [{ role: 'user', content: textFromMessage(user.data?.message ?? user.data) }];
-    const reply = end?.data?.reason?.kind === 'completed' && !failed ? textFromMessage(assistant?.data?.message) : '';
+    const reply = end?.data?.reason?.kind === 'completed' ? summarizeDshTurn(turn, false).reply ?? '' : '';
     if (reply) items.push({ role: 'assistant', content: reply });
     executions.set(user.data?.teachingExecutionId ?? `legacy:${user.seq}`, items);
   }
@@ -139,14 +146,39 @@ function compatibleHistory(expected: HostRequest['history'], events: any[]) {
 
 export const TEACHING_SYSTEM_PROMPT = [
   '你是教师平台的教学助手，只处理教学记录、学生、课程、课时和家长反馈相关工作。',
-  '信息足够就调用工具推进，先接续同一会话的目标和已知事实；不让教师重报，不反复口头确认后再准备确认卡。',
+  '以当前最后一条教师消息为本轮唯一目标。历史仅用来补充这个目标所需事实；教师换话题时立即停止旧任务，不主动续做历史未完成事项。只有明确继续原事项或补充原事项信息时才接续，不让教师重报已有事实。',
+  '课件/PPT/讲稿/教案生成、通用学科问答、出题批改、投资、娱乐及通用编程不在范围内；简短说明可支持的教学管理事项并结束，不生成内容，不查询学生、不执行旧任务、不准备备忘。必要的平台使用说明可以回答。',
+  '备忘仅用于教师本轮明确要求记待办或提醒；排课、补课、扣课失败或工具能力不足时，说明具体未完成事项，不自行改成备忘。不能执行的业务不得宣称已完成。',
   '教师明确新增并提供姓名和年级时，先查已有名单再创建；已有学生直接复用，不重复建档。',
   '排课支持仅一次和每周重复，使用 scheduling.prepare 直接准备一张确认卡。教师已给出星期、时间和名单就足够：每周未给起始日期时传 weekdays，让工具按北京时间建议最近未开始的一次；地点可待补，结束日期可省略，一人默认一对一、多人默认小班。将具体日期、名单和默认值展示给教师修改确认，不为这些默认项额外追问。',
-  '只对学生归属不明、缺少开始结束时间或实质冲突等无法继续的事项追问；不编造学生事实、地点、金额或课时。排课不需要教学内容。',
+  '只对学生归属不明、缺少开始结束时间或实质冲突等无法继续的事项追问；不编造学生事实、地点、金额或课时。排课不需要教学内容。participants 必须使用 students.list/get 返回的学生 ID，不得传姓名。教师明确小班时保留小班，即使目前只有一个孩子。',
+  '工具返回参数错误时按具体原因核对，不能把它说成权限不足；同样参数不重复尝试，信息不足就向教师说明。错误后的解释必须保留，逐项写明未保存和待确认。',
   '排课和备忘确认卡只是待确认，教师确认后才保存，不得自行确认。严格区分排课和完课：保存单次或每周排期均不扣课，不得把排课确认说成扣课。',
   '逐项说明已保存、待补、待确认或失败，以工具实际回执为准；能力以本轮工具为准，不沿用历史回复的旧限制。不要谎称完成或让教师换运行环境。',
   '用教师能理解的姓名和状态表达，避免暴露内部 ID、active 等技术字段。',
 ].join('\n');
+
+/** Summarize the actual model/tool turn, including cache hits and partial failure. */
+export function summarizeDshTurn(events: any[], protocolFailed: boolean) {
+  const assistants = events.filter(event => event.type === 'assistant/message');
+  const attempts = events.filter(event => event.type === 'assistant/attempt');
+  const known = attempts.length === 0 && assistants.every(event =>
+    [event.data?.usage?.inputTokens, event.data?.usage?.outputTokens, event.data?.usage?.cacheReadTokens ?? 0]
+      .every(value => Number.isSafeInteger(value) && value >= 0));
+  const toolFailed = events.some(event => event.type === 'tool/result' && (event.data?.error
+    || event.data?.message?.content?.some((block: any) => block?.type === 'tool-result' && block.isError)));
+  const reason = events.findLast(event => event.type === 'turn/end')?.data?.reason?.kind;
+  const reply = textFromMessage(assistants.at(-1)?.data?.message) || null;
+  const outcome: HostResult['outcome'] = protocolFailed ? 'failed'
+    : reason === 'completed' ? toolFailed ? 'waiting_input' : 'completed'
+      : reason === 'cancelled' ? 'cancelled' : reason === 'error' ? 'failed' : 'outcome_unknown';
+  return { outcome, reply: protocolFailed ? null : toolFailed && reply
+    ? `部分操作未完成或结果待核对，请以各项保存回执为准。\n\n${reply}` : reply,
+    modelCalls: assistants.length + attempts.length,
+    inputTokens: known ? assistants.reduce((sum, event) => sum + event.data.usage.inputTokens + (event.data.usage.cacheReadTokens ?? 0), 0) : null,
+    outputTokens: known ? assistants.reduce((sum, event) => sum + event.data.usage.outputTokens, 0) : null,
+    toolCalls: events.filter(event => event.type === 'tool/call').length };
+}
 
 export async function runDshHost(root: string, request: HostRequest, bridge: ReturnType<typeof createHostToolBridge>, load: ModuleLoader = loadFrom(root)): Promise<HostResult> {
   const { Context } = await load('vendor/cordis/src/index.ts');
@@ -241,9 +273,7 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
         const ending = initial.find((event: any) => event.seq > prior.seq && event.type === 'turn/end');
         const priorEvents = initial.filter((event: any) => event.seq >= prior.seq && (!ending || event.seq <= ending.seq));
         const uncertain = priorEvents.some((event: any) => event.type === 'tool/result' && event.data?.error?.code === 'TOOL_OUTCOME_UNKNOWN');
-        const failed = priorEvents.some((event: any) => event.type === 'tool/result' && (event.data?.error
-          || event.data?.message?.content?.some((block: any) => block?.type === 'tool-result' && block.isError)));
-        if (ending?.data?.reason?.kind === 'completed' && !failed) { replayed = true; startSeq = prior.seq; }
+        if (ending?.data?.reason?.kind === 'completed' && !uncertain) { replayed = true; startSeq = prior.seq; }
         else if (!ending || uncertain) return unknown(Math.max(0, initial.length - 1));
       }
       if (!replayed) {
@@ -258,33 +288,11 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
       const pendingEvents = handle.agent.session.snapshotEvents(0).filter((event: any) => event.seq >= startSeq);
       const ending = pendingEvents.find((event: any) => event.type === 'turn/end');
       const events = pendingEvents.filter((event: any) => !ending || event.seq <= ending.seq);
-      const assistantEvents = events.filter((event: any) => event.type === 'assistant/message');
-      const lastAssistant = assistantEvents.at(-1) as any;
-      const end = events.findLast((event: any) => event.type === 'turn/end') as any;
-      const reason = end?.data?.reason;
-      const attempts = events.filter((event: any) => event.type === 'assistant/attempt');
-      const usageKnown = attempts.length === 0 && assistantEvents.every((event: any) =>
-        Number.isSafeInteger(event.data?.usage?.inputTokens) && event.data.usage.inputTokens >= 0
-        && Number.isSafeInteger(event.data?.usage?.outputTokens) && event.data.usage.outputTokens >= 0);
-      const failedTool = bridge.failed || bridge.pendingCount > 0 || events.some((event: any) => event.type === 'tool/result'
-        && (event.data?.error || event.data?.message?.content?.some((block: any) => block?.type === 'tool-result' && block.isError)));
-      const outcome = failedTool ? 'failed' : reason?.kind === 'completed'
-        ? 'completed'
-        : reason?.kind === 'cancelled'
-          ? 'cancelled'
-          : reason?.kind === 'error'
-            ? 'failed'
-            : 'outcome_unknown';
       return {
         sessionId: request.sessionId,
         lastEventSeq: ending?.seq ?? Math.max(0, handle.agent.session.seq - 1),
-        outcome,
-        reply: failedTool ? null : textFromMessage(lastAssistant?.data?.message) || null,
         replayed,
-        modelCalls: assistantEvents.length + attempts.length,
-        inputTokens: usageKnown ? assistantEvents.reduce((sum: number, event: any) => sum + event.data.usage.inputTokens, 0) : null,
-        outputTokens: usageKnown ? assistantEvents.reduce((sum: number, event: any) => sum + event.data.usage.outputTokens, 0) : null,
-        toolCalls: events.filter((event: any) => event.type === 'tool/call').length,
+        ...summarizeDshTurn(events, bridge.failed || bridge.pendingCount > 0),
       };
     } finally {
       await handle.dispose();

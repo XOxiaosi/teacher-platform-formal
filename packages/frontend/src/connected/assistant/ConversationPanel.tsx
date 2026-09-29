@@ -39,6 +39,19 @@ function isVisibleBusinessOutcome(turn: AgentTurnDto): boolean {
     && Boolean(turn.resultSummary?.trim() || turn.references.length > 0);
 }
 
+function collapseExecutionErrors(turns: AgentTurnDto[]): AgentTurnDto[] {
+  const key = (turn: AgentTurnDto) => turn.executionId ?? turn.taskId ?? turn.id;
+  const explained = new Set(turns.filter(turn => turn.kind === 'assistant').map(key));
+  const errors = new Map<string, AgentTurnDto>();
+  for (const turn of turns) {
+    if (turn.kind !== 'error' || explained.has(key(turn))) continue;
+    const previous = errors.get(key(turn));
+    // Prefer a concrete tool error over the later generic task failure.
+    if (!previous || turn.stage === 'tool') errors.set(key(turn), turn);
+  }
+  return turns.filter(turn => turn.kind !== 'error' || errors.get(key(turn)) === turn);
+}
+
 const WORKSPACE_REFRESH_TERMINAL_STATUSES = new Set(['succeeded', 'partial', 'failed']);
 
 export function ConversationPanel({ teacherId, conversationId, transport, presentationMode = 'formal', messageState, send, onWorkspaceRefresh }: Props) {
@@ -74,7 +87,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     setRevisionBusyBatchId(null);
   }, [teacherId, conversationId]);
   const visibleTurns = mergePendingTurn(
-    session.turns.filter(turn => !isRuntimeStateMarker(turn) && (turn.kind !== 'tool' || isVisibleBusinessOutcome(turn))),
+    collapseExecutionErrors(session.turns).filter(turn => !isRuntimeStateMarker(turn) && (turn.kind !== 'tool' || isVisibleBusinessOutcome(turn))),
     messageState?.pendingTurn,
   );
   const latestAssistantEvent = [...session.events].reverse().find(event => event.eventKind === 'assistant_message' && event.content.trim());
@@ -274,7 +287,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
         )}</div>
         {liveTail && <div className="assistant-turn assistant-turn-assistant assistant-live-tail" aria-live="polite"><p>{liveTail.content}</p></div>}
         {latestTask && ['queued', 'running'].includes(latestTask.status) && <p className="assistant-loading" role="status"><LoaderCircle size={16} />AI 正在回复，请稍候…</p>}
-        {latestTask && ['failed', 'partial', 'unavailable'].includes(latestTask.status) && <Card className="assistant-inline-alert" role="alert"><CardContent><CircleAlert size={18} /><p>{latestTask.status === 'unavailable' ? '这条消息已收到，但当时 AI 服务不可用，尚未处理。恢复服务不会自动执行旧请求，请重新说明现在要处理的工作。' : '本次 AI 回复未完成。请先核对已有回复和保存结果，再说明需要继续处理的内容。'}</p></CardContent></Card>}
+        {latestTask && !visibleTurns.some(turn => turn.kind === 'error' && turn.taskId === latestTask.id) && ['failed', 'partial', 'unavailable'].includes(latestTask.status) && <Card className="assistant-inline-alert" role="alert"><CardContent><CircleAlert size={18} /><p>{latestTask.status === 'unavailable' ? '这条消息已收到，但当时 AI 服务不可用，尚未处理。恢复服务不会自动执行旧请求，请重新说明现在要处理的工作。' : '本次 AI 回复未完成。请先核对已有回复和保存结果，再说明需要继续处理的内容。'}</p></CardContent></Card>}
         {(session.taskError || session.syncError) && <p role="alert">{session.taskError || session.syncError}</p>}
         {workspaceRefreshError && <Card className="assistant-workspace-refresh-error" role="alert"><CardContent><CircleAlert size={17} /><p>{workspaceRefreshError}</p><Button type="button" size="sm" variant="outline" className="assistant-compact-button" onClick={() => {
           if (!onWorkspaceRefresh) return;

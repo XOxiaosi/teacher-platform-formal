@@ -25,6 +25,8 @@
 
 BUG-001（F13/F17/F18）：正式 AI 运行修复定位到 `deploy/Dockerfile` 的 `backend-ai`、显式启用叠加配置 `deploy/compose.ai.yaml`、`scripts/dsh-teaching-host.ts` 与后端 `app/composition/real-dsh-config.ts`；对话运行提示定位到教师端 `connected/assistant/`，复用 `/teaching-runtime` 与教学任务接口。验证入口为 `scripts/deployment-config.test.mjs`、`AssistantWorkspace.recovery.test.tsx`、根完整检查及部署后的独立账号最小真实回复。
 
+BUG-001 试用修正（F04/F13/F17）：新增 `app/teaching-runtime/teaching-request-policy.ts` 集中维护当前请求范围与工具权限，供任务运行器和真实 DSH 边界共用，避免在两处复制判定；讲稿请求的零模型调用由 `task-runtime-runner.test.ts` 验证，工具错误/缓存用量由 `dsh-host-tool-protocol.test.ts` 验证。单人小班贯通确认、排课服务及共用表单，确认保存且零扣课由 `teaching-proposals.test.ts` 验证；错误合并复用 `AssistantWorkspace.recovery.test.tsx`。BUG-002 完课扣课工具仍不在本次实现中。
+
 ## 新文件放置
 
 优先更新同职责现有文件。长期辅助文档归 docs/ 并在这里登记；现有项目专用目录继续沿用。修复说明更新固定问题区，同一问题沿用编号；临时日志/截图归 `.local/debug/<BUG-ID>/`，一次性脚本归 `.local/tmp/`，均忽略 Git。稳定证据复用既有 evidence/ 或 docs/qa/，不为每次 debug 新建根说明文件。不得仅为符合新目录约定搬移、删除或重命名已有数据与历史。

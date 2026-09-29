@@ -231,7 +231,7 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
           `step:${row.id}:${status}:${row.attemptCount}`,
           "error",
           "查询步骤失败",
-          { stepId: row.id, status },
+          { stepId: row.id, status, stage: 'tool', error: input.error, retryable: input.error.retryable },
           clock.value,
         );
         return updated;

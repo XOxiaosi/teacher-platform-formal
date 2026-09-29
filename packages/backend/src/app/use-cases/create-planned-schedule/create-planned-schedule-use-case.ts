@@ -87,9 +87,6 @@ export function createPlannedScheduleUseCase(
         if (input.classFormat === 'one_to_one' && participantIds.length !== 1) {
           return err(validationError('一对一课程必须且只能有一名参与人', 'participantIds'));
         }
-        if (input.classFormat === 'small_group' && participantIds.length < 2) {
-          return err(validationError('小班课程至少需要两名参与人', 'participantIds'));
-        }
       } else {
         if (input.participantIds !== undefined || input.location !== undefined
           || input.classFormat !== undefined || input.operationalNote !== undefined) {
