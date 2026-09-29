@@ -13,3 +13,6 @@ coverage/
 *.tsbuildinfo
 .data/
 *.log
+
+# 临时调试和试验输出
+.local/

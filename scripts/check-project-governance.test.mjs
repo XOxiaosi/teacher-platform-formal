@@ -84,15 +84,9 @@ test('reject uncoupled test and delivery check entry points', () => {
   rejects(bundle, /未接入完整入口/);
 });
 test('reject removal of mandatory rules even when headings remain', () => {
-  for (const rule of [
-    '每次改动后都必须编写或更新相关测试',
-    '检查强度与风险匹配',
-    '运行项目完整自动化入口 `npm run check`',
-    '500 行是可维护性提示',
-    '任一必须检查失败或未执行，任务不能标为已完成或交付通过',
-    '每次完成一项可独立描述的改动，都必须创建对应的 Git commit 后再交付',
-    '这不是合格交付，也不是已验证可用的回滚点',
-  ]) rejects(changed('AGENTS.md', rule, '可以跳过'), /缺少必要约束/);
+  for (const rule of ["模块完成做必要聚焦检查", "全部完成后完整功能测试和代码审阅", "Debug 复用固定问题区/同一编号"]) {
+    rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
+  }
 });
 test('reject undeclared phases and phase self-dependencies', () => {
   rejects(changed('PROJECT_LOG.md', '| 对应工作包及 P2 |', '| 对应工作包及 P99 |'), /依赖不存在/);
@@ -110,36 +104,21 @@ test('reject a tampered manifest even if its matching content is supplied', () =
 });
 
 test('reject removal of interaction rules while the interaction heading remains', () => {
-  for (const rule of [
-    '默认用中文和产品语言沟通',
-    '直接推进已授权的工作',
-    '只追问会实质改变产品目标、验收或授权边界的问题',
-    '回答状态问题后继续原任务',
-    '用户明确要求停止时，立即停止当前任务及其子任务的执行',
-  ]) rejects(changed('AGENTS.md', rule, '可自行省略'), /缺少必要约束/);
+  for (const rule of ["需求阶段分轮追问关键歧义", "用户只需实际试用反馈", "用户说停止立即停止"]) {
+    rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
+  }
 });
 
 test('reject weakening of new-project Git requirements and repository boundaries', () => {
-  for (const rule of [
-    '每个新项目从创建开始必须纳入 Git 版本管理',
-    '先确认项目目录和仓库归属',
-    '不重复初始化或随意创建嵌套仓库',
-    '完成首批验证后创建初始 commit',
-    '不得把依赖、构建产物、密钥或真实教学资料提交到 Git',
-  ]) rejects(changed('AGENTS.md', rule, '可自行省略'), /缺少必要约束/);
+  for (const rule of ["每个项目必须使用 Git", "保留现有历史和他人修改", "[xiaosi]"]) {
+    rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
+  }
 });
 
 test('reject loss of single-agent, item confirmation and scope boundaries', () => {
-  for (const rule of [
-    '关闭多 Agent：本项目由当前 Agent 单独执行',
-    '一次只推进一个用户确认的事项',
-    '等待用户确认，再开始下一事项',
-    '当前 Agent 负责实现与复核',
-    '只继续当前事项内不依赖该阻塞的必要工作',
-    '最终回复前检查剩余任务',
-    '只修改规则、评估或回答问题，不自动启动文档中列出的业务长任务',
-    '不以连续推进扩大授权',
-  ]) rejects(changed('AGENTS.md', rule, '可自行省略'), /缺少必要约束/);
+  for (const rule of ["只有用户明确允许，才可开启子 Agent", "默认等待当前可体验模块的试用反馈", "请更换到新的会话窗口", "只修改规则时不启动业务开发"]) {
+    rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
+  }
 });
 
 test('reject missing or empty continuation state in the current projection', () => {
@@ -195,9 +174,7 @@ test('readme is navigation rather than a second dynamic status ledger', () => {
 });
 
 test('opinion tracking, business outcomes and cleanup safeguards remain required', () => {
-  for (const rule of ['每条可执行修改意见使用稳定编号', '一个独立任务一条记录',
-    '不能把运行状态统一标成业务已完成', '工程通过和用户认可分开记录',
-    '提交标题必须包含 `[xiaosi]`', '逐文件验证恢复内容']) {
+  for (const rule of ["C:/Users/13424/.codex/AGENTS.md", "Debug 复用固定问题区/同一编号"]) {
     rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
   }
 });

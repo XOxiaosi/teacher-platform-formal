@@ -75,3 +75,7 @@ node scripts/read-project-history.mjs PROJECT_LOG-through-20260918.md
 ```
 
 工具只向终端输出原文，恢复到文件时请使用项目外新路径。归档保持原始哈希，压缩不等于删除 Git 历史，也不提供数据库回滚。
+
+## 协作与文档导航
+
+[AGENTS.md](AGENTS.md) 是唯一协作入口；[项目索引](docs/INDEX.md) 声明需求、状态、问题与代码的实际位置。全局流程和文档内容标准位于 `C:/Users/13424/.codex/governance/`。调试复用既有问题区；新临时输出使用被忽略的 `.local/`，不在根目录新建问题报告。
