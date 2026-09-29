@@ -20,6 +20,55 @@ beforeEach(() => {
 });
 
 describe('persistent conversation recovery', () => {
+  it('keeps input while AI is unavailable, blocks click and Enter, and sends only after service recovers', async () => {
+    const transport = { ...makeTransport(), runtimeAvailability: 'unavailable' as const };
+    transport.sendMessage.mockResolvedValue({ accepted: true, task: { id: 'new-task', status: 'queued', summary: '' } });
+    const refresh = vi.fn();
+    const view = render(<AssistantWorkspace teacherId="teacher-a" transport={transport} onRuntimeRefresh={refresh} />);
+    const input = await screen.findByLabelText('交给教学助手的工作');
+    fireEvent.change(input, { target: { value: '请只回复连接正常' } });
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(transport.sendMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('AI 服务暂不可用');
+    fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    view.rerender(<AssistantWorkspace teacherId="teacher-a" transport={{ ...transport, runtimeAvailability: 'available' }} />);
+    expect(input).toHaveValue('请只回复连接正常');
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(transport.sendMessage).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows unavailable saved work after reload without automatically resuming or resending it', async () => {
+    const transport = { ...makeTransport(), runtimeAvailability: 'available' as const };
+    transport.getTasks.mockResolvedValue([{ id: 'old-task', status: 'unavailable', summary: '', canResume: true }]);
+    render(<AssistantWorkspace teacherId="teacher-a" transport={transport} />);
+    expect(await screen.findByText(/恢复服务不会自动执行旧请求/)).toBeInTheDocument();
+    expect(transport.resumeTask).not.toHaveBeenCalled();
+    expect(transport.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes a failed status check from an unavailable runtime before starting a conversation', async () => {
+    api.list.mockResolvedValue({ items: [], nextCursor: null });
+    const transport = { ...makeTransport(), runtimeAvailability: 'unavailable' as const, createConversation: vi.fn() };
+    render(<AssistantWorkspace teacherId="teacher-a" transport={transport} runtimeCheckState="error" />);
+    fireEvent.change(await screen.findByLabelText('交给教学助手的工作'), { target: { value: '保留这条输入' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('暂时无法检查 AI 服务');
+    expect(screen.queryByText(/AI 服务暂不可用/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
+    fireEvent.keyDown(screen.getByLabelText('交给教学助手的工作'), { key: 'Enter' });
+    expect(transport.createConversation).not.toHaveBeenCalled();
+    expect(transport.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows an execution failure even when the message itself was received successfully', async () => {
+    const transport = makeTransport();
+    transport.getTasks.mockResolvedValue([{ id: 'failed-task', status: 'failed', summary: 'private provider exception' }]);
+    render(<AssistantWorkspace teacherId="teacher-a" transport={transport} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('本次 AI 回复未完成');
+    expect(screen.queryByText('private provider exception')).not.toBeInTheDocument();
+  });
+
   it('restores persisted teacher and assistant messages after remount without creating or sending again', async () => {
     const transport = makeTransport();
     const first = render(<AssistantWorkspace teacherId="teacher-a" transport={transport} />);

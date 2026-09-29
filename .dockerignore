@@ -1,5 +1,6 @@
 .git
 .data
+.local
 certs
 node_modules
 **/node_modules

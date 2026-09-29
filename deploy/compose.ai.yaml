@@ -1,0 +1,17 @@
+# Explicit opt-in overlay. Use with the root compose.yaml; never bake the key into an image.
+services:
+  backend:
+    build:
+      target: backend-ai
+    environment:
+      DSH_RUNTIME_ENABLED: "true"
+      DSH_RUNTIME_ROOT: /opt/dsh
+      DSH_SESSION_ROOT: /app/.data/dsh-sessions
+      DEEPSEEK_API_KEY_FILE: /run/secrets/deepseek.env
+    secrets:
+      - source: deepseek_api_key
+        target: deepseek.env
+
+secrets:
+  deepseek_api_key:
+    file: ${DEEPSEEK_API_KEY_HOST_FILE:?Set an absolute private platform key file path}

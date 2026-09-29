@@ -38,6 +38,14 @@ docker compose ps
 
 部署前应检查所选主机端口，并通过 `/api/v1/health/ready` 核验数据库就绪。初始管理员只用于签发教师邀请，不是教师账号；不可用默认弱密码或本地验收账号部署。
 
+正式服务器启用 AI 时，使用 `deploy/compose.ai.yaml` 叠加配置。它选择含固定 DSH 源码、锁定依赖与平台桥接脚本的 `backend-ai` 镜像。将 `DEEPSEEK_API_KEY_HOST_FILE` 设置为服务器源码目录外、权限 0600 的凭据文件绝对路径；文件仅含 `DEEPSEEK_API_KEY=...`，由 Compose 只读挂载，不能写入镜像或 Git。DSH 会话复用现有持久卷的 `/app/.data/dsh-sessions`；微信仍关闭，无后台重放历史任务。
+
+```sh
+docker compose -f compose.yaml -f deploy/compose.ai.yaml up -d --build backend web
+```
+
+后续更新、重建均须保留同一组 `-f` 参数和原 Compose 项目名，否则会丢失 AI 启用配置。先备份数据库及记录旧镜像，验证健康后用独立测试账号发送不含教学资料的最小消息，并刷新回读真实回复；健康检查或“已启用”标志不代替真实模型验证。回滚使用原镜像和原部署配置，保留数据库与媒体卷。
+
 ### Windows 本地恢复
 
 在仓库根目录运行，先准备锁定版本的依赖并完成构建。便携运行时分别位于 `.data/tools/node-v22.19.0-win-x64` 和 `.data/tools/postgresql17/pgsql/bin`，不提交 Git，不替换系统 Node。Node 22.19 满足固定 DSH 的最低版本，配套 npm 保持 10.9.2。

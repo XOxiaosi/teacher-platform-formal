@@ -19,6 +19,27 @@ COPY --from=build /app/package.json ./package.json
 EXPOSE 3001
 CMD ["node", "packages/backend/dist/index.js"]
 
+# Fixed upstream runtime, isolated from platform source and credentials.
+FROM node:22.19.0-bookworm-slim AS dsh-runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install --global pnpm@11.7.0
+WORKDIR /opt/dsh
+RUN git init \
+    && git remote add origin https://github.com/deepseek-ai/deepseek-harness.git \
+    && git fetch --depth=1 origin c291e7961a515f6d7af9304e7fd1d257929aef26 \
+    && git checkout --detach FETCH_HEAD \
+    && pnpm install --frozen-lockfile --ignore-scripts
+
+FROM backend AS backend-ai
+# The runtime verifies its fixed Git revision before allowing model requests.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=dsh-runtime /opt/dsh /opt/dsh
+COPY --from=build /app/scripts/dsh-teaching-host.ts ./scripts/dsh-teaching-host.ts
+
 FROM nginx:alpine AS web
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/packages/frontend/dist/ /usr/share/nginx/html/

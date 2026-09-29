@@ -18,7 +18,7 @@ export function useAssistantMessages(teacherId: string, transport?: AssistantTra
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   async function send(conversationId: string, draft: AssistantDraft) {
-    if (!transport || pending.current.has(conversationId) || !draft.text.trim()) return;
+    if (!transport || transport.runtimeAvailability === 'unavailable' || pending.current.has(conversationId) || !draft.text.trim()) return;
     // Persist the original request before the network call. A lost response must
     // remain retryable with exactly the same payload even after a remount.
     const stored = readDraft(teacherId, conversationId);

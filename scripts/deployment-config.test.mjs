@@ -39,7 +39,26 @@ test('deployment builds both production apps and runs the API behind TLS nginx',
 
 test('deployment build context excludes local data, credentials, dependencies, and generated output', () => {
   const dockerignore = read('.dockerignore');
-  for (const entry of ['.data', 'certs', '.env', 'node_modules', '**/dist', 'teacher-platform-local-data']) {
+  for (const entry of ['.data', '.local', 'certs', '.env', 'node_modules', '**/dist', 'teacher-platform-local-data']) {
     assert.ok(dockerignore.includes(entry), `missing .dockerignore rule: ${entry}`);
   }
+});
+
+test('AI deployment has a pinned runtime and bridge, with external credentials and durable sessions', () => {
+  const dockerfile = read('deploy/Dockerfile');
+  const overlay = read('deploy/compose.ai.yaml');
+  const runtime = read('packages/backend/src/app/teaching-runtime/real-dsh-runtime.ts');
+  const pin = runtime.match(/DSH_PINNED_COMMIT = '([a-f0-9]+)'/)[1];
+  assert.ok(dockerfile.includes(`git fetch --depth=1 origin ${pin}`));
+  assert.match(dockerfile, /pnpm install --frozen-lockfile --ignore-scripts/);
+  assert.match(dockerfile, /FROM backend AS backend-ai/);
+  assert.match(dockerfile, /COPY --from=dsh-runtime \/opt\/dsh \/opt\/dsh/);
+  assert.match(dockerfile, /COPY --from=build \/app\/scripts\/dsh-teaching-host.ts/);
+  assert.match(overlay, /target: backend-ai/);
+  assert.match(overlay, /DSH_RUNTIME_ENABLED: "true"/);
+  assert.match(overlay, /DSH_SESSION_ROOT: \/app\/\.data\/dsh-sessions/);
+  assert.match(overlay, /DEEPSEEK_API_KEY_FILE: \/run\/secrets\/deepseek.env/);
+  assert.match(overlay, /target: deepseek.env/);
+  assert.match(overlay, /DEEPSEEK_API_KEY_HOST_FILE:\?/);
+  assert.doesNotMatch(overlay, /DEEPSEEK_API_KEY:/);
 });

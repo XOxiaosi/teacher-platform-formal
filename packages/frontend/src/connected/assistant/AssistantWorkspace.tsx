@@ -16,6 +16,8 @@ interface Props {
   presentationMode?: 'formal' | 'sample';
   /** Reload formal workspace data after a durable assistant outcome. */
   onWorkspaceRefresh?: () => Promise<void>;
+  runtimeCheckState?: 'checking' | 'ready' | 'error';
+  onRuntimeRefresh?: () => void;
 }
 
 const EMPTY_DRAFT_SCOPE = '__persistent_conversation__';
@@ -39,7 +41,8 @@ function Welcome({ teacherId, available, busy, error, onSend }: {
   </section>;
 }
 
-function AccountWorkspace({ teacherId, transport, presentationMode = 'formal', onWorkspaceRefresh }: Props) {
+function AccountWorkspace({ teacherId, transport, presentationMode = 'formal', onWorkspaceRefresh, runtimeCheckState = 'ready', onRuntimeRefresh }: Props) {
+  const available = Boolean(transport) && transport?.runtimeAvailability !== 'unavailable' && runtimeCheckState === 'ready';
   const list = useConversationList(teacherId, 'active', transport);
   const { messages, send } = useAssistantMessages(teacherId, transport);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -55,7 +58,7 @@ function AccountWorkspace({ teacherId, transport, presentationMode = 'formal', o
   }, [conversationResolved, list.busy, list.error, list.items, list.loaded]);
 
   const startFromDraft = async (draft: AssistantDraft) => {
-    if (startLock.current || list.creating || !draft.text.trim()) return;
+    if (!available || startLock.current || list.creating || !draft.text.trim()) return;
     startLock.current = true;
     setStartError('');
     try {
@@ -84,6 +87,10 @@ function AccountWorkspace({ teacherId, transport, presentationMode = 'formal', o
 
   return <div className="assistant-workspace">
     <AssistantHeader />
+    {!available && <div className="assistant-runtime-notice" role={runtimeCheckState === 'checking' ? 'status' : 'alert'}>
+      <p>{runtimeCheckState === 'checking' ? '正在检查 AI 服务…' : runtimeCheckState === 'error' ? '暂时无法检查 AI 服务，请重新检查后发送。输入内容会保留。' : 'AI 服务暂不可用，暂时无法发送新消息。已有对话和输入内容会保留。'}</p>
+      {onRuntimeRefresh && <Button type="button" size="sm" variant="outline" disabled={runtimeCheckState === 'checking'} onClick={onRuntimeRefresh}>重新检查</Button>}
+    </div>}
     <div className="assistant-chat-shell">
       {list.busy || !list.loaded
         ? <section className="assistant-loading-state" role="status"><LoaderCircle size={17} className="assistant-spin" />正在载入对话…</section>
@@ -93,7 +100,7 @@ function AccountWorkspace({ teacherId, transport, presentationMode = 'formal', o
             ? <section className="assistant-loading-state" role="status"><LoaderCircle size={17} className="assistant-spin" />正在载入对话…</section>
             : conversationId
             ? <ConversationPanel teacherId={teacherId} conversationId={conversationId} transport={transport} presentationMode={presentationMode} messageState={messages[conversationId]} send={send} onWorkspaceRefresh={onWorkspaceRefresh} />
-            : <Welcome teacherId={teacherId} available={Boolean(transport)} busy={list.creating} error={startError} onSend={startFromDraft} />}
+            : <Welcome teacherId={teacherId} available={available} busy={list.creating} error={startError} onSend={startFromDraft} />}
     </div>
   </div>;
 }

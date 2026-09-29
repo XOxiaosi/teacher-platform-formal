@@ -23,6 +23,8 @@
 
 接口以 `packages/api-contracts/`、`packages/contracts/` 为入口；测试与启动见 README 和 package.json。治理检查 `npm run check:governance` / `npm run test:governance`；完整交付 `npm run check`。需求 F01–F20 的逐模块映射在下一次立项/技术设计阶段按实际功能补齐，不猜测编号。
 
+BUG-001（F13/F17/F18）：正式 AI 运行修复定位到 `deploy/Dockerfile` 的 `backend-ai`、显式启用叠加配置 `deploy/compose.ai.yaml`、`scripts/dsh-teaching-host.ts` 与后端 `app/composition/real-dsh-config.ts`；对话运行提示定位到教师端 `connected/assistant/`，复用 `/teaching-runtime` 与教学任务接口。验证入口为 `scripts/deployment-config.test.mjs`、`AssistantWorkspace.recovery.test.tsx`、根完整检查及部署后的独立账号最小真实回复。
+
 ## 新文件放置
 
 优先更新同职责现有文件。长期辅助文档归 docs/ 并在这里登记；现有项目专用目录继续沿用。修复说明更新固定问题区，同一问题沿用编号；临时日志/截图归 `.local/debug/<BUG-ID>/`，一次性脚本归 `.local/tmp/`，均忽略 Git。稳定证据复用既有 evidence/ 或 docs/qa/，不为每次 debug 新建根说明文件。不得仅为符合新目录约定搬移、删除或重命名已有数据与历史。

@@ -94,6 +94,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     setShowJumpToBottom(false);
   }, [contentSignature, visibleTurns.length, session.busy]);
   const tasks = session.tasks.length ? session.tasks : messageState?.task ? [messageState.task] : [];
+  const latestTask = tasks[0];
   const refreshTargets = [
     ...tasks.filter(task => WORKSPACE_REFRESH_TERMINAL_STATUSES.has(task.status))
       .map(task => `task:${task.id}:${task.version ?? 'unknown'}:${task.status}`),
@@ -272,6 +273,9 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
             } : undefined} /></div>,
         )}</div>
         {liveTail && <div className="assistant-turn assistant-turn-assistant assistant-live-tail" aria-live="polite"><p>{liveTail.content}</p></div>}
+        {latestTask && ['queued', 'running'].includes(latestTask.status) && <p className="assistant-loading" role="status"><LoaderCircle size={16} />AI 正在回复，请稍候…</p>}
+        {latestTask && ['failed', 'partial', 'unavailable'].includes(latestTask.status) && <Card className="assistant-inline-alert" role="alert"><CardContent><CircleAlert size={18} /><p>{latestTask.status === 'unavailable' ? '这条消息已收到，但当时 AI 服务不可用，尚未处理。恢复服务不会自动执行旧请求，请重新说明现在要处理的工作。' : '本次 AI 回复未完成。请先核对已有回复和保存结果，再说明需要继续处理的内容。'}</p></CardContent></Card>}
+        {(session.taskError || session.syncError) && <p role="alert">{session.taskError || session.syncError}</p>}
         {workspaceRefreshError && <Card className="assistant-workspace-refresh-error" role="alert"><CardContent><CircleAlert size={17} /><p>{workspaceRefreshError}</p><Button type="button" size="sm" variant="outline" className="assistant-compact-button" onClick={() => {
           if (!onWorkspaceRefresh) return;
           void onWorkspaceRefresh().then(() => setWorkspaceRefreshError('')).catch(() => {});
@@ -286,6 +290,6 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
         }}><ArrowDown size={15} />回到底部</Button>}
       </>}
     </div>
-    {session.conversation?.status === 'active' && <AssistantComposer teacherId={teacherId} draftScope={conversationId} messageState={messageState} available={Boolean(transport)} busy={session.busy} suggestedDraft={suggestedDraft} onSend={draft => send(conversationId, draft)} placeholder="继续交代要处理的教学工作…" />}
+    {session.conversation?.status === 'active' && <AssistantComposer teacherId={teacherId} draftScope={conversationId} messageState={messageState} available={Boolean(transport) && transport?.runtimeAvailability !== 'unavailable'} busy={session.busy} suggestedDraft={suggestedDraft} onSend={draft => send(conversationId, draft)} placeholder="继续交代要处理的教学工作…" />}
   </section>;
 }
