@@ -45,7 +45,7 @@ test('reject missing requirements still referenced by tasks', () => {
   rejects(changed('PRODUCT.md', '## F13｜', '## F99｜'), /F13/);
 });
 test('reject implementation plans referencing unknown decisions', () => {
-  rejects(changed('PROJECT_LOG.md', '| B01 | P2/A05', '| B99 | P2/A05'), /未知需求或决定/);
+  rejects(changed('PROJECT_LOG.md', '| B01 | 待决定 |', '| B99 | 待决定 |'), /未知需求或决定/);
 });
 test('reject silent approval of pending business semantics', () => {
   rejects(changed('PRODUCT.md', '| B01 | 已核对家长反馈修改正文后，是否需要重新核对 | 待决定；',
@@ -63,12 +63,15 @@ test('reject completed tasks when delivery verification is still failing', () =>
   rejects(bundle, /未通过交付门禁/);
 });
 test('reject broken task dependencies', () => {
-  rejects(changed('PROJECT_LOG.md', '| A01；集成依赖 A02 |', '| A99；集成依赖 A02 |'), /依赖不存在/);
+  const bundle = structuredClone(baseline);
+  bundle.files['PROJECT_LOG.md'] = bundle.files['PROJECT_LOG.md']
+    .replace(/(\| P3 \|[^\n]+\| )A02( \| 进行中 \|)/, '$1A99$2');
+  rejects(bundle, /依赖不存在/);
 });
 test('reject missing evidence and invalid document anchors', () => {
-  const bundle = changed('PROJECT_LOG.md', '(PRODUCT.md#待你决定与修改的内容)', '(PRODUCT.md#不存在)');
+  const bundle = changed('PROJECT_LOG.md', '(PRODUCT.md)', '(PRODUCT.md#不存在)');
   rejects(bundle, /锚点不存在/);
-  const missing = changed('PROJECT_LOG.md', '(evidence/product/V009-ADJUSTMENT-PLAN.md)', '(evidence/missing.md)');
+  const missing = changed('PROJECT_LOG.md', '(docs/INDEX.md)', '(evidence/missing.md)');
   rejects(missing, /链接不存在/);
 });
 test('reject history rewrite and incomplete history reconstruction', () => {
@@ -89,8 +92,14 @@ test('reject removal of mandatory rules even when headings remain', () => {
   }
 });
 test('reject undeclared phases and phase self-dependencies', () => {
-  rejects(changed('PROJECT_LOG.md', '| 对应工作包及 P2 |', '| 对应工作包及 P99 |'), /依赖不存在/);
-  rejects(changed('PROJECT_LOG.md', '| P2；数量规则依赖 B02 |', '| P3；数量规则依赖 B02 |'), /自引用/);
+  const undeclared = structuredClone(baseline);
+  undeclared.files['PROJECT_LOG.md'] = undeclared.files['PROJECT_LOG.md']
+    .replace(/(\| A02 \|[^\n]+\| )P2( \| 已完成 \|)/, '$1P99$2');
+  rejects(undeclared, /依赖不存在/);
+  const self = structuredClone(baseline);
+  self.files['PROJECT_LOG.md'] = self.files['PROJECT_LOG.md']
+    .replace(/(\| P3 \|[^\n]+\| )A02( \| 进行中 \|)/, '$1P3$2');
+  rejects(self, /自引用/);
   rejects(changed('PROJECT_LOG.md', '阶段编号：P0、P1、P2、P3、P4、P5、P6。', '阶段编号：P0。'), /阶段定义/);
 });
 test('reject a tampered manifest even if its matching content is supplied', () => {
@@ -143,6 +152,7 @@ test('compressed history remains byte-verifiable and cannot be silently replaced
     for (const name of ['AGENTS.md', 'PRODUCT.md', 'PROJECT_LOG.md', 'README.md', 'package.json']) cpSync(name, join(directory, name));
     cpSync('DECISIONS.md', join(directory, 'DECISIONS.md'));
     cpSync('design-qa.md', join(directory, 'design-qa.md'));
+    cpSync('docs/INDEX.md', join(directory, 'docs/INDEX.md'));
     cpSync('evidence/product/T017-ledger-contract.md', join(directory, 'evidence/product/T017-ledger-contract.md'));
     cpSync('evidence/project-history', join(directory, 'evidence/project-history'), { recursive: true });
     assert.deepEqual(loadGovernance(directory).files, baseline.files);
@@ -150,6 +160,27 @@ test('compressed history remains byte-verifiable and cannot be silently replaced
     const bytes = readFileSync(path); bytes[bytes.length - 1] ^= 1; writeFileSync(path, bytes);
     assert.throws(() => loadGovernance(directory), /历史压缩档案指纹不一致/);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('workspace refactor archive remains byte-verifiable', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tpf-governance-workspace-'));
+  try {
+    for (const name of ['AGENTS.md', 'PRODUCT.md', 'PROJECT_LOG.md', 'README.md', 'package.json']) cpSync(name, join(directory, name));
+    cpSync('DECISIONS.md', join(directory, 'DECISIONS.md'));
+    cpSync('design-qa.md', join(directory, 'design-qa.md'));
+    cpSync('docs/INDEX.md', join(directory, 'docs/INDEX.md'));
+    cpSync('evidence/product/T017-ledger-contract.md', join(directory, 'evidence/product/T017-ledger-contract.md'));
+    cpSync('evidence/project-history', join(directory, 'evidence/project-history'), { recursive: true });
+    const path = join(directory, 'evidence/project-history/workspace-refactor-20260930.json.gz');
+    const bytes = readFileSync(path); bytes[bytes.length - 1] ^= 1; writeFileSync(path, bytes);
+    assert.throws(() => loadGovernance(directory), /工作区重构历史归档指纹不一致/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('current handoff and requirement-to-code index cannot disappear', () => {
+  rejects(changed('PROJECT_LOG.md', '### 可复制续接提示词', '### 后续说明'), /当前交接缺少必要内容/);
+  rejects(changed('docs/INDEX.md', '## 需求 → 模块 → 文件\/接口 → 验收', '## 模块列表'), /项目索引缺少需求到验收映射/);
+  rejects(changed('docs/INDEX.md', 'F20', 'FX0'), /项目索引缺少需求映射: F20/);
 });
 
 test('latest work must be reflected in the current projection date', () => {

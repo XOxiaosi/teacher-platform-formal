@@ -5,13 +5,15 @@
 - [AGENTS.md](AGENTS.md)：交互、Agent 调度、测试、提交和交付规范。
 - [PRODUCT.md](PRODUCT.md)：产品目标、交互验收与待决定项。
 - [PROJECT_LOG.md](PROJECT_LOG.md)：当前任务、授权边界、验证证据和续接点。
+- [docs/INDEX.md](docs/INDEX.md)：需求到模块、文件、接口和验收的定位。
+- [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md)：本项目的数据、测试与历史约定。
 
 ## 目录
 
 - `packages/frontend`：教师网页；`packages/admin`：管理网页；`packages/backend`：业务服务。
 - `packages/contracts`、`api-contracts`、`domain`：数据与接口契约；`packages/ops`：运维工具。
 - `scripts`：本地启动、隔离测试和治理；`evidence`：仍有效的设计、验证和压缩历史。
-- [历史归档与恢复清单](evidence/project-history/archive-receipt.json)：旧规划已退出根目录；历史不定义现行范围。
+- [历史归档目录](evidence/project-history/)：旧规划和已收敛日志带哈希保存；历史不定义现行范围。
 
 ## 本地核验
 
@@ -80,6 +82,7 @@ npm.cmd run build
 ```sh
 node scripts/read-project-history.mjs --list
 node scripts/read-project-history.mjs PROJECT_LOG-through-20260918.md
+node scripts/read-project-history.mjs PROJECT_LOG-through-BUG-004.md
 ```
 
 工具只向终端输出原文，恢复到文件时请使用项目外新路径。归档保持原始哈希，压缩不等于删除 Git 历史，也不提供数据库回滚。

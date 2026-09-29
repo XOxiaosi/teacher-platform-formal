@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "archive": "evidence/project-history/workspace-refactor-20260930.json.gz",
+  "sha256": "63db68237d75343011ee9f60e56437980b1e339e8f64b4f203157443f643937c",
+  "sourceCommit": "a69008b",
+  "entries": [
+    {
+      "path": "PROJECT_LOG-through-BUG-004.md",
+      "bytes": 215846,
+      "sha256": "35538cb0239a87fa624922d1edeecf1154ad8820a30c4aafa2570b45b5d1c9c0"
+    }
+  ],
+  "purpose": "保存工作区重构前截至 BUG-004 的完整唯一进度账本；压缩后原文可逐字恢复。"
+}

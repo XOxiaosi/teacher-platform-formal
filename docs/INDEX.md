@@ -1,34 +1,70 @@
 # 教师 AI 工作平台项目索引
 
-本索引负责定位，不维护第二套需求和进度。此次先登记已核实的目录职责；细粒度“需求编号→业务模块→文件/接口→测试/验收→依赖”在该项目下一次已确认需求的技术设计环节补齐，未完成映射不冒称全部规划完成。
+本索引只回答“需求由哪些模块、文件、接口和验证承担”。现行需求在 [PRODUCT.md](../PRODUCT.md)，动态状态、问题和交接在 [PROJECT_LOG.md](../PROJECT_LOG.md)，协作边界在 [AGENTS.md](../AGENTS.md)。历史材料不能覆盖这三个入口。
 
 ## 唯一文档入口
 
-- 需求：`PRODUCT.md`；交互：`AGENTS.md`；启动/使用：`README.md`。
-- 当前状态、验证结果及会话交接：`PROJECT_LOG.md`；问题：`PROJECT_LOG.md 的固定问题区`。
-- 通用文档内容规范：`C:/Users/13424/.codex/governance/DOCUMENTS.md`；阶段流程：同目录 `WORKFLOW.md`。
-
-## 模块与实际目录
-
-| 模块 | 入口与范围 | 职责 |
+| 职责 | 唯一入口 | 更新时机 |
 |---|---|---|
-| MOD-01 教师端 | `packages/frontend/` | 教师工作流和会话界面 |
-| MOD-02 管理端 | `packages/admin/` | 管理功能 |
-| MOD-03 服务与业务 | `packages/backend/、packages/domain/` | 业务规则、会话与存储 |
-| MOD-04 接口 | `packages/api-contracts/、packages/contracts/` | 跨模块类型与接口契约 |
-| MOD-05 运维 | `packages/ops/、deploy/、compose.yaml` | 部署与运维 |
-| MOD-06 工具与证据 | `scripts/、evidence/` | 隔离验证、治理和历史证据 |
+| 协作、授权、验证和提交规则 | `AGENTS.md` | 稳定工作方式改变时 |
+| 当前产品需求、业务语义和待决定项 | `PRODUCT.md` | 需求确认或业务决定改变时 |
+| 当前投影、执行计划、问题、证据和交接 | `PROJECT_LOG.md` | 任务或阶段状态改变时 |
+| 启动、部署和使用导航 | `README.md` | 可执行命令或运行入口改变时 |
+| 需求到代码和验收的定位 | `docs/INDEX.md` | 能力入口或实现归属改变时 |
+| 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 
-## 按需定位与验证
+## 需求 → 模块 → 文件/接口 → 验收
 
-接口以 `packages/api-contracts/`、`packages/contracts/` 为入口；测试与启动见 README 和 package.json。治理检查 `npm run check:governance` / `npm run test:governance`；完整交付 `npm run check`。需求 F01–F20 的逐模块映射在下一次立项/技术设计阶段按实际功能补齐，不猜测编号。
+| 业务能力 | 需求 | 主要实现入口 | 接口与数据边界 | 主要验收入口 |
+|---|---|---|---|---|
+| 账号、工作空间和多端身份 | F01、F14、F15、F17、F18 | `packages/backend/src/app/middleware/`、`packages/backend/src/app/policies/`、`packages/frontend/src/connected/` | `packages/api-contracts/`、工作空间作用域与鉴权中间件 | 后端 boundary/e2e、教师端 connected 测试 |
+| 今日工作台、待核对和每日回顾 | F02、F05、F06、F12 | `packages/backend/src/features/teaching-tasks/`、`features/memos/`、`features/daily-review/`、教师端 connected 页面 | `app/routes/teaching-tasks.routes.ts`、`daily-review.routes.ts` | 对应 functional/routes 测试与教师端交互测试 |
+| 学生档案、长期记录和证据 | F03、F07、F08、F09 | `features/students/`、`features/student-records/`、`app/use-cases/student-profile/` | `students.routes.ts`、`student-records.routes.ts`、`student-timeline.routes.ts` | `tests/functional/students/`、`student-records/`、`student-timeline/` 及 e2e 回读 |
+| 排课、出勤、完课和重复安排 | F04、F11 | `features/scheduling/`、`features/lessons/`、`app/use-cases/schedule-complete/` | `schedules.routes.ts`、课程/日程契约、课时账本事务 | scheduling/lessons 功能测试、`t017-lesson-ledger-vertical.test.ts` |
+| 家长反馈生成、编辑与状态 | F10、F13 | `features/feedback/`、`app/use-cases/generate-feedback-draft/`、`assemble-parent-feedback-context/` | `feedback.routes.ts`、反馈确认执行器 | `tests/functional/feedback/`、反馈 e2e 与教师端 feedback 测试 |
+| 缴费、余额、调整和对账 | F11 | `features/payments/`、`app/use-cases/update-payment/`、确认执行器 | `payments.routes.ts`、账本只追加记录 | payments 功能/路由/e2e 与 `payments-ledger.test.ts` |
+| 正式 AI 助手和确认写入 | F03、F04、F07、F10、F11、F12、F13、F18 | `app/teaching-runtime/`、`app/confirmation/`、`app/composition/real-dsh-config.ts`、教师端 `connected/assistant/` | `/teaching-runtime`、教学任务接口、DSH 工具协议、确认卡 | teaching-runtime、confirmation、DSH 协议测试及 AssistantWorkspace 测试 |
+| 微信连接和渠道一致性 | F05、F06、F13、F16 | `app/teaching-runtime/wechat-teaching-task-agent.ts`、渠道适配与运维配置 | 同一教学任务与确认边界；微信群不在当前范围 | 渠道适配测试与后续真实连接验收 |
+| 管理、用量、帮助和运行保障 | F17、F18、F19、F20 | `packages/admin/`、`packages/ops/`、`deploy/`、`compose.yaml` | 管理接口、健康检查、审计和持久卷 | admin、ops、deployment-config 测试与部署后健康检查 |
 
-BUG-001（F13/F17/F18）：正式 AI 运行修复定位到 `deploy/Dockerfile` 的 `backend-ai`、显式启用叠加配置 `deploy/compose.ai.yaml`、`scripts/dsh-teaching-host.ts` 与后端 `app/composition/real-dsh-config.ts`；对话运行提示定位到教师端 `connected/assistant/`，复用 `/teaching-runtime` 与教学任务接口。验证入口为 `scripts/deployment-config.test.mjs`、`AssistantWorkspace.recovery.test.tsx`、根完整检查及部署后的独立账号最小真实回复。
+## BUG-004 第一闭环变更地图
 
-BUG-001 试用修正（F04/F13/F17）：新增 `app/teaching-runtime/teaching-request-policy.ts` 集中维护当前请求范围与工具权限，供任务运行器和真实 DSH 边界共用，避免在两处复制判定；讲稿请求的零模型调用由 `task-runtime-runner.test.ts` 验证，工具错误/缓存用量由 `dsh-host-tool-protocol.test.ts` 验证。单人小班贯通确认、排课服务及共用表单，确认保存且零扣课由 `teaching-proposals.test.ts` 验证；错误合并复用 `AssistantWorkspace.recovery.test.tsx`。
+当前状态只在 `PROJECT_LOG.md` 更新。下一阶段实现按下列位置定位，完成后再把实际新增文件补回本索引。
 
-BUG-002（F04/F11/F13/IC-10）：`app/teaching-runtime/historical-completion-proposal.ts` 提供仅准备确认卡的历史完课工具及确认事务，复用正式 Schedule、Lesson、LessonLedgerEntry 与 ScheduleCompletionSnapshot；当前请求策略只在明确完课/出勤/扣课时开放该工具，排课工具不能代替结算。确认 UI 位于教师端 `connected/assistant/`，确认后进入学生账本。隔离数据库入口为 `historical-completion-proposal.test.ts`，覆盖两次课程一次确认、15→13、已有课程复用、陈旧余额拒绝、冲突整批回滚和重复确认不重扣。
+| 责任 | 现有入口 | 需要形成的闭环 |
+|---|---|---|
+| 自然语言范围与工具授权 | `packages/backend/src/app/teaching-runtime/teaching-request-policy.ts` | 识别新建学生、已有小班成员补录和明确零扣课出勤，避免落入备忘 |
+| 正式工具注册 | `packages/backend/src/app/teaching-runtime/create-teaching-registry.ts` | 将第一闭环所需查询和写入提案暴露给正式 DSH |
+| 提案与确认事务 | `packages/backend/src/app/teaching-runtime/teaching-proposals.ts`、`historical-completion-proposal.ts`、`app/confirmation/database-confirmable-action-registry.ts` | 一次确认内建档、补课、增补成员、记出勤；幂等、版本冲突和整批回滚 |
+| 结果回读 | `packages/backend/src/app/teaching-runtime/teaching-query-tools.ts`、教师端 `connected/assistant/` | 确认后回读学生、课次和账本；明确零扣课并保持其他学生余额 |
+| 后端验收 | `packages/backend/tests/functional/teaching-runtime/`、`tests/functional/confirmation/` | 化名隔离数据覆盖缺失课程、已有课程、重复提交、冲突和回滚 |
+| 教师端验收 | `packages/frontend/src/connected/assistant/` | 一张可核对确认卡、清楚显示实际写入和未写入内容 |
 
-## 新文件放置
+## 目录职责
 
-优先更新同职责现有文件。长期辅助文档归 docs/ 并在这里登记；现有项目专用目录继续沿用。修复说明更新固定问题区，同一问题沿用编号；临时日志/截图归 `.local/debug/<BUG-ID>/`，一次性脚本归 `.local/tmp/`，均忽略 Git。稳定证据复用既有 evidence/ 或 docs/qa/，不为每次 debug 新建根说明文件。不得仅为符合新目录约定搬移、删除或重命名已有数据与历史。
+| 模块 | 目录 | 职责 |
+|---|---|---|
+| 教师端 | `packages/frontend/` | 正式教师网页、确认交互和业务回读 |
+| 管理端 | `packages/admin/` | 平台管理和运行视图 |
+| 后端应用 | `packages/backend/src/app/` | 路由、用例、策略、确认、Agent 运行和组合根 |
+| 后端业务 | `packages/backend/src/features/` | 学生、课程、缴费、反馈、记录等业务服务 |
+| 公共契约 | `packages/api-contracts/`、`packages/contracts/`、`packages/domain/` | 跨模块类型、接口和领域约束 |
+| 运维 | `packages/ops/`、`deploy/`、`compose.yaml` | 构建、部署、健康检查和运行保障 |
+| 工具与证据 | `scripts/`、`evidence/` | 隔离测试、治理检查、可恢复历史和稳定证据 |
+
+## 历史与辅助文件
+
+- `DECISIONS.md`、`design-qa.md`、`MIGRATION-LEDGER.md` 是已有历史参考，保留原位置以保护引用；文件头必须声明其非当前入口。
+- `evidence/project-history/` 保存带哈希的压缩原文与恢复清单；使用 `scripts/read-project-history.mjs` 读取，不直接编辑压缩内容。
+- 新日志和截图放入已忽略的 `.local/debug/<BUG-ID>/`，一次性脚本放入 `.local/tmp/`。
+- 不新建 status、handoff、fix、final 或 v2 文档副本；同一问题沿用 `PROJECT_LOG.md` 的 BUG 编号。
+
+## 验证入口
+
+```sh
+npm run check:governance
+npm run test:governance
+npm run check
+```
+
+治理检查验证唯一入口、需求/计划引用、当前交接、索引覆盖和历史指纹。完整检查使用隔离数据库；真实模型连通、生产部署和用户试用必须单独报告，不能由本地测试代替。
