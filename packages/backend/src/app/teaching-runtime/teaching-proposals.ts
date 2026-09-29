@@ -6,6 +6,7 @@ import { createPendingActionService, type ActionTokenSigner } from '../../featur
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import { parseCreateCandidate, type CreateAction } from '../confirmation/teaching-create-actions.js';
+import { registerHistoricalCompletionProposal } from './historical-completion-proposal.js';
 
 interface Options {
   getClient: () => Promise<PrismaClient>; teacherId: string; conversationId: string;
@@ -17,6 +18,7 @@ interface Options {
  * turn the immutable candidate into a business write. */
 export function registerTeachingProposals(registry: ToolRegistry, options: Options): void {
   const { teacherId, conversationId } = options;
+  registerHistoricalCompletionProposal(registry, options);
   for (const action of ['scheduling.create', 'memos.create'] as const) {
     const schedule = action === 'scheduling.create';
     registry.register({ name: schedule ? 'scheduling.prepare' : 'memos.prepare', sideEffect: 'create',

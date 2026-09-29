@@ -34,4 +34,10 @@ describe('BUG-001 current request scope', () => {
     expect(assessTeachingRequest('合成甲，高一', [{ role: 'user', content: '新增学生' },
       { role: 'assistant', content: '学生姓名和年级是什么？' }]).writes).toEqual(['students.create']);
   });
+  it('routes explicit historical attendance and deductions only to the completion proposal', () => {
+    const policy = assessTeachingRequest('朱翔两次课实际已出勤，请补录完课并扣减 2 次课时', []);
+    expect(scopedTeachingTools([
+      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare',
+    ], policy)).toEqual(['students.list', 'students.balance', 'lessons.backfillComplete.prepare']);
+  });
 });

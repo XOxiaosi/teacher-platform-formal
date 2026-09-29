@@ -16,6 +16,8 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(TEACHING_SYSTEM_PROMPT).toContain('地点可待补');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不为这些默认项额外追问');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不得把排课确认说成扣课');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('lessons.backfillComplete.prepare');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不得改用 scheduling.prepare 或备忘代替结算');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不沿用历史回复的旧限制');
   });
   it('accepts an explicit read-only request without teacher identity or credentials', () => {
@@ -28,6 +30,14 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
       parameters: { type: 'object', properties: { name: { type: 'string' }, grade: { type: 'string' } }, required: ['name', 'grade'] },
     }] });
     expect(parsed.tools[0]).toMatchObject({ name: 'students.create', sideEffect: 'create' });
+  });
+  it('accepts only the proposal form of the historical completion write', () => {
+    const parsed = parseHostRequest({ ...request, tools: [{
+      name: 'lessons.backfillComplete.prepare', description: '准备历史完课确认', sideEffect: 'create',
+      parameters: { type: 'object', properties: { studentId: { type: 'string' }, sessions: { type: 'array' } } },
+    }] });
+    expect(parsed.tools[0]).toMatchObject({ name: 'lessons.backfillComplete.prepare', sideEffect: 'create' });
+    expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0], name: 'lessons.backfillComplete' }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
   });
   it.each([
     { tools: undefined }, { sessionRoot: 'relative' }, { sessionRoot: undefined }, { resume: undefined },

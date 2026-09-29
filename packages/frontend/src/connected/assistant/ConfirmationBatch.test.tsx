@@ -5,7 +5,7 @@ import { ConfirmationBatch } from './ConfirmationBatch';
 
 const turn = (actionId: string, actionName: string, afterSummary: string): ConfirmationTurnDto => ({
   id: `turn-${actionId}`, conversationId: 'conversation-1', kind: 'confirmation', actionId, actionName,
-  target: { type: actionName === 'memos.create' ? 'Memo' : 'Schedule', id: `target-${actionId}` },
+  target: { type: actionName === 'memos.create' ? 'Memo' : actionName === 'lessons.backfillComplete' ? 'Student' : 'Schedule', id: `target-${actionId}` },
   beforeSummary: null, afterSummary, parameterSummary: {}, status: 'pending',
   expiresAt: '2099-12-31T23:59:59.000Z', actionToken: `token-${actionId}`, error: null,
   createdAt: '2026-09-23T12:00:00Z',
@@ -85,6 +85,12 @@ describe('ConfirmationBatch', () => {
     expect(screen.getByText('保存待办失败，请重试。')).toBeInTheDocument();
     expect(screen.getAllByRole('checkbox')[0]).toBeDisabled();
     expect(screen.getAllByRole('checkbox')[1]).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: '确认选中的 1 项' })).toBeEnabled();
+  });
+
+  it('labels a historical completion as one combined completion and deduction action', () => {
+    render(<ConfirmationBatch turns={[turn('completion-1', 'lessons.backfillComplete', '补录两次并扣 2 次课时。')]} onConfirm={vi.fn()} />);
+    expect(screen.getByText('补录完课并扣课')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认选中的 1 项' })).toBeEnabled();
   });
 });

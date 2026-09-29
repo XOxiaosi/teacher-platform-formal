@@ -70,4 +70,16 @@ describe('assistant turn presentation', () => {
     expect(screen.getByRole('link', { name: '查看学生' })).toHaveAttribute('href', '#/students/student-private-id');
     expect(document.body.textContent).not.toContain('student-private-id');
   });
+
+  it('shows the authoritative student ledger destination after historical completion is saved', () => {
+    render(<TurnContent turn={{
+      id: 'completion-confirmation', conversationId: 'conversation-1', kind: 'confirmation', actionId: 'completion-action',
+      actionName: 'lessons.backfillComplete', target: { type: 'Student', id: 'student-1' },
+      beforeSummary: '剩余 15 次', afterSummary: '补录两次完课，剩余 13 次', parameterSummary: {},
+      status: 'consumed', expiresAt: '2099-01-01T00:00:00Z', actionToken: null, error: null,
+      createdAt: '2026-09-30T00:00:00Z',
+    }} confirmation={{ receipt: '已补录 2 次完课并结算，剩余 13 次。' }} />);
+    expect(screen.getByText('已补录 2 次完课并结算，剩余 13 次。')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '查看学生账本' })).toHaveAttribute('href', '#/students/student-1');
+  });
 });

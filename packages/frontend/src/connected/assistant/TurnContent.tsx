@@ -92,7 +92,7 @@ interface ConfirmationActionProps {
   onModify?: () => void;
 }
 
-const confirmableActions = new Set(['scheduling.create', 'memos.create']);
+const confirmableActions = new Set(['scheduling.create', 'memos.create', 'lessons.backfillComplete']);
 
 function confirmationIsExpired(turn: ConfirmationTurnDto): boolean {
   const expiresAt = Date.parse(turn.expiresAt);
@@ -108,7 +108,9 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
   const cancelled = !cannotVerifyTestOnlyResult && status === 'cancelled' && isConfirmableAction;
   const destination = turn.actionName === 'scheduling.create'
     ? { href: '#/schedules', label: '查看课表' }
-    : { href: '#/today', label: '查看待办' };
+    : turn.actionName === 'lessons.backfillComplete'
+      ? { href: `#/students/${turn.target.id}`, label: '查看学生账本' }
+      : { href: '#/today', label: '查看待办' };
   return <Card className="assistant-confirmation"><CardContent>
     <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : '确认变更' : saved ? demoMode ? '演示已确认' : '变更已保存' : '变更记录'}</h3><p>{cannotVerifyTestOnlyResult ? '当前教学 AI 未启用正式服务，无法核实此项变更是否已保存。请在课表或相关资料中确认实际状态。' : demoMode ? '演示确认仅改变本页状态，不写入正式资料。' : eligible ? '确认后才会保存到教学资料。' : ''}</p></div></div>
     {turn.beforeSummary && <p className="assistant-change-before">原有内容：{turn.beforeSummary}</p>}

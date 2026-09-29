@@ -2,14 +2,14 @@ import { err, validationError } from '@teacher-platform/contracts';
 import type { CommonError, Result } from '@teacher-platform/contracts';
 import type { ToolDefinition, ToolRegistry } from '../../shared/tool-registry/types.js';
 
-// The teaching runtime exposes audited reads plus the single low-risk write
-// needed to create a teacher-owned student record from an explicit request.
-// An upstream plugin or legacy confirmation registration cannot expand it.
+// The teaching runtime exposes audited reads, explicit student creation, and
+// proposal-only writes whose business effects require authenticated HTTP
+// confirmation. An upstream plugin or legacy registration cannot expand it.
 const QUERY_NAMES = new Set([
   'students.get', 'students.list', 'students.balance', 'scheduling.list', 'lessons.list',
   'payments.list', 'feedback.list', 'memos.list',
 ]);
-const WRITE_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare']);
+const WRITE_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare']);
 
 export interface TeachingQueryTools {
   definitions: readonly ToolDefinition[];

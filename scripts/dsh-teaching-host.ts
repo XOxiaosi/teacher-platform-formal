@@ -27,7 +27,7 @@ type ModuleLoader = (relativePath: string) => Promise<Record<string, any>>;
 
 const QUERY_NAMES = new Set(['students.get', 'students.list', 'students.balance', 'scheduling.list',
   'lessons.list', 'payments.list', 'feedback.list', 'memos.list']);
-const WRITE_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare']);
+const WRITE_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare']);
 const ALLOWED_TOOL_NAMES = new Set([...QUERY_NAMES, ...WRITE_NAMES]);
 const FORBIDDEN_ARGUMENTS = ['teacherId', 'prisma', 'credentials', 'apiKey'];
 const MAX_FRAME_BYTES = 1024 * 1024;
@@ -154,6 +154,7 @@ export const TEACHING_SYSTEM_PROMPT = [
   '只对学生归属不明、缺少开始结束时间或实质冲突等无法继续的事项追问；不编造学生事实、地点、金额或课时。排课不需要教学内容。participants 必须使用 students.list/get 返回的学生 ID，不得传姓名。教师明确小班时保留小班，即使目前只有一个孩子。',
   '工具返回参数错误时按具体原因核对，不能把它说成权限不足；同样参数不重复尝试，信息不足就向教师说明。错误后的解释必须保留，逐项写明未保存和待确认。',
   '排课和备忘确认卡只是待确认，教师确认后才保存，不得自行确认。严格区分排课和完课：保存单次或每周排期均不扣课，不得把排课确认说成扣课。',
+  '教师明确补录已结束课程、实际出勤并给出每节扣课数量时，先查询学生、课表、课次和余额，再用 lessons.backfillComplete.prepare 准备一张同时写入课表、完课出勤和扣课流水的确认卡。已有对应课程必须复用；不得改用 scheduling.prepare 或备忘代替结算。两节合计扣 2 次等明确数量可换算为每节 1 次；数量不明确时只追问这一项。',
   '逐项说明已保存、待补、待确认或失败，以工具实际回执为准；能力以本轮工具为准，不沿用历史回复的旧限制。不要谎称完成或让教师换运行环境。',
   '用教师能理解的姓名和状态表达，避免暴露内部 ID、active 等技术字段。',
 ].join('\n');

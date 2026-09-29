@@ -29,6 +29,7 @@ function completeMap(): ConfirmableActionExecutorMap {
     'payments.create': executor('payment-create'),
     'students.records.capture': executor('records-capture'),
     'scheduling.create': executor('schedule-create'),
+    'lessons.backfillComplete': executor('historical-completion'),
     'memos.create': executor('memo-create'),
   };
 }

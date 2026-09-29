@@ -25,7 +25,9 @@
 
 BUG-001（F13/F17/F18）：正式 AI 运行修复定位到 `deploy/Dockerfile` 的 `backend-ai`、显式启用叠加配置 `deploy/compose.ai.yaml`、`scripts/dsh-teaching-host.ts` 与后端 `app/composition/real-dsh-config.ts`；对话运行提示定位到教师端 `connected/assistant/`，复用 `/teaching-runtime` 与教学任务接口。验证入口为 `scripts/deployment-config.test.mjs`、`AssistantWorkspace.recovery.test.tsx`、根完整检查及部署后的独立账号最小真实回复。
 
-BUG-001 试用修正（F04/F13/F17）：新增 `app/teaching-runtime/teaching-request-policy.ts` 集中维护当前请求范围与工具权限，供任务运行器和真实 DSH 边界共用，避免在两处复制判定；讲稿请求的零模型调用由 `task-runtime-runner.test.ts` 验证，工具错误/缓存用量由 `dsh-host-tool-protocol.test.ts` 验证。单人小班贯通确认、排课服务及共用表单，确认保存且零扣课由 `teaching-proposals.test.ts` 验证；错误合并复用 `AssistantWorkspace.recovery.test.tsx`。BUG-002 完课扣课工具仍不在本次实现中。
+BUG-001 试用修正（F04/F13/F17）：新增 `app/teaching-runtime/teaching-request-policy.ts` 集中维护当前请求范围与工具权限，供任务运行器和真实 DSH 边界共用，避免在两处复制判定；讲稿请求的零模型调用由 `task-runtime-runner.test.ts` 验证，工具错误/缓存用量由 `dsh-host-tool-protocol.test.ts` 验证。单人小班贯通确认、排课服务及共用表单，确认保存且零扣课由 `teaching-proposals.test.ts` 验证；错误合并复用 `AssistantWorkspace.recovery.test.tsx`。
+
+BUG-002（F04/F11/F13/IC-10）：`app/teaching-runtime/historical-completion-proposal.ts` 提供仅准备确认卡的历史完课工具及确认事务，复用正式 Schedule、Lesson、LessonLedgerEntry 与 ScheduleCompletionSnapshot；当前请求策略只在明确完课/出勤/扣课时开放该工具，排课工具不能代替结算。确认 UI 位于教师端 `connected/assistant/`，确认后进入学生账本。隔离数据库入口为 `historical-completion-proposal.test.ts`，覆盖两次课程一次确认、15→13、已有课程复用、陈旧余额拒绝、冲突整批回滚和重复确认不重扣。
 
 ## 新文件放置
 
