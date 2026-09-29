@@ -2,7 +2,7 @@
 type Turn = { role: 'user' | 'assistant'; content: string };
 export interface TeachingRequestPolicy { reply: string | null; writes: readonly string[] }
 const SCOPE_REPLY = '目前我可以帮助管理学生、课程、课时、缴费记录、家长反馈和待办。课件或讲稿生成、通用学科问答、投资建议及通用编程暂不在范围内。本次没有修改教学资料，也没有继续之前的任务。';
-const FOLLOW_UP = /^(?:继续|好的?|可以|确认|就这样|按这个|还是|改成|改为|补充|时间是|地点是|名单是|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|\d{1,4}[-/:年月])|(?:还是那个孩子)$/u;
+const FOLLOW_UP = /^(?:继续|好的?|对的?|可以|确认|就这样|按这个|还是|改成|改为|补充|时间是|地点是|名单是|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|\d{1,4}[-/:年月])|(?:还是那个孩子)$/u;
 const RECORD_REQUEST = /^(?:请|帮我|麻烦)?(?:记一条|记个|记录|添加备忘|新增备忘|提醒我|帮我记|记下|设置提醒)/u;
 function unsupported(message: string): boolean {
   if (RECORD_REQUEST.test(message)) return false;

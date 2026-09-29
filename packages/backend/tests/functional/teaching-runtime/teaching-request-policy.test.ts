@@ -46,4 +46,14 @@ describe('BUG-001 current request scope', () => {
       'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare',
     ], policy)).toEqual(['students.list', 'students.balance', 'lessons.backfillComplete.prepare']);
   });
+  it('keeps the historical completion tool available when the teacher replies 对的 to the confirmation turn', () => {
+    const history = [
+      { role: 'user' as const, content: '朱翔爸爸刚刚缴费了十五次课，但是之前已经上了两次课，九月第二周周六和第四周周六上午10-12，是小班课，目前只有他一个孩子' },
+      { role: 'assistant' as const, content: '已准备补录两次完课并扣 2 次的确认卡，请核对。' },
+    ];
+    const policy = assessTeachingRequest('对的', history);
+    expect(scopedTeachingTools([
+      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare',
+    ], policy)).toEqual(['students.list', 'students.balance', 'lessons.backfillComplete.prepare']);
+  });
 });
