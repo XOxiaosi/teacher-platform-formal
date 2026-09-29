@@ -72,8 +72,9 @@ function dependencies(overrides: {
   const paymentReceipts = {
     findPaymentCreateReceipt: vi.fn(async () => overrides.paymentReceipt ?? null),
   };
+  const memberZeroReceipts = { findMemberZeroReceipt: vi.fn(async () => null) };
   const transaction: ConfirmationTransactionPort = {
-    run: vi.fn(async (work) => work({ pendingActions: store, registry, paymentReceipts })),
+    run: vi.fn(async (work) => work({ pendingActions: store, registry, paymentReceipts, memberZeroReceipts })),
   };
   return { store, executor, registry, paymentReceipts, transaction };
 }

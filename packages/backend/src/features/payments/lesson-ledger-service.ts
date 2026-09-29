@@ -95,11 +95,11 @@ export function createLessonLedgerService(
       const { prisma, clock } = await client();
       const lesson = await prisma.lesson.findFirst({
         where: { id: lessonId, teacherId },
-        select: { id: true, studentId: true, status: true },
+        select: { id: true, studentId: true, status: true, billingExempt: true },
       });
       if (!lesson) return err(notFound('课次不存在'));
       // 缺席不扣课；其他非出勤状态也不能从这里产生扣课流水。
-      if (lesson.status !== 'attended') return ok(null);
+      if (lesson.status !== 'attended' || lesson.billingExempt) return ok(null);
       // Schedule completion only needs one initial deduction. Later status
       // corrections use recordLessonStatusTransition and may legitimately add
       // further entries for the same lesson.
@@ -141,9 +141,10 @@ export function createLessonLedgerService(
       // used as a free-standing ledger writer.
       const lesson = await prisma.lesson.findFirst({
         where: { id: input.lessonId, teacherId: input.teacherId, status: input.toStatus },
-        select: { id: true, studentId: true },
+        select: { id: true, studentId: true, billingExempt: true },
       });
       if (!lesson) return err(notFound('课次不存在'));
+      if (lesson.billingExempt) return ok(null);
       // Older lessons can predate T-017 and are counted by the compatibility
       // projection. They have no deduction entry to reverse, so changing one
       // to absent must not invent a positive ledger balance.
@@ -342,7 +343,8 @@ async function calculateBalanceFor(
   const [entries, legacyPayments, legacyLessons] = await Promise.all([
     prisma.lessonLedgerEntry.findMany({ where: { teacherId, studentId }, select: { entryType: true, lessonDelta: true } }),
     prisma.payment.aggregate({ where: { teacherId, studentId, lessonLedgerEntries: { none: {} } }, _sum: { lessonCount: true } }),
-    prisma.lesson.count({ where: { teacherId, studentId, status: 'attended', lessonLedgerEntries: { none: {} } } }),
+    prisma.lesson.count({ where: { teacherId, studentId, status: 'attended', billingExempt: false,
+      lessonLedgerEntries: { none: {} } } }),
   ]);
   const legacyPurchased = legacyPayments._sum.lessonCount ?? 0;
   const purchased = legacyPurchased + entries.filter((x) => x.entryType === 'purchase').reduce((sum, x) => sum + x.lessonDelta, 0);

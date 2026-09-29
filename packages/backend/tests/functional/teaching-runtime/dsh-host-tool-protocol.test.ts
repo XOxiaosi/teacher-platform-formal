@@ -17,6 +17,7 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(TEACHING_SYSTEM_PROMPT).toContain('不为这些默认项额外追问');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不得把排课确认说成扣课');
     expect(TEACHING_SYSTEM_PROMPT).toContain('lessons.backfillComplete.prepare');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('lessons.backfillMemberZero.prepare');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不得改用 scheduling.prepare 或备忘代替结算');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不沿用历史回复的旧限制');
   });
@@ -38,6 +39,14 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     }] });
     expect(parsed.tools[0]).toMatchObject({ name: 'lessons.backfillComplete.prepare', sideEffect: 'create' });
     expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0], name: 'lessons.backfillComplete' }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
+  });
+  it('accepts only the proposal form of the zero-deduction member write', () => {
+    const parsed = parseHostRequest({ ...request, tools: [{
+      name: 'lessons.backfillMemberZero.prepare', description: '准备小班补录确认', sideEffect: 'create',
+      parameters: { type: 'object', properties: { anchorStudentId: { type: 'string' } } },
+    }] });
+    expect(parsed.tools[0]).toMatchObject({ name: 'lessons.backfillMemberZero.prepare', sideEffect: 'create' });
+    expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0], name: 'lessons.backfillMemberZero' }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
   });
   it.each([
     { tools: undefined }, { sessionRoot: 'relative' }, { sessionRoot: undefined }, { resume: undefined },

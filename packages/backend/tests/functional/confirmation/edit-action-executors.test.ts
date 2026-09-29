@@ -50,6 +50,7 @@ describe('A5-I9c PendingAction 编辑 executor', () => {
       'scheduling.create',
       'memos.create',
       'lessons.backfillComplete',
+      'lessons.backfillMemberZero',
     ]);
   });
 

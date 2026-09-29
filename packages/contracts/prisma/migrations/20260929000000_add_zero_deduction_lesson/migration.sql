@@ -1,0 +1,1 @@
+ALTER TABLE "Lesson" ADD COLUMN "billingExempt" BOOLEAN NOT NULL DEFAULT false;

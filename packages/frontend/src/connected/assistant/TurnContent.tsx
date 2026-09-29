@@ -92,7 +92,7 @@ interface ConfirmationActionProps {
   onModify?: () => void;
 }
 
-const confirmableActions = new Set(['scheduling.create', 'memos.create', 'lessons.backfillComplete']);
+const confirmableActions = new Set(['scheduling.create', 'memos.create', 'lessons.backfillComplete', 'lessons.backfillMemberZero']);
 
 function confirmationIsExpired(turn: ConfirmationTurnDto): boolean {
   const expiresAt = Date.parse(turn.expiresAt);
@@ -108,6 +108,8 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
   const cancelled = !cannotVerifyTestOnlyResult && status === 'cancelled' && isConfirmableAction;
   const destination = turn.actionName === 'scheduling.create'
     ? { href: '#/schedules', label: '查看课表' }
+    : turn.actionName === 'lessons.backfillMemberZero'
+      ? { href: '#/students', label: '查看学生与出勤' }
     : turn.actionName === 'lessons.backfillComplete'
       ? { href: `#/students/${turn.target.id}`, label: '查看学生账本' }
       : { href: '#/today', label: '查看待办' };

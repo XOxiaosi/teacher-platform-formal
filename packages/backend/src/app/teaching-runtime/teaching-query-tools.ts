@@ -9,7 +9,7 @@ const QUERY_NAMES = new Set([
   'students.get', 'students.list', 'students.balance', 'scheduling.list', 'lessons.list',
   'payments.list', 'feedback.list', 'memos.list',
 ]);
-const WRITE_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare']);
+const WRITE_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare']);
 
 export interface TeachingQueryTools {
   definitions: readonly ToolDefinition[];

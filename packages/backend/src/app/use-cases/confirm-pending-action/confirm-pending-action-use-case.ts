@@ -18,7 +18,7 @@ export function createConfirmPendingActionUseCase(
       }
 
       const transactionResult = await options.transaction.run<ConfirmTransactionOutcome>(
-        async ({ pendingActions, registry, paymentReceipts }) => {
+        async ({ pendingActions, registry, paymentReceipts, memberZeroReceipts }) => {
           // 先按 teacher 读取状态。仅已消费的 payments.create 才能重建既有成功回执；
           // 其他动作、取消/过期/执行中状态仍走原 claim 状态机，不能因此放宽。
           const existing = await pendingActions.getOwned({
@@ -36,6 +36,11 @@ export function createConfirmPendingActionUseCase(
               kind: 'confirmed',
               value: { pendingAction: existing.value, result: receipt },
             });
+          }
+          if (existing.value.status === 'consumed' && existing.value.actionName === 'lessons.backfillMemberZero') {
+            const receipt = await memberZeroReceipts.findMemberZeroReceipt(existing.value);
+            if (!receipt) return err(internalError('待确认操作执行失败'));
+            return ok({ kind: 'confirmed', value: { pendingAction: existing.value, result: receipt } });
           }
 
           const databaseNow = await pendingActions.getDatabaseNow();

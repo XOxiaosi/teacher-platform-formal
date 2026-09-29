@@ -65,7 +65,7 @@ test('reject completed tasks when delivery verification is still failing', () =>
 test('reject broken task dependencies', () => {
   const bundle = structuredClone(baseline);
   bundle.files['PROJECT_LOG.md'] = bundle.files['PROJECT_LOG.md']
-    .replace(/(\| P3 \|[^\n]+\| )A02( \| 进行中 \|)/, '$1A99$2');
+    .replace(/(\| P3 \|[^\n]+\| )A02( \| (?:进行中|已完成) \|)/, '$1A99$2');
   rejects(bundle, /依赖不存在/);
 });
 test('reject missing evidence and invalid document anchors', () => {
@@ -98,7 +98,7 @@ test('reject undeclared phases and phase self-dependencies', () => {
   rejects(undeclared, /依赖不存在/);
   const self = structuredClone(baseline);
   self.files['PROJECT_LOG.md'] = self.files['PROJECT_LOG.md']
-    .replace(/(\| P3 \|[^\n]+\| )A02( \| 进行中 \|)/, '$1P3$2');
+    .replace(/(\| P3 \|[^\n]+\| )A02( \| (?:进行中|已完成) \|)/, '$1P3$2');
   rejects(self, /自引用/);
   rejects(changed('PROJECT_LOG.md', '阶段编号：P0、P1、P2、P3、P4、P5、P6。', '阶段编号：P0。'), /阶段定义/);
 });

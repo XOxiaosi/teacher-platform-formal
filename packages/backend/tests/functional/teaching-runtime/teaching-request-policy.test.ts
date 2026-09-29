@@ -56,4 +56,18 @@ describe('BUG-001 current request scope', () => {
       'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare',
     ], policy)).toEqual(['students.list', 'students.balance', 'lessons.backfillComplete.prepare']);
   });
+  it.each([
+    '还有个学生合成乙要建档，加入已有已完成小班并记录出勤，只记出勤不扣课',
+    '新建学生合成乙，补录三次历史小班课并加入已有课程，零扣课',
+  ])('routes a new group member through one zero-deduction proposal: %s', message => {
+    const policy = assessTeachingRequest(message, []);
+    expect(scopedTeachingTools([
+      'students.list', 'students.create', 'scheduling.prepare', 'memos.prepare',
+      'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare',
+    ], policy)).toEqual(['students.list', 'lessons.backfillMemberZero.prepare']);
+  });
+  it('does not make a direct student write while zero-deduction details are still missing', () => {
+    const policy = assessTeachingRequest('还有个学生要加入之前的小班课并出勤', []);
+    expect(policy.writes).toEqual(['lessons.backfillMemberZero.prepare']);
+  });
 });

@@ -116,7 +116,7 @@ async function recordUsage(
 const FORBIDDEN_TOOL_ARGUMENTS = new Set(['teacherId', 'prisma', 'credentials', 'apiKey']);
 /** Only explicit student creation and proposal-only writes cross the real DSH
  * bridge. Historical completion remains inert until authenticated HTTP confirmation. */
-export const REAL_DSH_WRITE_TOOL_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare']);
+export const REAL_DSH_WRITE_TOOL_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare']);
 function wireToolName(name: string): string { return name.replaceAll('.', '_'); }
 
 function safeToolDefinitions(input: TeachingRuntimeInput): ToolDefinition[] {

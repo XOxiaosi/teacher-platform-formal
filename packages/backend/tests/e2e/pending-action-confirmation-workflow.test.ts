@@ -217,6 +217,7 @@ describe('PendingAction confirmation workflow', () => {
         'students.records.capture': executor,
         'scheduling.create': executor,
         'lessons.backfillComplete': executor,
+        'lessons.backfillMemberZero': executor,
         'memos.create': executor,
       });
     });
@@ -260,6 +261,7 @@ describe('PendingAction confirmation workflow', () => {
         'students.records.capture': executor,
         'scheduling.create': executor,
         'lessons.backfillComplete': executor,
+        'lessons.backfillMemberZero': executor,
         'memos.create': executor,
       });
     });

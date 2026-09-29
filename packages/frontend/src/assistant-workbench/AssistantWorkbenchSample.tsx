@@ -9,12 +9,22 @@ const tasks: AssistantTask[] = [
   { id: 'sample-task-schedule', status: 'waiting_confirmation', version: 1, summary: '课程待确认', canResume: false },
   { id: 'sample-task-memo', status: 'failed', version: 2, summary: '备忘未保存，可重试。', canResume: true },
   { id: 'sample-task-capability', status: 'unavailable', version: 1, summary: '班级自动匹配能力尚未接入。', canResume: false },
+  { id: 'sample-task-member-zero', status: 'waiting_confirmation', version: 1, summary: '小班补录待确认', canResume: false },
 ];
 const scheduleProposal: ConfirmationTurnDto = {
   id: 'sample-confirmation-schedule', conversationId: 'sample-conversation', taskId: 'sample-task-schedule', kind: 'confirmation', actionId: 'sample-action-schedule',
   actionName: 'scheduling.create', target: { type: 'Schedule', id: 'sample-proposal-schedule' }, beforeSummary: null,
   afterSummary: '2026年9月23日（周三）19:00–20:00，在合成教室为小明安排一对一课程；仅本次安排，不扣课。', parameterSummary: {}, status: 'pending',
   expiresAt: '2099-09-19T12:00:00Z', actionToken: 'sample-only-confirmation-token', error: null, createdAt: '2026-09-19T08:33:00Z',
+};
+const memberZeroProposal: ConfirmationTurnDto = {
+  id: 'sample-confirmation-member-zero', conversationId: 'sample-conversation', taskId: 'sample-task-member-zero', kind: 'confirmation',
+  actionId: 'sample-action-member-zero', actionName: 'lessons.backfillMemberZero',
+  target: { type: 'Student', id: 'sample-member-zero-proposal' },
+  beforeSummary: '合成甲已购 15 次、已上 2 次、剩余 13 次；合成乙尚未建档。',
+  afterSummary: '为合成乙（高一）建档；补录 9月5日 10:00–12:00 缺失小班，加入 9月12日和26日已完成小班并记录三次出勤。每节扣课 0 次；合成甲已上 2、剩余 13 不变，合成乙账本 0/0/0。',
+  parameterSummary: {}, status: 'pending', expiresAt: '2099-09-30T12:00:00Z',
+  actionToken: 'sample-only-member-zero-token', error: null, createdAt: '2026-09-30T08:00:00Z',
 };
 const turns: AgentTurnDto[] = [
   { id: 'sample-user-1', conversationId: 'sample-conversation', taskId: 'sample-task-students', kind: 'user', inputSource: 'text', content: '登记小明（初二），安排周三晚上的数学课；小班名单稍后补，另外提醒我下次带阅读材料。', createdAt },
@@ -36,6 +46,9 @@ const turns: AgentTurnDto[] = [
     id: 'sample-memo-error', conversationId: 'sample-conversation', taskId: 'sample-task-memo', kind: 'error', executionId: 'sample-execution-memo', stage: 'persistence',
     error: { code: 'INTERNAL_ERROR', message: '备忘保存失败。' }, retryable: true, retryAction: 'retry-tool', completedToolCallIds: ['sample-call-student'], createdAt: '2026-09-19T08:35:00Z',
   },
+  { id: 'sample-user-member-zero', conversationId: 'sample-conversation', taskId: 'sample-task-member-zero', kind: 'user', inputSource: 'text',
+    content: '还有个学生合成乙，高一。把她补进这三次历史小班，只记出勤不扣课，合成甲原账本保持 15/2/13。', createdAt: '2026-09-30T07:59:00Z' },
+  memberZeroProposal,
 ];
 const events: AssistantTaskEvent[] = [
   { taskId: 'sample-task-students', seq: 3, eventKey: 'sample:student:saved', eventKind: 'task_state', executionId: 'sample-execution-student', role: 'assistant', content: '学生小明已保存', createdAt: '2026-09-19T08:31:00Z' },
@@ -50,10 +63,10 @@ function conversation(id = 'sample-conversation'): ConversationDetailDto {
   };
 }
 
-function setProposalStatus(status: 'consumed' | 'cancelled') {
-  const index = turns.findIndex(turn => turn.kind === 'confirmation' && turn.actionId === scheduleProposal.actionId);
-  if (index >= 0) turns[index] = { ...scheduleProposal, status };
-  const task = tasks.find(item => item.id === 'sample-task-schedule');
+function setProposalStatus(proposal: ConfirmationTurnDto, taskId: string, status: 'consumed' | 'cancelled') {
+  const index = turns.findIndex(turn => turn.kind === 'confirmation' && turn.actionId === proposal.actionId);
+  if (index >= 0) turns[index] = { ...proposal, status };
+  const task = tasks.find(item => item.id === taskId);
   if (task) Object.assign(task, { status: status === 'consumed' ? 'succeeded' : 'cancelled', version: task.version ? task.version + 1 : 2, summary: '' });
 }
 
@@ -67,8 +80,14 @@ const sampleTransport: AssistantTransport = {
     async archive(_teacherId, conversationId) { return { conversation: { ...conversation(conversationId), status: 'archived' } }; },
   },
   pendingActionApi: {
-    async confirm({ actionId, actionToken }) { if (actionId === scheduleProposal.actionId && actionToken === scheduleProposal.actionToken) setProposalStatus('consumed'); },
-    async cancel({ actionId }) { if (actionId === scheduleProposal.actionId) setProposalStatus('cancelled'); },
+    async confirm({ actionId, actionToken }) {
+      if (actionId === scheduleProposal.actionId && actionToken === scheduleProposal.actionToken) setProposalStatus(scheduleProposal, 'sample-task-schedule', 'consumed');
+      if (actionId === memberZeroProposal.actionId && actionToken === memberZeroProposal.actionToken) setProposalStatus(memberZeroProposal, 'sample-task-member-zero', 'consumed');
+    },
+    async cancel({ actionId }) {
+      if (actionId === scheduleProposal.actionId) setProposalStatus(scheduleProposal, 'sample-task-schedule', 'cancelled');
+      if (actionId === memberZeroProposal.actionId) setProposalStatus(memberZeroProposal, 'sample-task-member-zero', 'cancelled');
+    },
   },
   async createConversation() { return 'sample-conversation'; },
   async sendMessage({ conversationId, message }) {

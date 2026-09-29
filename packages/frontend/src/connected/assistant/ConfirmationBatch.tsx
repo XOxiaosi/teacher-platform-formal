@@ -27,6 +27,7 @@ const actionLabels: Record<string, string> = {
   'memos.create': '添加待办',
   'students.create': '登记学生',
   'lessons.backfillComplete': '补录完课并扣课',
+  'lessons.backfillMemberZero': '建档并补录零扣课出勤',
 };
 
 function actionLabel(actionName: string): string {

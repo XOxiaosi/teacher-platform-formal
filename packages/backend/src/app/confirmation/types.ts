@@ -61,11 +61,15 @@ export interface PaymentConfirmationReceiptStore {
     pendingActionId: string;
   }): Promise<ConfirmableActionExecutionResult | null>;
 }
+export interface MemberZeroConfirmationReceiptStore {
+  findMemberZeroReceipt(action: PendingActionData): Promise<ConfirmableActionExecutionResult | null>;
+}
 
 export interface ConfirmationTransactionContext {
   pendingActions: PendingActionExecutionStore;
   registry: ConfirmableActionRegistry;
   paymentReceipts: PaymentConfirmationReceiptStore;
+  memberZeroReceipts: MemberZeroConfirmationReceiptStore;
 }
 
 export interface ConfirmationTransactionPort {

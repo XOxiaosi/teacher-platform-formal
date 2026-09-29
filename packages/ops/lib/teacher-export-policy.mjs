@@ -204,7 +204,7 @@ export const EXPORT_POLICY = {
     exclude: [], relations: ["schedule","student"],
   },
   Lesson: { source: 'teacher_db',
-    fields: ["id","teacherId","studentId","scheduleId","dateTs","status","progress","studentState","homework","teacherNote","sourceNoteId","createdAtTs","updatedAtTs"],
+    fields: ["id","teacherId","studentId","scheduleId","dateTs","status","billingExempt","progress","studentState","homework","teacherNote","sourceNoteId","createdAtTs","updatedAtTs"],
     exclude: [], relations: ["student","schedule","parentFeedbacks","lessonLedgerEntries","completionSnapshots","lessonStatusCorrectionConfirmations"],
   },
 };

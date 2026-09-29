@@ -3,6 +3,8 @@ import type { CommonError, Result } from '@teacher-platform/contracts';
 import { err, internalError } from '@teacher-platform/contracts';
 import { createPendingActionExecutionStore } from '../../features/pending-action/index.js';
 import { createDatabaseConfirmableActionRegistry } from './database-confirmable-action-registry.js';
+import { createFieldCipherFromEnv } from '../../shared/field-encryption/index.js';
+import { readHistoricalMemberZeroReceipt } from '../teaching-runtime/historical-member-zero-proposal.js';
 import type {
   ConfirmationTransactionPort,
   CreateConfirmationTransactionPortOptions,
@@ -72,6 +74,8 @@ export function createConfirmationTransactionPort(
               pendingActions: createPendingActionExecutionStore(tx),
               registry: registryFactory(tx),
               paymentReceipts: createPaymentConfirmationReceiptStore(tx),
+              memberZeroReceipts: { findMemberZeroReceipt: action =>
+                readHistoricalMemberZeroReceipt(tx, action, createFieldCipherFromEnv()) },
             });
             if (!result.ok) throw new ConfirmationRollback(result);
             return result as Result<T, CommonError>;

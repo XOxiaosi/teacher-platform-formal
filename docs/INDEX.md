@@ -20,25 +20,26 @@
 | 账号、工作空间和多端身份 | F01、F14、F15、F17、F18 | `packages/backend/src/app/middleware/`、`packages/backend/src/app/policies/`、`packages/frontend/src/connected/` | `packages/api-contracts/`、工作空间作用域与鉴权中间件 | 后端 boundary/e2e、教师端 connected 测试 |
 | 今日工作台、待核对和每日回顾 | F02、F05、F06、F12 | `packages/backend/src/features/teaching-tasks/`、`features/memos/`、`features/daily-review/`、教师端 connected 页面 | `app/routes/teaching-tasks.routes.ts`、`daily-review.routes.ts` | 对应 functional/routes 测试与教师端交互测试 |
 | 学生档案、长期记录和证据 | F03、F07、F08、F09 | `features/students/`、`features/student-records/`、`app/use-cases/student-profile/` | `students.routes.ts`、`student-records.routes.ts`、`student-timeline.routes.ts` | `tests/functional/students/`、`student-records/`、`student-timeline/` 及 e2e 回读 |
-| 排课、出勤、完课和重复安排 | F04、F11 | `features/scheduling/`、`features/lessons/`、`app/use-cases/schedule-complete/` | `schedules.routes.ts`、课程/日程契约、课时账本事务 | scheduling/lessons 功能测试、`t017-lesson-ledger-vertical.test.ts` |
+| 排课、出勤、完课和重复安排 | F04、F11 | `features/scheduling/`、`features/lessons/`、`app/use-cases/schedule-complete/`、`app/teaching-runtime/historical-member-zero-proposal.ts` | `schedules.routes.ts`、课程/日程契约、`Lesson.billingExempt` 与课时账本事务 | scheduling/lessons 功能测试、`t017-lesson-ledger-vertical.test.ts`、`historical-member-zero-proposal.test.ts` |
 | 家长反馈生成、编辑与状态 | F10、F13 | `features/feedback/`、`app/use-cases/generate-feedback-draft/`、`assemble-parent-feedback-context/` | `feedback.routes.ts`、反馈确认执行器 | `tests/functional/feedback/`、反馈 e2e 与教师端 feedback 测试 |
-| 缴费、余额、调整和对账 | F11 | `features/payments/`、`app/use-cases/update-payment/`、确认执行器 | `payments.routes.ts`、账本只追加记录 | payments 功能/路由/e2e 与 `payments-ledger.test.ts` |
-| 正式 AI 助手和确认写入 | F03、F04、F07、F10、F11、F12、F13、F18 | `app/teaching-runtime/`、`app/confirmation/`、`app/composition/real-dsh-config.ts`、教师端 `connected/assistant/` | `/teaching-runtime`、教学任务接口、DSH 工具协议、确认卡 | teaching-runtime、confirmation、DSH 协议测试及 AssistantWorkspace 测试 |
+| 缴费、余额、调整和对账 | F11 | `features/payments/`、`app/use-cases/update-payment/`、确认执行器 | `payments.routes.ts`、账本只追加记录；`lesson-ledger-service.ts` 排除明确零扣课出勤 | payments 功能/路由/e2e 与 `payments-ledger.test.ts`、零扣课回归 |
+| 正式 AI 助手和确认写入 | F03、F04、F07、F10、F11、F12、F13、F18 | `app/teaching-runtime/`、`app/confirmation/`、`app/composition/real-dsh-config.ts`、教师端 `connected/assistant/` | `/teaching-runtime`、教学任务接口、DSH 工具协议、确认卡；`lessons.backfillMemberZero.prepare` → `lessons.backfillMemberZero` | teaching-runtime、confirmation、DSH 协议测试及 AssistantWorkspace/TurnContent 测试 |
 | 微信连接和渠道一致性 | F05、F06、F13、F16 | `app/teaching-runtime/wechat-teaching-task-agent.ts`、渠道适配与运维配置 | 同一教学任务与确认边界；微信群不在当前范围 | 渠道适配测试与后续真实连接验收 |
 | 管理、用量、帮助和运行保障 | F17、F18、F19、F20 | `packages/admin/`、`packages/ops/`、`deploy/`、`compose.yaml` | 管理接口、健康检查、审计和持久卷 | admin、ops、deployment-config 测试与部署后健康检查 |
 
 ## BUG-004 第一闭环变更地图
 
-当前状态只在 `PROJECT_LOG.md` 更新。下一阶段实现按下列位置定位，完成后再把实际新增文件补回本索引。
+当前状态只在 `PROJECT_LOG.md` 更新。第一闭环的实际实现与回归入口如下；其余正式 Agent 能力仍按计划分批处理。
 
 | 责任 | 现有入口 | 需要形成的闭环 |
 |---|---|---|
-| 自然语言范围与工具授权 | `packages/backend/src/app/teaching-runtime/teaching-request-policy.ts` | 识别新建学生、已有小班成员补录和明确零扣课出勤，避免落入备忘 |
-| 正式工具注册 | `packages/backend/src/app/teaching-runtime/create-teaching-registry.ts` | 将第一闭环所需查询和写入提案暴露给正式 DSH |
-| 提案与确认事务 | `packages/backend/src/app/teaching-runtime/teaching-proposals.ts`、`historical-completion-proposal.ts`、`app/confirmation/database-confirmable-action-registry.ts` | 一次确认内建档、补课、增补成员、记出勤；幂等、版本冲突和整批回滚 |
-| 结果回读 | `packages/backend/src/app/teaching-runtime/teaching-query-tools.ts`、教师端 `connected/assistant/` | 确认后回读学生、课次和账本；明确零扣课并保持其他学生余额 |
-| 后端验收 | `packages/backend/tests/functional/teaching-runtime/`、`tests/functional/confirmation/` | 化名隔离数据覆盖缺失课程、已有课程、重复提交、冲突和回滚 |
-| 教师端验收 | `packages/frontend/src/connected/assistant/` | 一张可核对确认卡、清楚显示实际写入和未写入内容 |
+| 自然语言范围与工具授权 | `packages/backend/src/app/teaching-runtime/teaching-request-policy.ts`、`scripts/dsh-teaching-host.ts` | 识别“还有个学生/新建学生”等小班补录，专用提案优先于直接建档和扣课工具 |
+| 正式工具注册 | `app/teaching-runtime/teaching-proposals.ts`、`teaching-query-tools.ts`、`real-dsh-runtime.ts` | `lessons.backfillMemberZero.prepare` 仅生成待确认卡；教师身份由平台注入 |
+| 提案与确认事务 | `app/teaching-runtime/historical-member-zero-proposal.ts`、`app/confirmation/database-confirmable-action-registry.ts`、`confirmation-transaction-port.ts` | 一次确认内建档、补课、增补成员、记出勤；已消费回执重放、版本冲突和整批回滚 |
+| 零扣课语义 | `packages/contracts/prisma/teaching-schedule.prisma` 与 `migrations/20260929000000_add_zero_deduction_lesson/`、`features/payments/lesson-ledger-service.ts`、`packages/ops/lib/teacher-export-policy.mjs` | `Lesson.billingExempt` 明确标记零扣课；余额、后续状态更正和教师资料导出均识别该字段 |
+| 结果回读 | `app/teaching-runtime/teaching-query-tools.ts`、教师端 `connected/assistant/TurnContent.tsx` | 确认回执关联学生与课程；学生、课次及双人账本在隔离库回读 |
+| 后端验收 | `packages/backend/tests/functional/teaching-runtime/historical-member-zero-proposal.test.ts`、`teaching-request-policy.test.ts`、`dsh-host-tool-protocol.test.ts` | 化名隔离数据覆盖缺失/已有/旧格式课程、重复提交、权限、冲突、回滚及零扣课更正 |
+| 教师端验收 | `packages/frontend/src/connected/assistant/`、`src/assistant-workbench/AssistantWorkbenchSample.tsx` | 正式确认卡、结果入口；`/assistant-workbench.html` 提供内存演示，不代表真实保存 |
 
 ## 目录职责
 

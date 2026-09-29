@@ -30,6 +30,7 @@ function completeMap(): ConfirmableActionExecutorMap {
     'students.records.capture': executor('records-capture'),
     'scheduling.create': executor('schedule-create'),
     'lessons.backfillComplete': executor('historical-completion'),
+    'lessons.backfillMemberZero': executor('historical-member-zero'),
     'memos.create': executor('memo-create'),
   };
 }

@@ -19,6 +19,7 @@ export const CONFIRMABLE_ACTION_NAMES = [
   'scheduling.create',
   'memos.create',
   'lessons.backfillComplete',
+  'lessons.backfillMemberZero',
 ] as const;
 
 export type ConfirmableActionName = (typeof CONFIRMABLE_ACTION_NAMES)[number];

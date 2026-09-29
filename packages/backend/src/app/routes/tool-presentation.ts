@@ -21,6 +21,8 @@ const PRESENTATIONS: Record<string, ToolPresentation> = {
   'scheduling.complete': { displayName: '完成日程', sideEffect: 'update' },
   'lessons.backfillComplete.prepare': { displayName: '准备历史完课结算', sideEffect: 'create' },
   'lessons.backfillComplete': { displayName: '补录完课并扣课', sideEffect: 'update' },
+  'lessons.backfillMemberZero.prepare': { displayName: '准备小班零扣课补录', sideEffect: 'create' },
+  'lessons.backfillMemberZero': { displayName: '建档并补录小班出勤', sideEffect: 'update' },
   'scheduling.cancel': { displayName: '取消日程', sideEffect: 'update' },
   'lessons.updateStatus': { displayName: '更新课程状态', sideEffect: 'update' },
   'students.updateStatus': { displayName: '更新学生状态', sideEffect: 'update' },

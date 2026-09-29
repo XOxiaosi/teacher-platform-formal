@@ -145,7 +145,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   const finishConfirmation = async (turn: ConfirmationTurnDto, operation: 'confirm' | 'cancel') => {
     const scope = `${teacherId}:${conversationId}`;
     if (pendingConfirmationRequests.current.has(turn.actionId) || conversationScope.current !== scope) return;
-    if (turn.status !== 'pending' || !['scheduling.create', 'memos.create', 'lessons.backfillComplete'].includes(turn.actionName)) return;
+    if (turn.status !== 'pending' || !['scheduling.create', 'memos.create', 'lessons.backfillComplete', 'lessons.backfillMemberZero'].includes(turn.actionName)) return;
     if (operation === 'confirm' && (!turn.actionToken || Date.parse(turn.expiresAt) <= Date.now())) return;
     pendingConfirmationRequests.current.add(turn.actionId);
     setConfirmationBusy(current => ({ ...current, [turn.actionId]: true }));

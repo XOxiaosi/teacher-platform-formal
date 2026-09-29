@@ -82,4 +82,23 @@ describe('assistant turn presentation', () => {
     expect(screen.getByText('已补录 2 次完课并结算，剩余 13 次。')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '查看学生账本' })).toHaveAttribute('href', '#/students/student-1');
   });
+  it('shows one actionable zero-deduction group confirmation and its saved readback', () => {
+    const turn = {
+      id: 'member-confirmation', conversationId: 'conversation-1', kind: 'confirmation' as const,
+      actionId: 'member-action', actionName: 'lessons.backfillMemberZero',
+      target: { type: 'Student' as const, id: 'member-zero-private-target' },
+      beforeSummary: '原学生剩余 13，新学生尚未建档',
+      afterSummary: '合成乙建档并补录三次出勤，每节扣课 0 次；原学生剩余 13 不变',
+      parameterSummary: {}, status: 'pending' as const, expiresAt: '2099-01-01T00:00:00Z',
+      actionToken: 'private-token', error: null, createdAt: '2026-09-30T00:00:00Z',
+    };
+    const { rerender } = render(<TurnContent turn={turn} confirmation={{ onConfirm: () => {} }} />);
+    expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument();
+    expect(screen.getByText(/每节扣课 0 次/)).toBeInTheDocument();
+    rerender(<TurnContent turn={{ ...turn, status: 'consumed', actionToken: null }}
+      confirmation={{ receipt: '已建档并记录 3 次出勤；双方账本不变。' }} />);
+    expect(screen.getByText('已建档并记录 3 次出勤；双方账本不变。')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '查看学生与出勤' })).toHaveAttribute('href', '#/students');
+    expect(document.body.textContent).not.toContain('member-zero-private-target');
+  });
 });

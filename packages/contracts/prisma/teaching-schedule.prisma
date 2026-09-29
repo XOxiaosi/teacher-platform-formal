@@ -207,6 +207,7 @@ model Lesson {
   scheduleId   String
   dateTs       DateTime @db.Timestamptz(3)
   status       String   @default("pending") // attended | absent | pending
+  billingExempt Boolean @default(false) // Explicit zero-deduction attendance; excluded from legacy balance projection.
   progress     String?
   studentState String?
   homework     String?
