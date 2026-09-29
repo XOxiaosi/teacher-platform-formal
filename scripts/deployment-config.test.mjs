@@ -51,6 +51,8 @@ test('AI deployment has a pinned runtime and bridge, with external credentials a
   const pin = runtime.match(/DSH_PINNED_COMMIT = '([a-f0-9]+)'/)[1];
   assert.ok(dockerfile.includes(`git fetch --depth=1 origin ${pin}`));
   assert.match(dockerfile, /pnpm install --frozen-lockfile --ignore-scripts/);
+  assert.match(dockerfile, /pnpm run build:native-system/);
+  assert.match(dockerfile, /await tryLockExclusive\(fd\)/);
   assert.match(dockerfile, /FROM backend AS backend-ai/);
   assert.match(dockerfile, /COPY --from=dsh-runtime \/opt\/dsh \/opt\/dsh/);
   assert.match(dockerfile, /COPY --from=build \/app\/scripts\/dsh-teaching-host.ts/);

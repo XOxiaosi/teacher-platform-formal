@@ -31,6 +31,13 @@ RUN git init \
     && git fetch --depth=1 origin c291e7961a515f6d7af9304e7fd1d257929aef26 \
     && git checkout --detach FETCH_HEAD \
     && pnpm install --frozen-lockfile --ignore-scripts
+# POSIX JSONL session persistence acquires a native flock; Windows smoke does
+# not exercise this addon. Build only the host addon, then actually acquire it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/* \
+    && pnpm run build:native-system \
+    && node --import tsx/esm -e 'const fs = await import("node:fs"); const { tryLockExclusive } = await import("./native/system/packages/entry/src/flock.ts"); const fd = fs.openSync("/tmp/dsh-build-check.lock", "w"); try { await tryLockExclusive(fd); } finally { fs.closeSync(fd); fs.unlinkSync("/tmp/dsh-build-check.lock"); }'
 
 FROM backend AS backend-ai
 # The runtime verifies its fixed Git revision before allowing model requests.
