@@ -99,7 +99,7 @@ function AccountWorkspace({ teacherId, transport, presentationMode = 'formal', o
           : !conversationResolved
             ? <section className="assistant-loading-state" role="status"><LoaderCircle size={17} className="assistant-spin" />正在载入对话…</section>
             : conversationId
-            ? <ConversationPanel teacherId={teacherId} conversationId={conversationId} transport={transport} presentationMode={presentationMode} messageState={messages[conversationId]} send={send} onWorkspaceRefresh={onWorkspaceRefresh} />
+            ? <ConversationPanel key={conversationId} teacherId={teacherId} conversationId={conversationId} transport={transport} presentationMode={presentationMode} messageState={messages[conversationId]} send={send} onWorkspaceRefresh={onWorkspaceRefresh} />
             : <Welcome teacherId={teacherId} available={available} busy={list.creating} error={startError} onSend={startFromDraft} />}
     </div>
   </div>;

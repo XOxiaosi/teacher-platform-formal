@@ -60,6 +60,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   const keepAtBottom = useRef(true);
   const renderedContentRef = useRef('');
   const workspaceRefreshes = useRef(new Set<string>());
+  const workspaceRefreshReady = useRef(false);
   const pendingConfirmationRequests = useRef(new Set<string>());
   const revisionRequestLock = useRef(false);
   const conversationScope = useRef(`${teacherId}:${conversationId}`);
@@ -76,6 +77,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   useEffect(() => {
     conversationScope.current = `${teacherId}:${conversationId}`;
     workspaceRefreshes.current.clear();
+    workspaceRefreshReady.current = false;
     pendingConfirmationRequests.current.clear();
     revisionRequestLock.current = false;
     setWorkspaceRefreshError('');
@@ -111,27 +113,28 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   const refreshTargets = [
     ...tasks.filter(task => WORKSPACE_REFRESH_TERMINAL_STATUSES.has(task.status))
       .map(task => `task:${task.id}:${task.version ?? 'unknown'}:${task.status}`),
-    ...session.events.filter(event => event.eventKind === 'assistant_message' && event.content.trim())
-      .map(event => `event:${event.taskId}:${event.eventKey}`),
   ];
   useEffect(() => {
-    if (!onWorkspaceRefresh) return;
+    if (!onWorkspaceRefresh || session.busy || !session.tasksInitialized) return;
+    if (!workspaceRefreshReady.current) {
+      refreshTargets.forEach(key => workspaceRefreshes.current.add(key));
+      workspaceRefreshReady.current = true;
+      return;
+    }
     const pending = refreshTargets.filter(key => !workspaceRefreshes.current.has(key));
     if (pending.length === 0) return;
     pending.forEach(key => workspaceRefreshes.current.add(key));
     let cancelled = false;
     void (async () => {
-      for (const _key of pending) {
-        try {
-          await onWorkspaceRefresh();
-          if (!cancelled) setWorkspaceRefreshError('');
-        } catch {
-          if (!cancelled) setWorkspaceRefreshError('教学资料更新未能同步，请刷新页面核对后再操作。');
-        }
+      try {
+        await onWorkspaceRefresh();
+        if (!cancelled) setWorkspaceRefreshError('');
+      } catch {
+        if (!cancelled) setWorkspaceRefreshError('教学资料更新未能同步，请刷新页面核对后再操作。');
       }
     })();
     return () => { cancelled = true; };
-  }, [onWorkspaceRefresh, refreshTargets.join('|')]);
+  }, [onWorkspaceRefresh, session.busy, session.tasksInitialized, refreshTargets.join('|')]);
   const updateConfirmation = (actionId: string, status: ConfirmationStatus) => {
     setConfirmationStatuses(current => ({ ...current, [actionId]: status }));
     setConfirmationError(current => {

@@ -4,6 +4,7 @@ import { AssistantWorkspace } from './AssistantWorkspace';
 import { clearAssistantDrafts } from './drafts';
 import { deferred, detail, makeTransport, userTurn } from './assistant-test-support';
 import type { ConfirmationTurnDto } from '../../api/conversations';
+import { ACTIVE_CONVERSATION_POLL_INTERVAL_MS, conversationPollIntervalMs, IDLE_CONVERSATION_POLL_INTERVAL_MS } from './useConversation';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), turns: vi.fn(), confirm: vi.fn(), cancel: vi.fn() }));
 vi.mock('../../api/conversations', () => ({
@@ -29,6 +30,45 @@ function proposal(): ConfirmationTurnDto {
 }
 
 describe('persistent assistant chat', () => {
+  it('polls quickly only while a task is actively processing', () => {
+    expect(conversationPollIntervalMs([{ id: 'queued', status: 'queued', summary: '' }])).toBe(ACTIVE_CONVERSATION_POLL_INTERVAL_MS);
+    expect(conversationPollIntervalMs([{ id: 'running', status: 'running', summary: '' }])).toBe(ACTIVE_CONVERSATION_POLL_INTERVAL_MS);
+    expect(conversationPollIntervalMs([{ id: 'confirm', status: 'waiting_confirmation', summary: '' }])).toBe(IDLE_CONVERSATION_POLL_INTERVAL_MS);
+    expect(conversationPollIntervalMs([{ id: 'done', status: 'succeeded', summary: '' }])).toBe(IDLE_CONVERSATION_POLL_INTERVAL_MS);
+    expect(conversationPollIntervalMs([])).toBe(IDLE_CONVERSATION_POLL_INTERVAL_MS);
+  });
+
+  it('does not reload the whole workspace for historical completed tasks', async () => {
+    const transport = makeTransport();
+    transport.getTasks.mockResolvedValue([
+      { id: 'historical-one', status: 'succeeded', summary: '已完成', version: 1 },
+      { id: 'historical-two', status: 'failed', summary: '未完成', version: 1 },
+    ]);
+    const refreshWorkspace = vi.fn().mockResolvedValue(undefined);
+    render(<AssistantWorkspace teacherId="teacher-a" transport={transport} onWorkspaceRefresh={refreshWorkspace} />);
+    await screen.findByLabelText('交给教学助手的工作');
+    await waitFor(() => expect(transport.getTasks).toHaveBeenCalled());
+    await act(async () => Promise.resolve());
+    expect(refreshWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('reloads the workspace once when a newly accepted task completes', async () => {
+    const transport = makeTransport();
+    const historical = { id: 'historical', status: 'succeeded' as const, summary: '旧任务', version: 1 };
+    const completed = { id: 'new-task', status: 'succeeded' as const, summary: '新任务', version: 1 };
+    transport.getTasks.mockResolvedValueOnce([historical]).mockResolvedValue([completed, historical]);
+    transport.sendMessage.mockResolvedValue({ accepted: true, task: completed });
+    const refreshWorkspace = vi.fn().mockResolvedValue(undefined);
+    render(<AssistantWorkspace teacherId="teacher-a" transport={transport} onWorkspaceRefresh={refreshWorkspace} />);
+    const composer = await screen.findByLabelText('交给教学助手的工作');
+    await waitFor(() => expect(transport.getTasks).toHaveBeenCalledTimes(1));
+    expect(refreshWorkspace).not.toHaveBeenCalled();
+    fireEvent.change(composer, { target: { value: '合成的新任务' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(transport.sendMessage).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(refreshWorkspace).toHaveBeenCalledTimes(1));
+  });
+
   it('restores the whole saved conversation, deduplicates repeated server turns, and exposes no management or internal process UI', async () => {
     const transport = makeTransport();
     api.turns.mockResolvedValue({ items: [

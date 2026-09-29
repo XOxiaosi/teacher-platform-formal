@@ -2,14 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import { archiveConversation, getConversation, listConversationTurns, type AgentTurnDto, type ConversationDetailDto } from '../../api/conversations';
 import type { AssistantTask, AssistantTaskEvent, AssistantTransport } from './transport';
 
-export const CONVERSATION_POLL_INTERVAL_MS = 3000;
+export const ACTIVE_CONVERSATION_POLL_INTERVAL_MS = 3000;
+export const IDLE_CONVERSATION_POLL_INTERVAL_MS = 30000;
 
 const LIVE_TASK_STATUSES = new Set<AssistantTask['status']>([
-  'queued', 'running', 'waiting_input', 'waiting_confirmation',
+  'queued', 'running',
 ]);
 
 function isLiveTask(task: AssistantTask): boolean {
   return LIVE_TASK_STATUSES.has(task.status);
+}
+
+export function conversationPollIntervalMs(tasks: AssistantTask[]): number {
+  return tasks.some(isLiveTask)
+    ? ACTIVE_CONVERSATION_POLL_INTERVAL_MS
+    : IDLE_CONVERSATION_POLL_INTERVAL_MS;
 }
 
 function mergeTurns(previous: AgentTurnDto[], incoming: AgentTurnDto[]): AgentTurnDto[] {
@@ -23,6 +30,7 @@ export function useConversation(teacherId: string, conversationId: string, trans
   const [conversation, setConversation] = useState<ConversationDetailDto | null>(null);
   const [turns, setTurns] = useState<AgentTurnDto[]>([]);
   const [tasks, setTasks] = useState<AssistantTask[]>([]);
+  const [tasksInitialized, setTasksInitialized] = useState(false);
   const [events, setEvents] = useState<AssistantTaskEvent[]>([]);
   const [previousCursor, setPreviousCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -74,7 +82,11 @@ export function useConversation(teacherId: string, conversationId: string, trans
     eventCursorRef.current = nextCursor;
   }
   async function reloadTasks(options: { activeOnly?: boolean } = {}): Promise<boolean> {
-    if (!transport?.getTasks || taskRefreshLock.current) return false;
+    if (!transport?.getTasks) {
+      if (alive.current) setTasksInitialized(true);
+      return false;
+    }
+    if (taskRefreshLock.current) return false;
     taskRefreshLock.current = true;
     setTaskError('');
     try {
@@ -86,7 +98,10 @@ export function useConversation(teacherId: string, conversationId: string, trans
       }
       return true;
     } catch { if (alive.current) setTaskError('任务进度暂时无法读取，请重试。'); return false; }
-    finally { taskRefreshLock.current = false; }
+    finally {
+      taskRefreshLock.current = false;
+      if (alive.current) setTasksInitialized(true);
+    }
   }
   async function load() {
     const request = ++version.current;
@@ -137,13 +152,14 @@ export function useConversation(teacherId: string, conversationId: string, trans
       if (alive.current && version.current === request) setSyncing(false);
     }
   }
+  const pollIntervalMs = conversationPollIntervalMs(tasks);
   useEffect(() => {
-    const timer = window.setInterval(() => { void refresh(); }, CONVERSATION_POLL_INTERVAL_MS);
+    const timer = window.setInterval(() => { void refresh(); }, pollIntervalMs);
     return () => window.clearInterval(timer);
-    // ConversationPanel is keyed by conversation id; receipt restarts the cycle
-    // so a newly accepted message is read immediately and then kept in sync.
+    // A receipt reloads immediately. Keep fast polling only while a task can still
+    // change; an idle conversation needs only a low-frequency recovery check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teacherId, conversationId, receipt]);
+  }, [teacherId, conversationId, receipt, pollIntervalMs]);
   useEffect(() => {
     const hasNewReceipt = receipt !== undefined;
     if (hasNewReceipt) taskRefreshPendingRef.current = true;
@@ -187,6 +203,6 @@ export function useConversation(teacherId: string, conversationId: string, trans
     } catch { if (alive.current) setTaskError('任务尚未恢复，请稍后重试。'); return false; }
     finally { if (alive.current) setResumingTaskId(null); }
   }
-  return { conversation, turns, tasks, events, previousCursor, busy, loadingHistory, archiving, error, taskError, resumingTaskId,
+  return { conversation, turns, tasks, tasksInitialized, events, previousCursor, busy, loadingHistory, archiving, error, taskError, resumingTaskId,
     syncing, syncError, lastSyncedAt, load, refresh, reloadTasks, loadOlder, archive, resumeTask };
 }
