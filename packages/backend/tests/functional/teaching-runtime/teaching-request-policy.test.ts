@@ -40,4 +40,10 @@ describe('BUG-001 current request scope', () => {
       'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare',
     ], policy)).toEqual(['students.list', 'students.balance', 'lessons.backfillComplete.prepare']);
   });
+  it('recognizes a natural-language statement that the student already attended past lessons', () => {
+    const policy = assessTeachingRequest('朱翔爸爸刚刚缴费了十五次课，但是之前已经上了两次课，九月第二周周六和第四周周六上午10-12，是小班课，目前只有他一个孩子', []);
+    expect(scopedTeachingTools([
+      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare',
+    ], policy)).toEqual(['students.list', 'students.balance', 'lessons.backfillComplete.prepare']);
+  });
 });

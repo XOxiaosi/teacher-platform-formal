@@ -30,7 +30,7 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
     .filter(clause => !/^(?:请|帮我|可以帮我)?(?:查|看看)/u.test(clause.trim())).join('\n');
   const writes: string[] = [];
   if (/(?:新增|添加|创建|登记).{0,12}学生|建档/u.test(active)) writes.push('students.create');
-  const completion = /(?:完课|已上课|实际.{0,8}(?:出勤|上课)|扣(?:减)?课|课时.{0,8}扣|结算)/u.test(active);
+  const completion = /(?:完课|已上课|(?:已|已经|之前).{0,12}上(?:过|了)?.{0,8}课|实际.{0,8}(?:出勤|上课)|扣(?:减)?课|课时.{0,8}扣|结算)/u.test(active);
   if (completion) writes.push('lessons.backfillComplete.prepare');
   else if (/(?:排课|排期|补录|安排.{0,12}课|准备.{0,12}课程|课程.{0,12}(?:改|调)|上课时间)/u.test(active)) writes.push('scheduling.prepare');
   if (/(?:备忘|待办|提醒|记一条|记个)/u.test(active)) writes.push('memos.prepare');
