@@ -17,7 +17,7 @@ describe('A05 feedback context admission', () => {
   it('只将 feedback.list 作为教师范围只读工具接入，不注册反馈写工具', () => {
     const { registry } = fixture();
     const definitions = registry.list();
-    expect(definitions.find(tool => tool.name === 'students.create')).toMatchObject({ sideEffect: 'create' });
+    expect(definitions.find(tool => tool.name === 'students.create')).toBeUndefined();
     expect(definitions.map(tool => tool.name)).toContain('feedback.list');
     expect(definitions.find(tool => tool.name === 'feedback.list')).toMatchObject({ sideEffect: 'read' });
     expect(definitions.map(tool => tool.name)).not.toContain('feedback.create');

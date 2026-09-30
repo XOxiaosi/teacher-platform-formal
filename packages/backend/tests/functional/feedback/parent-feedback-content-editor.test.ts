@@ -61,7 +61,7 @@ describe('ParentFeedbackContentEditor owner CAS', () => {
     expect(legacy.updateFeedbackStatus).toBeTypeOf('function');
   });
 
-  it('owned对象更新title/content并保持状态、关系和渠道字段', async () => {
+  it('正文变化后把已核对反馈退回草稿并保留身份关系和渠道字段', async () => {
     const feedback = await createFixture();
     const clock = trustedClock();
     const result = await requireFactory()({ prisma, trustedClock: clock }).updateParentFeedbackContent({
@@ -72,10 +72,11 @@ describe('ParentFeedbackContentEditor owner CAS', () => {
     if (!result.ok) return;
     expect(result.value.before).toMatchObject({ title: '原反馈', content: '原内容' });
     expect(result.value.after).toMatchObject({
-      title: '新反馈', content: '新内容', status: 'reviewed', studentId: feedback.studentId,
+      title: '新反馈', content: '新内容', status: 'draft', studentId: feedback.studentId,
       lessonId: null, channel: 'wechat', parentName: '学生家长', sentAt: feedback.sentAtTs,
       updatedAt: NEXT_TOKEN,
     });
+    expect((await prisma.parentFeedback.findUniqueOrThrow({ where: { id: feedback.id } })).status).toBe('draft');
     expect(clock.now).toHaveBeenCalledTimes(1);
     expect(await prisma.changeLog.count({ where: { targetId: feedback.id } })).toBe(0);
   });

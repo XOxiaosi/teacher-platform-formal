@@ -15,6 +15,8 @@ function executor(label: string): ConfirmableActionExecutor {
 
 function completeMap(): ConfirmableActionExecutorMap {
   return {
+    'students.create': executor('student-create'),
+    'feedback.draft.create': executor('feedback-draft-create'),
     'scheduling.complete': executor('complete'),
     'scheduling.cancel': executor('cancel'),
     'lessons.updateStatus': executor('lesson'),
@@ -24,6 +26,7 @@ function completeMap(): ConfirmableActionExecutorMap {
     'lessons.updateRecord': executor('lesson-record'),
     'payments.update': executor('payment'),
     'memos.update': executor('memo'),
+    'memos.updateStatus': executor('memo-status'),
     'feedback.updateContent': executor('feedback-content'),
     'feedback.updateStatus': executor('feedback-status'),
     'payments.create': executor('payment-create'),

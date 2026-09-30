@@ -7,6 +7,7 @@ function fixture() {
   const definitions: ToolDefinition[] = [
     { name: 'students.get', description: '查询学生', parameters: {}, sideEffect: 'read' },
     { name: 'students.create', description: '创建学生', parameters: { type: 'object', properties: { name: { type: 'string' }, grade: { type: 'string' } } }, sideEffect: 'create' },
+    { name: 'students.create.prepare', description: '准备创建学生确认卡', parameters: { type: 'object', properties: { name: { type: 'string' }, grade: { type: 'string' } } }, sideEffect: 'create' },
     { name: 'scheduling.complete', description: '完课', parameters: {}, sideEffect: 'update', confirmation: 'required' },
     { name: 'shell', description: 'Shell', parameters: {}, sideEffect: 'read' },
   ];
@@ -18,7 +19,7 @@ function fixture() {
 describe('A02 teaching query boundary', () => {
   it('exposes only audited reads and blocks legacy confirmation and arbitrary plugins', async () => {
     const { tools, execute } = fixture();
-    expect(tools.definitions.map((tool) => tool.name)).toEqual(['students.get', 'students.create']);
+    expect(tools.definitions.map((tool) => tool.name)).toEqual(['students.get', 'students.create.prepare']);
     expect((await tools.execute('scheduling.complete', {})).ok).toBe(false);
     expect((await tools.execute('shell', {})).ok).toBe(false);
     expect(execute).not.toHaveBeenCalled();
@@ -37,8 +38,8 @@ describe('A02 teaching query boundary', () => {
 
   it('binds the student-list write to the authenticated teacher', async () => {
     const { tools, execute } = fixture();
-    expect((await tools.execute('students.create', { name: '新学生', grade: '高一' })).ok).toBe(true);
-    expect(execute).toHaveBeenCalledWith('students.create', { name: '新学生', grade: '高一' }, { teacherId: 'teacher-a' });
+    expect((await tools.execute('students.create.prepare', { name: '新学生', grade: '高一' })).ok).toBe(true);
+    expect(execute).toHaveBeenCalledWith('students.create.prepare', { name: '新学生', grade: '高一' }, { teacherId: 'teacher-a' });
   });
 
   it('rechecks side effects at execution and does not trust a mutable tool list', async () => {

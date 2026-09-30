@@ -23,8 +23,8 @@
 | 排课、出勤、完课和重复安排 | F04、F11 | `features/scheduling/`、`features/lessons/`、`app/use-cases/schedule-complete/`、`app/teaching-runtime/historical-member-zero-proposal.ts` | `schedules.routes.ts`、课程/日程契约、`Lesson.billingExempt` 与课时账本事务 | scheduling/lessons 功能测试、`t017-lesson-ledger-vertical.test.ts`、`historical-member-zero-proposal.test.ts` |
 | 家长反馈生成、编辑与状态 | F10、F13 | `features/feedback/`、`app/use-cases/generate-feedback-draft/`、`assemble-parent-feedback-context/` | `feedback.routes.ts`、反馈确认执行器 | `tests/functional/feedback/`、反馈 e2e 与教师端 feedback 测试 |
 | 缴费、余额、调整和对账 | F11 | `features/payments/`、`app/use-cases/update-payment/`、确认执行器 | `payments.routes.ts`、账本只追加记录；`lesson-ledger-service.ts` 排除明确零扣课出勤 | payments 功能/路由/e2e 与 `payments-ledger.test.ts`、零扣课回归 |
-| 正式 AI 助手和确认写入 | F03、F04、F07、F10、F11、F12、F13、F18 | `app/teaching-runtime/`、`app/confirmation/`、`app/composition/real-dsh-config.ts`、教师端 `connected/assistant/` | `/teaching-runtime`、教学任务接口、DSH 工具协议、确认卡；`lessons.backfillMemberZero.prepare` → `lessons.backfillMemberZero` | teaching-runtime、confirmation、DSH 协议测试及 AssistantWorkspace/TurnContent 测试 |
-| 微信连接和渠道一致性 | F05、F06、F13、F16 | `app/teaching-runtime/wechat-teaching-task-agent.ts`、渠道适配与运维配置 | 同一教学任务与确认边界；微信群不在当前范围 | 渠道适配测试与后续真实连接验收 |
+| 正式 AI 助手和确认写入 | F03、F04、F07、F10、F11、F12、F13、F18 | `app/teaching-runtime/`、`app/confirmation/`、`app/composition/real-dsh-config.ts`、教师端 `connected/assistant/` | `/teaching-runtime`、教学任务接口、DSH 工具协议、确认卡；BUG-004 整批提案及 A03 日常数据提案 | teaching-runtime、confirmation、DSH 协议、`teaching-proposals.test.ts` 及 AssistantWorkspace/TurnContent 测试 |
+| 微信连接和渠道一致性 | F05、F06、F13、F16 | `app/teaching-runtime/wechat-teaching-task-agent.ts`、`wechat-confirmation-commands.ts`、渠道适配与运维配置 | 同一教学任务；私聊精确确认/结果回执；拒绝群聊 | 确认命令纯测；数据库集成与真实 iLink 连接验收仍待完成 |
 | 管理、用量、帮助和运行保障 | F17、F18、F19、F20 | `packages/admin/`、`packages/ops/`、`deploy/`、`compose.yaml` | 管理接口、健康检查、审计和持久卷 | admin、ops、deployment-config 测试与部署后健康检查 |
 
 ## BUG-004 第一闭环变更地图
@@ -40,6 +40,15 @@
 | 结果回读 | `app/teaching-runtime/teaching-query-tools.ts`、教师端 `connected/assistant/TurnContent.tsx` | 确认回执关联学生与课程；学生、课次及双人账本在隔离库回读 |
 | 后端验收 | `packages/backend/tests/functional/teaching-runtime/historical-member-zero-proposal.test.ts`、`teaching-request-policy.test.ts`、`dsh-host-tool-protocol.test.ts` | 化名隔离数据覆盖缺失/已有/旧格式课程、重复提交、权限、冲突、回滚及零扣课更正 |
 | 教师端验收 | `packages/frontend/src/connected/assistant/`、`src/assistant-workbench/AssistantWorkbenchSample.tsx` | 正式确认卡、结果入口；`/assistant-workbench.html` 提供内存演示，不代表真实保存 |
+
+## A03 首批正式助手数据能力定位
+
+| 责任 | 实现入口 | 关键验证 |
+|---|---|---|
+| 本轮意图与 DSH 暴露 | `app/teaching-runtime/teaching-request-policy.ts`、`real-dsh-runtime.ts`、`teaching-query-tools.ts`、`scripts/dsh-teaching-host.ts` | 请求策略、DSH 工具协议和截图原话回归；普通学生创建走 `students.create.prepare` 确认卡，直写工具拒绝；换话题不能继承旧写入 |
+| 数据提案与确认 | `app/teaching-runtime/teaching-data-proposals.ts`、`teaching-proposals.ts`、`app/confirmation/confirmation-gateway.ts`、`teaching-create-actions.ts`、`memo-status-action-executor.ts` | `teaching-proposals.test.ts` 隔离库、确认白名单、版本冲突及回滚 |
+| 记录、流水及反馈依据 | `app/teaching-runtime/create-teaching-registry.ts`、`app/use-cases/assemble-parent-feedback-context/`、既有学生记录与反馈服务 | 可信证据范围、草稿重放、不自动发送与双向回读 |
+| 教师端确认和回读 | `app/routes/conversation-response.ts`、`features/teaching-tasks/teaching-task-steps.ts`、`packages/frontend/src/connected/assistant/`、`app/teaching-runtime/wechat-confirmation-commands.ts` | `TurnContent.test.tsx`、确认命令纯测、结果回执事务；真实微信连接/收发待渠道验收 |
 
 ## 目录职责
 

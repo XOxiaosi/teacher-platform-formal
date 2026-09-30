@@ -45,11 +45,11 @@ test('reject missing requirements still referenced by tasks', () => {
   rejects(changed('PRODUCT.md', '## F13｜', '## F99｜'), /F13/);
 });
 test('reject implementation plans referencing unknown decisions', () => {
-  rejects(changed('PROJECT_LOG.md', '| B01 | 待决定 |', '| B99 | 待决定 |'), /未知需求或决定/);
+  rejects(changed('PROJECT_LOG.md', '| B02 | 待决定 |', '| B99 | 待决定 |'), /未知需求或决定/);
 });
 test('reject silent approval of pending business semantics', () => {
-  rejects(changed('PRODUCT.md', '| B01 | 已核对家长反馈修改正文后，是否需要重新核对 | 待决定；',
-    '| B01 | 已核对家长反馈修改正文后，是否需要重新核对 | 已确认；'), /B01.*待决定/);
+  rejects(changed('PRODUCT.md', '| B02 | 排课时长与计费课时如何对应，普通完课能否改数量及步长 | 待决定；',
+    '| B02 | 排课时长与计费课时如何对应，普通完课能否改数量及步长 | 已确认；'), /B02.*待决定/);
 });
 test('reject completed tasks when delivery verification is still failing', () => {
   const bundle = structuredClone(baseline);
@@ -178,6 +178,7 @@ test('workspace refactor archive remains byte-verifiable', () => {
 });
 
 test('current handoff and requirement-to-code index cannot disappear', () => {
+  rejects(changed('PROJECT_LOG.md', '### 当前续接目标', '### 旧目标'), /当前交接缺少必要内容/);
   rejects(changed('PROJECT_LOG.md', '### 可复制续接提示词', '### 后续说明'), /当前交接缺少必要内容/);
   rejects(changed('docs/INDEX.md', '## 需求 → 模块 → 文件\/接口 → 验收', '## 模块列表'), /项目索引缺少需求到验收映射/);
   rejects(changed('docs/INDEX.md', 'F20', 'FX0'), /项目索引缺少需求映射: F20/);

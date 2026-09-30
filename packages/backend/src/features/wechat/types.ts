@@ -276,6 +276,12 @@ export interface WechatAgentLoop {
   }): Promise<Result<{ reply: string | null }, CommonError>>;
 }
 
+export interface WechatConfirmationCommandPort {
+  listPending(input: { teacherId: string; conversationId: string }): Promise<Result<Array<{ pendingActionId: string; summary: string }>, CommonError>>;
+  confirm(input: { teacherId: string; conversationId: string; pendingActionId: string }): Promise<Result<{ summary: string; references: Array<{ type: string; id: string }> }, CommonError>>;
+  readResult(input: { teacherId: string; conversationId: string; pendingActionId: string }): Promise<Result<{ summary: string; references: Array<{ type: string; id: string }> }, CommonError>>;
+}
+
 /** 出站回复发送器：iLink reply 语义（纯文本分片 ≤1500 [1/3]；经 wechat-bot adapter + outbound 落表）。 */
 export interface WechatOutboundSender {
   sendReply(input: {

@@ -261,6 +261,11 @@ export function createConversationService(options: CreateConversationServiceOpti
         orderBy: { createdAtTs: 'asc' },
       });
 
+      // Confirmation receipts are for the conversation UI and replay lookup. They do not
+      // have a matching assistant tool call, so passing them to the model as role=tool
+      // would create an orphan tool result in the prompt history.
+      turns = turns.filter((turn) => turn.eventKind !== 'pending_action_confirmation_result');
+
       const shouldTruncate = input.maxTurns !== undefined && turns.length > input.maxTurns;
 
       if (shouldTruncate) {

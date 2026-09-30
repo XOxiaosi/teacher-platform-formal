@@ -1,56 +1,27 @@
-import { Prisma, type PrismaClient } from '@prisma/client';
-import { err, validationError, internalError } from '@teacher-platform/contracts';
+import type { PrismaClient } from '@prisma/client';
+import { err, validationError } from '@teacher-platform/contracts';
 import { createToolRegistry } from '../../shared/tool-registry/tool-registry.js';
 import { registerP0ReadTools } from '../tools/register-p0-read-tools.js';
 import { createBalanceCalcUseCase } from '../use-cases/balance-calc/balance-calc-use-case.js';
 import { createFeedbackService } from '../../features/feedback/index.js';
 import type { FeedbackStatus } from '../../features/feedback/index.js';
-import { createStudentService } from '../../features/students/index.js';
+import { createStudentRecordsService } from '../../features/student-records/index.js';
+import { createLessonLedgerService } from '../../features/payments/index.js';
+import { createAssembleParentFeedbackContextUseCase } from '../use-cases/assemble-parent-feedback-context/index.js';
 import { parsePageArg } from '../tools/tool-arg-parsers.js';
 
 function isFeedbackStatus(value: unknown): value is FeedbackStatus {
   return value === 'draft' || value === 'reviewed' || value === 'sent' || value === 'archived';
 }
 
-/** Independently assembled teaching registry. It contains audited reads and
- * the teacher-scoped student-list write used by the conversation runtime;
- * scheduling, payment, feedback and other writes stay outside this port. */
+/** Independently assembled teaching registry. It contains teacher-scoped reads;
+ * every business write is exposed separately through confirmation proposals. */
 export function createTeachingRegistry(getClient: () => Promise<PrismaClient>) {
   const registry = createToolRegistry();
   registerP0ReadTools(registry, { getClient });
-  registry.register({
-    name: 'students.create', description: '创建当前老师的学生；姓名和年级需由教师在对话中明确提供', sideEffect: 'create',
-    parameters: {
-      type: 'object', properties: {
-        name: { type: 'string', description: '学生姓名' },
-        grade: { type: 'string', description: '年级' },
-        source: { type: 'string', description: '来源，可选' },
-        stageGoal: { type: 'string', description: '阶段目标，可选' },
-      }, required: ['name', 'grade'], additionalProperties: false,
-    },
-  }, async (args, context) => {
-    const a = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
-    if (typeof a.name !== 'string' || !a.name.trim()) return err(validationError('需要明确学生姓名', 'name'));
-    if (typeof a.grade !== 'string' || !a.grade.trim()) return err(validationError('需要明确学生年级', 'grade'));
-    // A repeated conversation instruction must not create a second same-name,
-    // same-grade student. Do not silently merge identities: ask the teacher to
-    // inspect the existing record; distinct namesakes can use the student page.
-    const db = await getClient();
-    try {
-      return await db.$transaction(async tx => {
-        const existing = await tx.student.findFirst({ where: { teacherId: context.teacherId,
-          name: (a.name as string).trim(), grade: (a.grade as string).trim() } });
-        if (existing) return err(validationError('已有同名同年级学生，请先查看学生页核对；若是另一位学生，请在学生页明确新增', 'name'));
-        return createStudentService({ getClient: async () => tx }).createStudent({
-          teacherId: context.teacherId, name: (a.name as string).trim(), grade: (a.grade as string).trim(),
-          source: typeof a.source === 'string' ? a.source : undefined,
-          stageGoal: typeof a.stageGoal === 'string' ? a.stageGoal : undefined,
-        });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    } catch { return err(internalError('学生保存未确认，请先查询现有学生后重试')); }
-
-  });
   const balance = createBalanceCalcUseCase({ getClient });
+  const records = createStudentRecordsService({ getClient });
+  const ledger = createLessonLedgerService({ getClient });
   registry.register({
     name: 'students.balance', description: '查询学生当前课时余额，以正式账本为准；不扣课',
     sideEffect: 'read', parameters: {
@@ -65,9 +36,47 @@ export function createTeachingRegistry(getClient: () => Promise<PrismaClient>) {
     }
     return balance.calculateBalance({ teacherId: context.teacherId, studentId });
   });
-  // Feedback is admitted only as a teacher-scoped read. Creation and status
-  // changes remain outside the runtime and require the platform confirmation
-  // or explicit save command.
+  registry.register({
+    name: 'students.records.list', description: '查询当前老师某位学生的长期教学记录、来源、核对状态和可见范围；只读',
+    sideEffect: 'read', parameters: { type: 'object', additionalProperties: false,
+      properties: { studentId: { type: 'string' }, page: { type: 'integer' }, pageSize: { type: 'integer' } }, required: ['studentId'] },
+  }, async (args, context) => {
+    const a = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
+    if (typeof a.studentId !== 'string' || !a.studentId.trim()) return err(validationError('需要明确学生后才能查看教学记录', 'studentId'));
+    return records.listRecordsByStudent({ teacherId: context.teacherId, studentId: a.studentId,
+      page: parsePageArg(a.page), pageSize: parsePageArg(a.pageSize) });
+  });
+  registry.register({
+    name: 'students.ledger', description: '查询当前老师某位学生的正式课时流水，供对账和解释余额；只读',
+    sideEffect: 'read', parameters: { type: 'object', additionalProperties: false,
+      properties: { studentId: { type: 'string' } }, required: ['studentId'] },
+  }, async (args, context) => {
+    const a = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
+    if (typeof a.studentId !== 'string' || !a.studentId.trim()) return err(validationError('需要明确学生后才能查看课时流水', 'studentId'));
+    return ledger.listEntries({ teacherId: context.teacherId, studentId: a.studentId });
+  });
+  const feedbackContextArgs = { type: 'object', additionalProperties: false, properties: {
+    studentId: { type: 'string' }, lessonIds: { type: 'array', items: { type: 'string' } },
+    recordIds: { type: 'array', items: { type: 'string' } },
+  }, required: ['studentId'] };
+  async function assembleFeedbackContext(args: unknown, teacherId: string) {
+    const a = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
+    if (typeof a.studentId !== 'string' || !a.studentId.trim()) return err(validationError('需要明确学生后才能准备家长反馈', 'studentId'));
+    if (a.lessonIds !== undefined && (!Array.isArray(a.lessonIds) || !a.lessonIds.every(id => typeof id === 'string'))) {
+      return err(validationError('lessonIds 必须是课程编号列表', 'lessonIds'));
+    }
+    if (a.recordIds !== undefined && (!Array.isArray(a.recordIds) || !a.recordIds.every(id => typeof id === 'string'))) {
+      return err(validationError('recordIds 必须是教学记录编号列表', 'recordIds'));
+    }
+    const db = await getClient();
+    return createAssembleParentFeedbackContextUseCase({ prisma: db }).execute({ teacherId,
+      studentId: a.studentId, lessonIds: a.lessonIds as string[] | undefined,
+      recordIds: a.recordIds as string[] | undefined });
+  }
+  registry.register({ name: 'feedback.context', description: '查询可用于家长反馈的已确认、可分享、当前有效的教学依据；只读，不能使用内部待核对记录',
+    sideEffect: 'read', parameters: feedbackContextArgs }, async (args, context) => assembleFeedbackContext(args, context.teacherId));
+  // Feedback is admitted only as teacher-scoped reads. Draft creation and
+  // status changes are registered as confirmation proposals by the task runner.
   registry.register({
     name: 'feedback.list', description: '列出当前老师的家长反馈（只读）', sideEffect: 'read',
     parameters: {

@@ -167,6 +167,26 @@ async function studentIntent(
   });
 }
 
+async function memoStatusIntent(options: CreateConfirmationGatewayOptions, input: RequestConfirmationInput) {
+  const args = argsRecord(input.args);
+  if (!args || Object.keys(args).some(key => key !== 'memoId' && key !== 'status')) {
+    return err(validationError('备忘状态参数不合法', 'args'));
+  }
+  const memoId = stringField(args, 'memoId'); if (!memoId.ok) return memoId;
+  const status = stringField(args, 'status'); if (!status.ok) return status;
+  if (!['active', 'done', 'archived'].includes(status.value)) return err(validationError('备忘目标状态不合法', 'status'));
+  const existing = await options.editOwners.memos.getOwnedMemo({ teacherId: input.teacherId, memoId: memoId.value });
+  if (!existing.ok) return existing;
+  if (existing.value.status === status.value) return err(validationError('备忘已经是目标状态', 'status'));
+  return createOutput(options, {
+    teacherId: input.teacherId, conversationId: input.conversationId, toolCallId: input.toolCallId,
+    actionName: 'memos.updateStatus', target: { type: 'Memo', id: memoId.value },
+    parameters: { memoId: memoId.value, status: status.value, expectedUpdatedAt: existing.value.updatedAt.toISOString() },
+    beforeSummary: `备忘当前状态：${existing.value.status}`,
+    afterSummary: `备忘将更新为 ${status.value}`,
+  });
+}
+
 async function feedbackStatusIntent(
   options: CreateConfirmationGatewayOptions,
   input: RequestConfirmationInput,
@@ -376,6 +396,34 @@ async function recordsCaptureIntent(
   });
 }
 
+async function feedbackDraftCreateIntent(options: CreateConfirmationGatewayOptions, input: RequestConfirmationInput) {
+  const args = argsRecord(input.args);
+  if (!args || Object.keys(args).some(key => !['studentId', 'title', 'content', 'trustedContext'].includes(key))) {
+    return err(validationError('家长反馈草稿参数不合法', 'args'));
+  }
+  const studentId = stringField(args, 'studentId'); if (!studentId.ok) return studentId;
+  const title = stringField(args, 'title'); if (!title.ok) return title;
+  const content = stringField(args, 'content'); if (!content.ok) return content;
+  const context = args.trustedContext;
+  if (!context || typeof context !== 'object' || Array.isArray(context)) return err(validationError('家长反馈依据缺失', 'trustedContext'));
+  const c = context as Record<string, unknown>;
+  if (c.studentId !== studentId.value || !Array.isArray(c.evidence) || c.evidence.length === 0
+    || typeof c.windowStart !== 'string' || typeof c.windowEnd !== 'string'
+    || !Array.isArray(c.lessonIds) || !c.lessonIds.every(id => typeof id === 'string')) {
+    return err(validationError('家长反馈依据格式无效', 'trustedContext'));
+  }
+  const student = await options.students.getStudent(studentId.value);
+  if (!student.ok) return student;
+  if (student.value.teacherId !== input.teacherId) return err(notFound('学生不存在'));
+  return createOutput(options, {
+    teacherId: input.teacherId, conversationId: input.conversationId, toolCallId: input.toolCallId,
+    actionName: 'feedback.draft.create', target: { type: 'ParentFeedback', id: `proposal:${input.toolCallId}` },
+    parameters: { studentId: studentId.value, title: title.value, content: content.value, trustedContext: c },
+    beforeSummary: `学生 ${student.value.name} 当前没有本次反馈草稿`,
+    afterSummary: `将为学生 ${student.value.name} 创建家长反馈草稿，依据 ${c.evidence.length} 条已确认资料；保存后仍待教师核对，不会发送`,
+  });
+}
+
 export function createConfirmationGateway(
   options: CreateConfirmationGatewayOptions,
 ): ConfirmationGateway {
@@ -391,6 +439,8 @@ export function createConfirmationGateway(
           return lessonStatusCorrectionRequired();
         case 'students.updateStatus':
           return studentIntent(options, input);
+        case 'memos.updateStatus':
+          return memoStatusIntent(options, input);
         case 'students.updateProfile':
         case 'scheduling.reschedule':
         case 'lessons.updateRecord':
@@ -406,6 +456,8 @@ export function createConfirmationGateway(
           return paymentsCreateIntent(options, input);
         case 'students.records.capture':
           return recordsCaptureIntent(options, input);
+        case 'feedback.draft.create':
+          return feedbackDraftCreateIntent(options, input);
         default:
           return err(validationError('工具不支持可信确认', 'toolName'));
       }

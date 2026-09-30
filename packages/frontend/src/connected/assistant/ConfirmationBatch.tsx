@@ -28,6 +28,19 @@ const actionLabels: Record<string, string> = {
   'students.create': '登记学生',
   'lessons.backfillComplete': '补录完课并扣课',
   'lessons.backfillMemberZero': '建档并补录零扣课出勤',
+  'students.updateProfile': '修改学生资料',
+  'scheduling.reschedule': '调整课程时间',
+  'lessons.updateRecord': '修订教学记录',
+  'payments.create': '登记缴费',
+  'payments.update': '更正缴费',
+  'students.records.capture': '记录学生情况',
+  'memos.update': '修改待办',
+  'scheduling.cancel': '取消课程',
+  'students.updateStatus': '修改学生状态',
+  'memos.updateStatus': '更新待办状态',
+  'feedback.updateContent': '修改家长反馈',
+  'feedback.updateStatus': '更新反馈状态',
+  'feedback.draft.create': '生成家长反馈草稿',
 };
 
 function actionLabel(actionName: string): string {

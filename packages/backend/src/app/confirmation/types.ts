@@ -16,6 +16,7 @@ import type { ParentFeedbackData } from '../../features/feedback/index.js';
 import type { StudentData } from '../../features/students/index.js';
 import type { ScheduleData } from '../../features/scheduling/index.js';
 import type { LessonData } from '../../features/lessons/index.js';
+import type { FieldCipher } from '../../shared/field-encryption/index.js';
 
 export interface ConfirmationObjectReference {
   // 创建型确认结果可引用新建记录、来源记录或重复规则。PendingAction 自身
@@ -64,12 +65,17 @@ export interface PaymentConfirmationReceiptStore {
 export interface MemberZeroConfirmationReceiptStore {
   findMemberZeroReceipt(action: PendingActionData): Promise<ConfirmableActionExecutionResult | null>;
 }
+export interface WechatConfirmationReceiptStore {
+  find(input: { conversationId: string; pendingActionId: string }): Promise<ConfirmableActionExecutionResult | null>;
+  save(input: { conversationId: string; teacherId: string; pendingActionId: string; result: ConfirmableActionExecutionResult }): Promise<void>;
+}
 
 export interface ConfirmationTransactionContext {
   pendingActions: PendingActionExecutionStore;
   registry: ConfirmableActionRegistry;
   paymentReceipts: PaymentConfirmationReceiptStore;
   memberZeroReceipts: MemberZeroConfirmationReceiptStore;
+  wechatReceipts: WechatConfirmationReceiptStore;
 }
 
 export interface ConfirmationTransactionPort {
@@ -84,13 +90,16 @@ export type ConfirmationRegistryFactory = (
 
 export interface CreateConfirmationTransactionPortOptions {
   rawPrisma: PrismaClient;
+  getClient?: () => Promise<PrismaClient>;
   registryFactory?: ConfirmationRegistryFactory;
+  cipher?: FieldCipher;
 }
 
 export interface ConfirmPendingActionInput {
   teacherId: string;
   pendingActionId: string;
   actionToken: string;
+  source?: 'wechat';
 }
 
 export interface ConfirmPendingActionResult {

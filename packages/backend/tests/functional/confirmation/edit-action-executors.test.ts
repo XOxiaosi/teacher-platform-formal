@@ -34,6 +34,8 @@ function commands() {
 describe('A5-I9c PendingAction 编辑 executor', () => {
   it('白名单 additive 包含六个新动作且保留原四动作顺序与值', () => {
     expect(CONFIRMABLE_ACTION_NAMES).toEqual([
+      'students.create',
+      'feedback.draft.create',
       'scheduling.complete',
       'scheduling.cancel',
       'lessons.updateStatus',
@@ -43,6 +45,7 @@ describe('A5-I9c PendingAction 编辑 executor', () => {
       'lessons.updateRecord',
       'payments.update',
       'memos.update',
+      'memos.updateStatus',
       'feedback.updateContent',
       'feedback.updateStatus',
       'payments.create',

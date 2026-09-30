@@ -25,12 +25,13 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(parseHostRequest(request)).toEqual(request);
     expect(parseHostRequest({ ...request, tools: [] }).tools).toEqual([]);
   });
-  it('accepts the explicitly scoped teacher-owned student write', () => {
+  it('accepts only the student proposal form, never a direct write', () => {
     const parsed = parseHostRequest({ ...request, tools: [{
-      name: 'students.create', description: '创建学生', sideEffect: 'create',
+      name: 'students.create.prepare', description: '准备创建学生确认卡', sideEffect: 'create',
       parameters: { type: 'object', properties: { name: { type: 'string' }, grade: { type: 'string' } }, required: ['name', 'grade'] },
     }] });
-    expect(parsed.tools[0]).toMatchObject({ name: 'students.create', sideEffect: 'create' });
+    expect(parsed.tools[0]).toMatchObject({ name: 'students.create.prepare', sideEffect: 'create' });
+    expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0], name: 'students.create' }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
   });
   it('accepts only the proposal form of the historical completion write', () => {
     const parsed = parseHostRequest({ ...request, tools: [{
@@ -47,6 +48,14 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     }] });
     expect(parsed.tools[0]).toMatchObject({ name: 'lessons.backfillMemberZero.prepare', sideEffect: 'create' });
     expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0], name: 'lessons.backfillMemberZero' }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
+  });
+  it('accepts the record proposal and readback but still rejects a direct record write', () => {
+    const tools = [
+      { name: 'students.records.list', description: '查询学生记录', sideEffect: 'read', parameters: { type: 'object', properties: { studentId: { type: 'string' } } } },
+      { name: 'students.records.capture.prepare', description: '准备学生记录确认卡', sideEffect: 'create', parameters: { type: 'object', properties: { studentId: { type: 'string' }, sourceText: { type: 'string' } } } },
+    ];
+    expect(parseHostRequest({ ...request, tools }).tools).toHaveLength(2);
+    expect(() => parseHostRequest({ ...request, tools: [{ ...tools[1], name: 'students.records.capture' }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
   });
   it.each([
     { tools: undefined }, { sessionRoot: 'relative' }, { sessionRoot: undefined }, { resume: undefined },

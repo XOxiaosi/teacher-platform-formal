@@ -80,7 +80,7 @@ export interface ErrorTurnDto extends BaseTurnDto {
 export type ConfirmationStatus = 'pending' | 'running' | 'consumed' | 'cancelled' | 'expired';
 
 export interface ConfirmationTargetDto {
-  type: 'Student' | 'Schedule' | 'Lesson' | 'Memo';
+  type: 'Student' | 'Schedule' | 'Lesson' | 'Memo' | 'ParentFeedback' | 'Payment';
   id: string;
 }
 

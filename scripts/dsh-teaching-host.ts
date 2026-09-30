@@ -26,8 +26,11 @@ interface HostResult {
 type ModuleLoader = (relativePath: string) => Promise<Record<string, any>>;
 
 const QUERY_NAMES = new Set(['students.get', 'students.list', 'students.balance', 'scheduling.list',
-  'lessons.list', 'payments.list', 'feedback.list', 'memos.list']);
-const WRITE_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare']);
+  'lessons.list', 'payments.list', 'feedback.list', 'memos.list', 'students.records.list', 'students.ledger', 'feedback.context']);
+const WRITE_NAMES = new Set(['students.create.prepare', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare',
+  'students.updateProfile.prepare', 'students.updateStatus.prepare', 'scheduling.reschedule.prepare', 'scheduling.cancel.prepare', 'lessons.updateRecord.prepare',
+  'payments.create.prepare', 'payments.update.prepare', 'students.records.capture.prepare',
+  'memos.update.prepare', 'memos.updateStatus.prepare', 'feedback.updateContent.prepare', 'feedback.updateStatus.prepare', 'feedback.draft.create.prepare']);
 const ALLOWED_TOOL_NAMES = new Set([...QUERY_NAMES, ...WRITE_NAMES]);
 const FORBIDDEN_ARGUMENTS = ['teacherId', 'prisma', 'credentials', 'apiKey'];
 const MAX_FRAME_BYTES = 1024 * 1024;
@@ -155,7 +158,14 @@ export const TEACHING_SYSTEM_PROMPT = [
   '工具返回参数错误时按具体原因核对，不能把它说成权限不足；同样参数不重复尝试，信息不足就向教师说明。错误后的解释必须保留，逐项写明未保存和待确认。',
   '排课和备忘确认卡只是待确认，教师确认后才保存，不得自行确认。严格区分排课和完课：保存单次或每周排期均不扣课，不得把排课确认说成扣课。',
   '教师明确补录已结束课程、实际出勤并给出每节扣课数量时，先查询学生、课表、课次和余额，再用 lessons.backfillComplete.prepare 准备一张同时写入课表、完课出勤和扣课流水的确认卡。已有对应课程必须复用；不得改用 scheduling.prepare 或备忘代替结算。两节合计扣 2 次等明确数量可换算为每节 1 次；数量不明确时只追问这一项。',
-  '教师说还有个学生、新建学生等，并要求把她补入历史小班且只记出勤不扣课时，先查询已有学生、原小班学生和课表，用 lessons.backfillMemberZero.prepare 准备唯一确认卡。必须提供新学生姓名和年级、原小班学生 ID、每节准确日期和起止时间，deductionPerSession 必须为 0；缺的信息只追问该项。确认前不调用 students.create、scheduling.prepare 或扣课提案。确认卡应说明缺失课程会补建、已有完成小班会增补成员和出勤、两位学生账本均不变；确认后按回执回读。',
+  '教师说还有个学生、新建学生等，并要求把她补入历史小班且只记出勤不扣课时，先查询已有学生、原小班学生和课表，用 lessons.backfillMemberZero.prepare 准备唯一确认卡。必须提供新学生姓名和年级、原小班学生 ID、每节准确日期和起止时间，deductionPerSession 必须为 0；缺的信息只追问该项。确认前不调用 students.create.prepare、scheduling.prepare 或扣课提案。确认卡应说明缺失课程会补建、已有完成小班会增补成员和出勤、两位学生账本均不变；确认后按回执回读。',
+  '教师明确要求单独新建学生时，先查学生名单确认不存在同名同年级档案，再调用 students.create.prepare 生成待确认卡；该工具不会直接保存。确认后按回执查看学生资料。',
+  '教师用“加学生、加课、补录”继续上述同一小班任务时，结合本会话已明确的姓名、年级、零扣课和时间，不要重问或把先前助手说过的“没有工具”当成当前事实。先查看本轮实际提供的工具；有 lessons.backfillMemberZero.prepare 就直接准备确认卡。可以把已明确的“某年九月第一、二、四周周六”等日历描述换算为准确日期，年份不明确时才追问。',
+  '已有资料修改、缴费登记与更正、教学记录及反馈状态只使用相应的 .prepare 工具生成确认卡，不能直接宣称保存。先用只读工具取真实对象 ID；教师明确学生教学事实时保留原话作为 sourceText，记录默认待核对且不自动变成可向家长分享。反馈已发送仅可记录教师自己明确报告的发送事实，平台不会代发。确认后按正式回执查询资料和课时流水。',
+  '教师明确要求暂停、恢复或结束学生状态，或取消未完成日程时，先查询目标，再分别用 students.updateStatus.prepare 或 scheduling.cancel.prepare 提供确认卡。取消日程不能抹去已经完成的课程、出勤和扣课流水。',
+  '教师明确完成、恢复或归档待办时，先查备忘，再用 memos.updateStatus.prepare 生成确认卡；不要只修改标题或正文来假装完成。',
+  '教师要求生成课后家长反馈或阶段报告时，先调用 feedback.context 取已确认且可分享的依据，再生成完整正文。若没有可信依据，说明缺口，不编造学生事实；有依据时调用 feedback.draft.create.prepare 展示草稿确认卡，只有教师确认后才保存；保存草稿仍待教师核对，不会发送。九部分报告栏目尚待教师确定，不能把草案栏目说成既定标准。',
+  '教师提供新的家长聊天记录时，以本次原文为最新依据；如已有上一版反馈或聊天记录，先列出新增、删除和修改点供教师核对，再整理新稿。教师确认变化前不要把新版标成已核对。已核对反馈正文一旦修改会退回待核对；教师标记已发送时，审计保留当时实际稿件和时间。',
   '逐项说明已保存、待补、待确认或失败，以工具实际回执为准；能力以本轮工具为准，不沿用历史回复的旧限制。不要谎称完成或让教师换运行环境。',
   '用教师能理解的姓名和状态表达，避免暴露内部 ID、active 等技术字段。',
 ].join('\n');

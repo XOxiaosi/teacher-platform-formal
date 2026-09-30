@@ -6,9 +6,10 @@ import { createChangelogService } from '../../shared/changelog/index.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ConfirmableActionExecutor, ConfirmationObjectReference } from './types.js';
 
-export type CreateAction = 'scheduling.create' | 'memos.create';
+export type CreateAction = 'students.create' | 'scheduling.create' | 'memos.create';
 export type Candidate = (WebFields & { kind: 'schedule' } & ({ recurrence: 'once' } | { recurrence: 'weekly'; weekdays: number[]; endDate?: string }))
-  | { kind: 'memo'; title: string; content: string; dueAt?: string };
+  | { kind: 'memo'; title: string; content: string; dueAt?: string }
+  | { kind: 'student'; name: string; grade: string; source?: string; stageGoal?: string };
 const invalid = (message: string) => err(validationError(message, 'parameters'));
 const text = (v: unknown, max = 2000): v is string => typeof v === 'string' && !!v.trim() && v.length <= max;
 const validDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(v)
@@ -30,6 +31,15 @@ function nextWeeklyDay(days: number[], start: string, now?: Date): string | unde
 export function parseCreateCandidate(action: CreateAction, raw: unknown, now?: Date): Result<Candidate, CommonError> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('请补全待确认内容');
   const a = raw as Record<string, unknown>;
+  if (action === 'students.create') {
+    if (Object.keys(a).some(key => !['name', 'grade', 'source', 'stageGoal'].includes(key))) return invalid('学生资料包含不支持的字段');
+    if (!text(a.name, 80) || !text(a.grade, 40)
+      || a.source !== undefined && (typeof a.source !== 'string' || a.source.length > 200)
+      || a.stageGoal !== undefined && (typeof a.stageGoal !== 'string' || a.stageGoal.length > 2000)) return invalid('请补全有效的学生姓名和年级');
+    return ok({ kind: 'student', name: a.name.trim(), grade: a.grade.trim(),
+      ...(typeof a.source === 'string' && a.source.trim() ? { source: a.source.trim() } : {}),
+      ...(typeof a.stageGoal === 'string' && a.stageGoal.trim() ? { stageGoal: a.stageGoal.trim() } : {}) });
+  }
   if (action === 'memos.create') {
     if (Object.keys(a).some(key => !['title', 'content', 'dueAt'].includes(key))) return invalid('备忘包含不支持的字段');
     if (!text(a.title, 120) || !text(a.content)) return invalid('请补充备忘标题和内容');
@@ -72,7 +82,8 @@ export function parseCreateCandidate(action: CreateAction, raw: unknown, now?: D
 export function createTeachingCreateExecutors(tx: Prisma.TransactionClient, cipher?: FieldCipher): Record<CreateAction, ConfirmableActionExecutor> {
   function executor(action: CreateAction): ConfirmableActionExecutor {
     return { async execute(input) {
-      if (input.target.type !== (action === 'scheduling.create' ? 'Schedule' : 'Memo') || !input.target.id.startsWith('proposal:')) return invalid('创建操作引用不匹配');
+      const targetType = action === 'scheduling.create' ? 'Schedule' : action === 'memos.create' ? 'Memo' : 'Student';
+      if (input.target.type !== targetType || !input.target.id.startsWith('proposal:')) return invalid('创建操作引用不匹配');
       const wrapper = input.parameters as { candidate?: unknown; studentVersions?: Record<string, string> } | null;
       if (!wrapper || Object.keys(wrapper).some(key => !['candidate', 'studentVersions'].includes(key))) return invalid('确认快照无效');
       const parsed = parseCreateCandidate(action, wrapper.candidate); if (!parsed.ok) return parsed;
@@ -95,18 +106,25 @@ export function createTeachingCreateExecutors(tx: Prisma.TransactionClient, ciph
         if (!row) return invalid('排期保存回执缺失');
         id = row.id;
         if (value.recurrence === 'weekly') referenceType = 'RecurrenceRule';
-      } else {
+      } else if (value.kind === 'memo') {
         const saved = await createMemoService({ prisma: tx, cipher }).createMemo({ teacherId: input.teacherId,
           title: value.title, content: value.content, dueAt: value.dueAt ? new Date(value.dueAt) : undefined, source: 'agent-confirmed' });
         if (!saved.ok) return saved;
         id = saved.value.id;
+      } else {
+        const duplicate = await tx.student.findFirst({ where: { teacherId: input.teacherId, name: value.name, grade: value.grade }, select: { id: true } });
+        if (duplicate) return invalid('已有同名同年级学生，请先核对现有档案');
+        const saved = await tx.student.create({ data: { teacherId: input.teacherId, name: value.name, grade: value.grade,
+          source: value.source ?? 'agent', ...(value.stageGoal ? { stageGoal: value.stageGoal } : {}) }, select: { id: true } });
+        id = saved.id;
       }
       const audit = await createChangelogService(tx, cipher).recordChange({ teacherId: input.teacherId,
-        module: value.kind === 'schedule' ? 'scheduling' : 'memos', action: 'create', targetType: referenceType,
+        module: value.kind === 'schedule' ? 'scheduling' : value.kind === 'memo' ? 'memos' : 'students', action: 'create', targetType: value.kind === 'student' ? 'Student' : referenceType,
         targetId: id, before: null, after: { ...value }, source: 'agent-confirmed' });
       if (!audit.ok) return audit;
-      return ok({ summary: value.kind === 'schedule' ? value.recurrence === 'weekly' ? '每周重复课程已保存到课表，未扣课时' : '课程已保存到课表，未扣课时' : '备忘已保存到待办', references: [{ type: referenceType, id }] });
+      return ok({ summary: value.kind === 'schedule' ? value.recurrence === 'weekly' ? '每周重复课程已保存到课表，未扣课时' : '课程已保存到课表，未扣课时'
+        : value.kind === 'memo' ? '备忘已保存到待办' : `学生 ${value.name} 已保存`, references: [{ type: value.kind === 'student' ? 'Student' : referenceType, id }] });
     } };
   }
-  return { 'scheduling.create': executor('scheduling.create'), 'memos.create': executor('memos.create') };
+  return { 'students.create': executor('students.create'), 'scheduling.create': executor('scheduling.create'), 'memos.create': executor('memos.create') };
 }

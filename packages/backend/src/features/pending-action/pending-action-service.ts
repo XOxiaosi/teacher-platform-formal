@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import {
   err,
   internalError,
@@ -158,6 +158,7 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
   }
   // P8 phase-3 批5：parameters/beforeSummary/afterSummary 加密 cipher（缺省 env 构建）
   const cipher = options.cipher ?? createFieldCipherFromEnv();
+  const getClient = options.getClient ?? (async () => options.prisma);
 
   function withToken(record: PendingActionData) {
     const token = options.actionTokenSigner.sign(record.id);
@@ -165,8 +166,8 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
     return ok<PendingActionWithToken>({ pendingAction: record, actionToken: token.value });
   }
 
-  async function findByIdempotencyKey(teacherId: string, toolCallId: string) {
-    const record = await options.prisma.pendingAction.findUnique({
+  async function findByIdempotencyKey(prisma: PrismaClient | Prisma.TransactionClient, teacherId: string, toolCallId: string) {
+    const record = await prisma.pendingAction.findUnique({
       where: { teacherId_toolCallId: { teacherId, toolCallId } },
     });
     return record ? toPendingActionData(record, cipher) : null;
@@ -178,8 +179,6 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
     }
     return withToken(existing);
   }
-
-  const agendaReader = createPendingActionAgendaReader(options.prisma);
 
   return {
     async createPendingAction(input) {
@@ -199,13 +198,15 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
         return err(validationError('已归档会话不能创建待确认操作', 'conversationId'));
       }
 
-      const existing = await findByIdempotencyKey(input.teacherId, input.toolCallId);
+      const prisma = await getClient();
+
+      const existing = await findByIdempotencyKey(prisma, input.teacherId, input.toolCallId);
       if (existing) return returnExistingOrConflict(existing, input, normalizedParameters);
 
       try {
-        const trustedNow = await databaseNow(options.prisma);
+        const trustedNow = await databaseNow(prisma);
         const expiresAt = new Date(trustedNow.getTime() + ttlSeconds * 1_000);
-        const created = await options.prisma.pendingAction.create({
+        const created = await prisma.pendingAction.create({
           data: {
             teacherId: input.teacherId,
             conversationId: input.conversationId,
@@ -226,7 +227,7 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
         return withToken(toPendingActionData(created, cipher));
       } catch (caught) {
         if (caught instanceof Prisma.PrismaClientKnownRequestError && caught.code === 'P2002') {
-          const raced = await findByIdempotencyKey(input.teacherId, input.toolCallId);
+          const raced = await findByIdempotencyKey(prisma, input.teacherId, input.toolCallId);
           if (raced) return returnExistingOrConflict(raced, input, normalizedParameters);
         }
         return err(internalError('待确认操作保存失败'));
@@ -238,7 +239,8 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
         return err(validationError('pendingActionId 无效', 'pendingActionId'));
       }
       if (!nonEmptyString(input.teacherId)) return err(validationError('teacherId 无效', 'teacherId'));
-      const record = await options.prisma.pendingAction.findFirst({
+      const prisma = await getClient();
+      const record = await prisma.pendingAction.findFirst({
         where: { id: input.pendingActionId, teacherId: input.teacherId },
       });
       if (!record) return err(notFound('待确认操作不存在'));
@@ -253,7 +255,8 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
       const toolCallIds = [...new Set(input.toolCallIds.filter((id) => nonEmptyString(id)))];
       if (toolCallIds.length === 0) return ok([]);
       if (toolCallIds.length > 100) return err(validationError('toolCallIds 数量超过限制', 'toolCallIds'));
-      const records = await options.prisma.pendingAction.findMany({
+      const prisma = await getClient();
+      const records = await prisma.pendingAction.findMany({
         where: {
           teacherId: input.teacherId,
           conversationId: input.conversationId,
@@ -270,6 +273,22 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
       return ok(result);
     },
 
-    listActivePendingActions: agendaReader.listActivePendingActions,
+    async listPendingForConversation(input) {
+      if (!nonEmptyString(input.teacherId)) return err(validationError('teacherId 无效', 'teacherId'));
+      if (!nonEmptyString(input.conversationId)) return err(validationError('conversationId 无效', 'conversationId'));
+      if (!(input.activeAt instanceof Date) || Number.isNaN(input.activeAt.getTime())) return err(validationError('activeAt 无效', 'activeAt'));
+      const limit = input.limit ?? 20;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) return err(validationError('待确认操作数量限制无效', 'limit'));
+      const prisma = await getClient();
+      const rows = await prisma.pendingAction.findMany({
+        where: { teacherId: input.teacherId, conversationId: input.conversationId, status: 'pending', expiresAtTs: { gt: input.activeAt } },
+        orderBy: { createdAtTs: 'desc' }, take: limit,
+      });
+      return ok(rows.map(row => toPendingActionData(row, cipher)));
+    },
+
+    async listActivePendingActions(input) {
+      return createPendingActionAgendaReader(await getClient()).listActivePendingActions(input);
+    },
   };
 }

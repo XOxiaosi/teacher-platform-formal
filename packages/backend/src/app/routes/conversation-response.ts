@@ -79,7 +79,7 @@ interface ToolTurnDto extends BaseTurnDto {
   status: 'success' | 'failed';
   inputSummary: Record<string, string | number | boolean | null>;
   resultSummary: string | null;
-  references: Array<{ type: 'Student'; id: string; label: string; route: string }>;
+  references: Array<{ type: 'Student' | 'Schedule' | 'Lesson' | 'Payment' | 'Memo' | 'ParentFeedback'; id: string; label: string; route: string }>;
   error: CommonError | null;
 }
 
@@ -107,6 +107,26 @@ function parseToolCalls(value: unknown): PersistedToolCall[] {
 
 function toolCallIdOf(value: unknown): string {
   return isRecord(value) && typeof value.toolCallId === 'string' ? value.toolCallId : '';
+}
+
+const CONFIRMATION_REFERENCE_ROUTES = {
+  Student: { label: '查看学生', route: (id: string) => `students/${encodeURIComponent(id)}` },
+  Schedule: { label: '打开课程安排', route: () => 'schedules' },
+  Lesson: { label: '打开课程安排', route: () => 'schedules' },
+  Payment: { label: '打开缴费记录', route: () => 'finance' },
+  Memo: { label: '打开今日工作台', route: () => 'today' },
+  ParentFeedback: { label: '查看家长反馈草稿', route: () => 'feedback' },
+} as const;
+
+function confirmationResultReferences(value: unknown): ToolTurnDto['references'] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((reference) => {
+    if (!isRecord(reference) || typeof reference.type !== 'string' || typeof reference.id !== 'string'
+      || !reference.id.trim() || !Object.hasOwn(CONFIRMATION_REFERENCE_ROUTES, reference.type)) return [];
+    const type = reference.type as keyof typeof CONFIRMATION_REFERENCE_ROUTES;
+    const destination = CONFIRMATION_REFERENCE_ROUTES[type];
+    return [{ type, id: reference.id, label: destination.label, route: destination.route(reference.id) }];
+  });
 }
 
 export function extractToolCallIds(turns: ConversationTurnData[]): string[] {
@@ -163,12 +183,37 @@ function toToolTurnDto(
   turn: ConversationTurnData,
   callsById: Map<string, PersistedToolCall>,
 ): ToolTurnDto {
+  if (turn.eventKind === 'pending_action_confirmation_result') {
+    const presentation = getToolPresentation('confirmation.result');
+    const result = isRecord(turn.toolResults) && isRecord(turn.toolResults.result) ? turn.toolResults.result : {};
+    return {
+      id: turn.id,
+      conversationId: turn.conversationId,
+      taskId: turn.taskId ?? null,
+      executionId: turn.executionId ?? null,
+      seq: turn.seq ?? null,
+      eventKind: turn.eventKind,
+      kind: 'tool',
+      createdAt: turn.createdAt.toISOString(),
+      toolCallId: '',
+      toolName: 'confirmation.result',
+      displayName: presentation.displayName,
+      sideEffect: presentation.sideEffect,
+      status: 'success',
+      inputSummary: {},
+      resultSummary: truncate(turn.content, PREVIEW_MAX_LENGTH),
+      references: confirmationResultReferences(result.references),
+      error: null,
+    };
+  }
   const toolCallId = toolCallIdOf(turn.toolResults);
   const call = callsById.get(toolCallId);
   const data = isRecord(turn.toolResults) ? turn.toolResults : {};
   const savedStudent = data.toolName === 'students.create' && isRecord(data.savedStudent)
     && typeof data.savedStudent.id === 'string' && typeof data.savedStudent.name === 'string' ? data.savedStudent : null;
-  const toolName = call?.name ?? (savedStudent ? 'students.create' : 'unknown');
+  const savedFeedback = data.toolName === 'feedback.draft.create' && isRecord(data.savedFeedback)
+    && typeof data.savedFeedback.id === 'string' ? data.savedFeedback : null;
+  const toolName = call?.name ?? (savedStudent ? 'students.create' : savedFeedback ? 'feedback.draft.create' : 'unknown');
   const presentation = getToolPresentation(toolName);
   const storedError = isRecord(turn.toolResults) && isRecord(turn.toolResults.error)
     ? turn.toolResults.error
@@ -191,7 +236,9 @@ function toToolTurnDto(
     inputSummary: summarizeArgs(call?.args ?? {}),
     resultSummary: failed ? null : truncate(turn.content, PREVIEW_MAX_LENGTH),
     references: !failed && savedStudent ? [{ type: 'Student', id: savedStudent.id as string,
-      label: `查看学生 ${savedStudent.name}`, route: `students/${encodeURIComponent(savedStudent.id as string)}` }] : [],
+      label: `查看学生 ${savedStudent.name}`, route: `students/${encodeURIComponent(savedStudent.id as string)}` }]
+      : !failed && savedFeedback ? [{ type: 'ParentFeedback', id: savedFeedback.id as string,
+        label: '查看家长反馈草稿', route: 'feedback' }] : [],
     error: failed
       ? {
         code: typeof storedError?.code === 'string'
@@ -262,6 +309,7 @@ export function toAgentTurnDtos(
       };
     }
     if (turn.role === 'error') return toErrorTurnDto(turn);
+    if (turn.eventKind === 'pending_action_confirmation_result') return toToolTurnDto(turn, callsById);
     const pending = pendingByToolCallId.get(toolCallIdOf(turn.toolResults));
     return pending
       ? { ...toConfirmationTurnDto(pending), ...(turn.eventKind === 'step_result' ? { id: turn.id, createdAt: turn.createdAt.toISOString() } : {}), taskId: turn.taskId ?? null, executionId: turn.executionId ?? null, seq: turn.seq ?? null, eventKind: turn.eventKind ?? null }

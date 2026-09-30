@@ -71,6 +71,42 @@ describe('assistant turn presentation', () => {
     expect(document.body.textContent).not.toContain('student-private-id');
   });
 
+  it('routes confirmed payment and memo receipts to existing workspace pages', () => {
+    render(<TurnContent turn={{
+      id: 'confirmation-result', conversationId: 'conversation-1', kind: 'tool', toolCallId: '',
+      toolName: 'confirmation.result', displayName: '确认操作结果', sideEffect: 'read', status: 'success',
+      inputSummary: {}, resultSummary: '缴费记录已保存，备忘已完成。',
+      references: [
+        { type: 'Payment', id: 'payment-id', label: '打开缴费记录', route: 'finance' },
+        { type: 'Memo', id: 'memo-id', label: '打开今日工作台', route: 'today' },
+      ], error: null, eventKind: 'pending_action_confirmation_result', createdAt: '2026-09-30T12:00:00Z',
+    }} />);
+    expect(screen.getByRole('link', { name: '打开缴费记录' })).toHaveAttribute('href', '#/finance');
+    expect(screen.getByRole('link', { name: '打开今日工作台' })).toHaveAttribute('href', '#/today');
+  });
+
+  it('renders a feedback draft confirmation with a feedback destination', () => {
+    render(<TurnContent turn={{
+      id: 'feedback-confirmation', conversationId: 'conversation-1', kind: 'confirmation', actionId: 'feedback-action',
+      actionName: 'feedback.draft.create', target: { type: 'ParentFeedback', id: 'proposal:feedback-action' },
+      beforeSummary: '尚未保存', afterSummary: '将创建家长反馈草稿，保存后仍待教师核对，不会发送', parameterSummary: {},
+      status: 'pending', expiresAt: '2099-01-01T00:00:00Z', actionToken: 'hidden-token', error: null, createdAt: '2026-09-30T00:00:00Z',
+    }} />);
+    expect(screen.getByRole('heading', { name: '确认变更' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('hidden-token');
+  });
+
+  it('routes a saved feedback draft confirmation to the feedback page', () => {
+    render(<TurnContent turn={{
+      id: 'feedback-confirmation-saved', conversationId: 'conversation-1', kind: 'confirmation', actionId: 'feedback-action-saved',
+      actionName: 'feedback.draft.create', target: { type: 'ParentFeedback', id: 'proposal:feedback-action' },
+      beforeSummary: null, afterSummary: '家长反馈草稿已保存，待教师核对', parameterSummary: {},
+      status: 'consumed', expiresAt: '2099-01-01T00:00:00Z', actionToken: null, error: null, createdAt: '2026-09-30T00:00:00Z',
+    }} />);
+    expect(screen.getByRole('link', { name: '查看家长反馈草稿' })).toHaveAttribute('href', '#/feedback');
+  });
+
   it('shows the authoritative student ledger destination after historical completion is saved', () => {
     render(<TurnContent turn={{
       id: 'completion-confirmation', conversationId: 'conversation-1', kind: 'confirmation', actionId: 'completion-action',
@@ -100,5 +136,37 @@ describe('assistant turn presentation', () => {
     expect(screen.getByText('已建档并记录 3 次出勤；双方账本不变。')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '查看学生与出勤' })).toHaveAttribute('href', '#/students');
     expect(document.body.textContent).not.toContain('member-zero-private-target');
+  });
+  it('lets the teacher confirm a sourced student record and open the saved student', () => {
+    const turn = {
+      id: 'record-confirmation', conversationId: 'conversation-1', kind: 'confirmation' as const,
+      actionId: 'record-action', actionName: 'students.records.capture',
+      target: { type: 'Student' as const, id: 'student-record-target' }, beforeSummary: '当前无待确认记录',
+      afterSummary: '为学生创建课堂观察记录，保留原话，分享范围待核对', parameterSummary: {},
+      status: 'pending' as const, expiresAt: '2099-01-01T00:00:00Z', actionToken: 'private-token',
+      error: null, createdAt: '2026-09-30T00:00:00Z',
+    };
+    const { rerender } = render(<TurnContent turn={turn} />);
+    expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument();
+    rerender(<TurnContent turn={{ ...turn, status: 'consumed', actionToken: null }}
+      confirmation={{ receipt: '学生教学记录已保存。' }} />);
+    expect(screen.getByText('学生教学记录已保存。')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '查看学生记录' })).toHaveAttribute('href', '#/students/student-record-target');
+    expect(document.body.textContent).not.toContain('private-token');
+  });
+  it('shows the memo completion card and its saved destination', () => {
+    const turn = {
+      id: 'memo-status-confirmation', conversationId: 'conversation-1', kind: 'confirmation' as const,
+      actionId: 'memo-status-action', actionName: 'memos.updateStatus',
+      target: { type: 'Memo' as const, id: 'memo-private-id' }, beforeSummary: '未完成', afterSummary: '改为已完成',
+      parameterSummary: {}, status: 'pending' as const, expiresAt: '2099-01-01T00:00:00Z',
+      actionToken: 'private-token', error: null, createdAt: '2026-09-30T00:00:00Z',
+    };
+    const { rerender } = render(<TurnContent turn={turn} />);
+    expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument();
+    rerender(<TurnContent turn={{ ...turn, status: 'consumed', actionToken: null }} confirmation={{ receipt: '备忘状态已更新' }} />);
+    expect(screen.getByText('备忘状态已更新')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '查看待办' })).toHaveAttribute('href', '#/today');
+    expect(document.body.textContent).not.toContain('memo-private-id');
   });
 });

@@ -133,7 +133,13 @@ export function createParentFeedbackContentEditor(
           status: before.status,
           updatedAtTs: before.updatedAtTs,
         },
-        data: buildUpdateData(input.changes, nextToken, cipher),
+        data: {
+          ...buildUpdateData(input.changes, nextToken, cipher),
+          // Editing an already reviewed manuscript changes the reviewed version.
+          // Keep its before/after content in the transaction changelog and require
+          // a fresh teacher review before it can be marked as sent.
+          ...(before.status === 'reviewed' ? { status: 'draft' } : {}),
+        },
       });
       if (updated.count === 0) {
         const current = await prisma.parentFeedback.findFirst({

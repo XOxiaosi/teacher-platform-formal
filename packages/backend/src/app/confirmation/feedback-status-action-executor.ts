@@ -218,10 +218,16 @@ export function createFeedbackStatusActionExecutor(
         targetType: 'ParentFeedback',
         targetId: input.target.id,
         before: {
+          title: decryptFieldValue(cipher, existing.title),
+          content: decryptFieldValue(cipher, existing.content),
           status: currentStatus,
           sentAt: existing.sentAtTs?.toISOString() ?? null,
         },
         after: {
+          // The exact title and body frozen at the moment the teacher records
+          // sending are retained with this status transition.
+          title: decryptFieldValue(cipher, existing.title),
+          content: decryptFieldValue(cipher, existing.content),
           status: targetStatus,
           sentAt: finalSentAt?.toISOString() ?? null,
         },

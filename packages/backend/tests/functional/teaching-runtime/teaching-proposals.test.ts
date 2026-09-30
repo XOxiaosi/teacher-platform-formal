@@ -13,6 +13,7 @@ import { createCancelPendingActionUseCase } from '../../../src/app/use-cases/can
 import { createConversationService } from '../../../src/features/conversation/index.js';
 import { extractToolCallIds, toAgentTurnDtos } from '../../../src/app/routes/conversation-response.js';
 import { createTeachingRegistry } from '../../../src/app/teaching-runtime/create-teaching-registry.js';
+import { createStudentRecordsService } from '../../../src/features/student-records/index.js';
 import { parseCreateCandidate } from '../../../src/app/confirmation/teaching-create-actions.js';
 import { createSchedulingWebService } from '../../../src/features/scheduling-web/index.js';
 
@@ -64,6 +65,101 @@ async function setup() {
 }
 
 describe('CHAT-003 proposal to teacher confirmation', () => {
+  it('keeps a feedback draft inert until confirmation and persists the approved evidence snapshot', async () => {
+    const s = await setup();
+    const registry = createTeachingRegistry(async () => prisma);
+    const studentId = s.students[0].id;
+    const args = { studentId, title: '课堂反馈', content: '今天能独立完成基础题。' };
+    expect(registry.list().map(tool => tool.name)).not.toContain('feedback.draft.create');
+    const records = createStudentRecordsService({ getClient: async () => prisma, cipher });
+    const created = await records.createRecord({ teacherId: s.teacherId, studentId,
+      category: 'lesson_observation', summary: '今天能独立完成基础题。', visibility: 'needs_review' });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const reviewed = await records.reviewRecord({ teacherId: s.teacherId, studentId,
+      recordId: created.value.id, reviewStatus: 'confirmed', visibility: 'parent_shareable' });
+    expect(reviewed.ok).toBe(true);
+    const context = await registry.execute('feedback.context', { studentId, recordIds: [created.value.id] }, { teacherId: s.teacherId });
+    expect(context.ok && (context.value as { evidence: unknown[] }).evidence).toHaveLength(1);
+    expect((await s.prepare('feedback.draft.create.prepare', { ...args, recordIds: [created.value.id] })).result.ok).toBe(true);
+    expect(await prisma.parentFeedback.count({ where: { teacherId: s.teacherId, studentId } })).toBe(0);
+    const card = await s.card();
+    expect(card.action.pendingAction.actionName).toBe('feedback.draft.create');
+    expect((await s.confirm.confirm(card.input)).ok).toBe(true);
+    expect(await prisma.parentFeedback.count({ where: { teacherId: s.teacherId, studentId } })).toBe(1);
+    const draft = await prisma.parentFeedback.findFirstOrThrow({ where: { teacherId: s.teacherId, studentId } });
+    expect(draft).toMatchObject({ status: 'draft', sentAtTs: null });
+    const page = await s.conversations.listConversationTurnsPage({ teacherId: s.teacherId, conversationId: s.conversationId });
+    if (!page.ok) throw new Error('turns');
+    expect(draft).toMatchObject({ status: 'draft', sentAtTs: null });
+    expect(toAgentTurnDtos(page.value.items, (await s.pending.listForConversationToolCalls({ teacherId: s.teacherId,
+      conversationId: s.conversationId, toolCallIds: extractToolCallIds(page.value.items) })).value)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'confirmation', actionName: 'feedback.draft.create', status: 'consumed' }),
+    ]));
+  });
+  it('prepares a sourced student record, confirms once, and reads the candidate back', async () => {
+    const s = await setup();
+    const args = { studentId: s.students[0].id, category: 'lesson_observation', summary: '本节能独立完成基础题',
+      sourceText: '教师原话：今天基础题可以独立完成。' };
+    expect((await s.prepare('students.records.capture.prepare', args)).result.ok).toBe(true);
+    expect(await prisma.studentRecord.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    const card = await s.card();
+    expect(card.action.pendingAction.actionName).toBe('students.records.capture');
+    expect((await s.confirm.confirm(card.input)).ok).toBe(true);
+    const saved = await prisma.studentRecord.findFirstOrThrow({ where: { teacherId: s.teacherId } });
+    expect(saved).toMatchObject({ studentId: s.students[0].id, category: 'lesson_observation', reviewStatus: 'candidate', visibility: 'needs_review' });
+    expect(await prisma.studentSourceRecord.count({ where: { teacherId: s.teacherId, studentId: s.students[0].id } })).toBe(1);
+    expect((await s.prepare('students.records.capture.prepare', args)).result.ok).toBe(true);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.studentRecord.count({ where: { teacherId: s.teacherId } })).toBe(1);
+  });
+
+  it('keeps a payment proposal inert until confirmation and rejects a stale student version', async () => {
+    const s = await setup();
+    const args = { studentId: s.students[0].id, amount: 3900, lessonCount: 15, paidAt: '2026-09-30T10:00:00+08:00' };
+    expect((await s.prepare('payments.create.prepare', args)).result.ok).toBe(true);
+    expect(await prisma.payment.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    const stale = await s.card();
+    await prisma.student.update({ where: { id: s.students[0].id }, data: { updatedAtTs: new Date('2091-01-01') } });
+    expect((await s.confirm.confirm(stale.input)).ok).toBe(false);
+    expect(await prisma.payment.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect((await s.prepare('payments.create.prepare', args)).result.ok).toBe(true);
+    const fresh = await s.card();
+    expect(fresh.input.pendingActionId).not.toBe(stale.input.pendingActionId);
+    expect((await s.confirm.confirm(fresh.input)).ok).toBe(true);
+    expect(await prisma.payment.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId } })).toBe(1);
+  });
+
+  it('edits the same student identity after a one-card confirmation', async () => {
+    const s = await setup();
+    expect((await s.prepare('students.updateProfile.prepare', { studentId: s.students[0].id,
+      changes: { grade: '高二' } })).result.ok).toBe(true);
+    const card = await s.card();
+    expect(card.action.pendingAction.actionName).toBe('students.updateProfile');
+    expect((await s.confirm.confirm(card.input)).ok).toBe(true);
+    expect(await prisma.student.findUniqueOrThrow({ where: { id: s.students[0].id } })).toMatchObject({ grade: '高二' });
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(4);
+  });
+
+  it('pauses a student and cancels a planned lesson only after separate confirmations', async () => {
+    const s = await setup();
+    expect((await s.prepare('students.updateStatus.prepare', { studentId: s.students[0].id, status: 'paused' })).result.ok).toBe(true);
+    const studentCard = await s.card();
+    expect(await prisma.student.findUniqueOrThrow({ where: { id: s.students[0].id } })).toMatchObject({ currentStatus: 'active' });
+    expect((await s.confirm.confirm(studentCard.input)).ok).toBe(true);
+    expect(await prisma.student.findUniqueOrThrow({ where: { id: s.students[0].id } })).toMatchObject({ currentStatus: 'paused' });
+    const schedule = await prisma.schedule.create({ data: { teacherId: s.teacherId, type: 'lesson', title: '合成课',
+      scheduledStartTs: new Date('2090-09-23T10:00:00+08:00'), scheduledEndTs: new Date('2090-09-23T12:00:00+08:00') } });
+    expect((await s.prepare('scheduling.cancel.prepare', { scheduleId: schedule.id })).result.ok).toBe(true);
+    const scheduleCard = await s.card();
+    expect(await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).toMatchObject({ status: 'planned' });
+    expect((await s.confirm.confirm(scheduleCard.input)).ok).toBe(true);
+    expect(await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).toMatchObject({ status: 'cancelled' });
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId } })).toBe(0);
+  });
+
   it('prepares weekly group lessons without interrogating for date, location or format, then confirms once', async () => {
     const s = await setup();
     const args = { recurrence: 'weekly', weekdays: [6], start: '16:00', end: '18:00', participants: s.students.map(student => student.id) };
@@ -151,6 +247,22 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
     expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(1);
   });
 
+  it('completes a memo through a separate confirmation and rejects a stale version', async () => {
+    const s = await setup();
+    const memo = await prisma.memo.create({ data: { teacherId: s.teacherId, title: '合成待办', content: '联系家长' } });
+    expect((await s.prepare('memos.updateStatus.prepare', { memoId: memo.id, status: 'done' })).result.ok).toBe(true);
+    const stale = await s.card();
+    expect(await prisma.memo.findUniqueOrThrow({ where: { id: memo.id } })).toMatchObject({ status: 'active' });
+    await prisma.memo.update({ where: { id: memo.id }, data: { updatedAtTs: new Date('2091-01-01') } });
+    expect((await s.confirm.confirm(stale.input)).ok).toBe(false);
+    expect(await prisma.memo.findUniqueOrThrow({ where: { id: memo.id } })).toMatchObject({ status: 'active' });
+    expect((await s.prepare('memos.updateStatus.prepare', { memoId: memo.id, status: 'done' })).result.ok).toBe(true);
+    const fresh = await s.card();
+    expect(fresh.input.pendingActionId).not.toBe(stale.input.pendingActionId);
+    expect((await s.confirm.confirm(fresh.input)).ok).toBe(true);
+    expect(await prisma.memo.findUniqueOrThrow({ where: { id: memo.id } })).toMatchObject({ status: 'done' });
+  });
+
   it('rejects empty group membership, ambiguous recurrence and foreign students', async () => {
     const s = await setup(); const fields = { day: '2090-09-23', start: '10:00', end: '12:00', location: '教室', recurrence: 'once' };
     expect((await s.prepare('scheduling.prepare', { ...fields, participants: [], format: '小班' })).result.ok).toBe(false);
@@ -203,10 +315,14 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
     }
   });
 
-  it('projects only a persisted student write as saved with a view link', async () => {
+  it('keeps student creation pending until a teacher confirms it, then projects the saved record', async () => {
     const s = await setup();
-    expect((await s.prepare('students.create', { name: '合成新生', grade: '初二' })).result.ok).toBe(true);
-    expect((await s.prepare('students.create', { name: '合成新生', grade: '初二' })).result.ok).toBe(false);
+    expect((await s.prepare('students.create.prepare', { name: '合成新生', grade: '初二' })).result.ok).toBe(true);
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId, name: '合成新生' } })).toBe(0);
+    const card = await s.card();
+    expect(card.action.pendingAction.actionName).toBe('students.create');
+    expect((await s.confirm.confirm(card.input)).ok).toBe(true);
+    expect((await s.prepare('students.create.prepare', { name: '合成新生', grade: '初二' })).result.ok).toBe(true);
     expect(await prisma.student.count({ where: { teacherId: s.teacherId, name: '合成新生' } })).toBe(1);
     const page = await s.conversations.listConversationTurnsPage({ teacherId: s.teacherId, conversationId: s.conversationId });
     if (!page.ok) throw new Error('turns');
@@ -217,15 +333,11 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
     })]));
   });
 
-  it('keeps concurrent duplicate student creation tenant-scoped and at most once', async () => {
+  it('does not register a direct student write on the DSH registry', async () => {
     const s = await setup();
     const registry = createTeachingRegistry(async () => prisma);
-    const results = await Promise.all([0, 1].map(() => registry.execute('students.create',
-      { name: ' 合成并发学生 ', grade: ' 初一 ' }, { teacherId: s.teacherId })));
-    expect(results.filter(result => result.ok)).toHaveLength(1);
-    expect(await prisma.student.count({ where: { teacherId: s.teacherId, name: '合成并发学生', grade: '初一' } })).toBe(1);
-    const other = await setup();
-    expect((await registry.execute('students.create', { name: '合成并发学生', grade: '初一' }, { teacherId: other.teacherId })).ok).toBe(true);
+    expect(registry.list().map(tool => tool.name)).not.toContain('students.create');
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId, name: '合成并发学生', grade: '初一' } })).toBe(0);
   });
 
   it('does not admit model-supplied identity or malformed dates', () => {

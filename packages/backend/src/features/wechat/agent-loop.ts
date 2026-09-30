@@ -18,6 +18,7 @@ import type {
   NormalizedInboundMessage,
   WechatAgentLoop,
   WechatConversationResolver,
+  WechatConfirmationCommandPort,
 } from './types.js';
 
 /**
@@ -116,6 +117,7 @@ export function createWechatConversationResolver(options: {
 export interface CreateWechatAgentLoopOptions {
   agentConverse: AgentConversePort;
   conversationResolver: WechatConversationResolver;
+  confirmationCommands?: WechatConfirmationCommandPort;
   /** worker 在 HTTP 请求外运行：装配线注入教师库上下文（缺省透传）。 */
   runInTeacherContext?: <T>(teacherId: string, fn: () => Promise<T>) => Promise<T>;
 }
@@ -128,12 +130,38 @@ export function createWechatAgentLoop(options: CreateWechatAgentLoopOptions): We
     async execute(input) {
       const { teacherId, message, botId } = input;
       return runInTeacherContext(teacherId, async () => {
+        if (message.conversationType !== 'private') return ok({ reply: '微信群消息不支持教学操作，请在与教师助手的私聊中继续。' });
         // S5 多会话：外部会话标识 = 私聊发送方 wxid（群聊=群 ID，S6）
         const conversation = await options.conversationResolver.resolveForMessage({
           teacherId,
           externalConversationId: message.fromExternalUserId,
         });
         if (!conversation.ok) return conversation;
+        const command = message.messageType === 'text' ? message.text.trim().match(/^(待确认|确认|查看)(?:\s+([A-Za-z0-9_-]{8,128}))?$/u) : null;
+        if (command) {
+          if (command[1] === '待确认') {
+            if (command[2]) return ok({ reply: '“待确认”不需要操作号。' });
+            if (!options.confirmationCommands) return ok({ reply: '微信确认服务当前不可用，请在网页端查看待确认卡片。' });
+            const items = await options.confirmationCommands.listPending({ teacherId, conversationId: conversation.value });
+            if (!items.ok) return ok({ reply: '暂时无法读取待确认事项，请稍后重试。' });
+            const reply = items.value.length ? items.value.map(item => `待确认：${item.summary}\n操作编号：${item.pendingActionId}\n核对后回复“确认 ${item.pendingActionId}”；完成后回复“查看 ${item.pendingActionId}”回看结果。`).join('\n\n') : '当前私聊没有有效的待确认操作。';
+            return ok({ reply });
+          }
+          if (!command[2]) return ok({ reply: `请使用“${command[1]} 操作编号”。操作编号会显示在待确认卡片中。` });
+          if (!options.confirmationCommands) return ok({ reply: '微信确认服务当前不可用，操作未执行。请在网页端核对待确认卡片。' });
+          const result = command[1] === '查看'
+            ? await options.confirmationCommands.readResult({ teacherId, conversationId: conversation.value, pendingActionId: command[2] })
+            : await options.confirmationCommands.confirm({ teacherId, conversationId: conversation.value, pendingActionId: command[2] });
+          if (!result.ok) return ok({ reply: `未能完成该请求：${result.error.message}。教学资料未因这条命令重复写入。` });
+          const refs = result.value.references.map(reference => `${reference.type} ${reference.id}`).join('、');
+          return ok({ reply: `${command[1] === '查看' ? '操作结果' : '已确认并完成'}：${result.value.summary}${refs ? `\n结果引用：${refs}` : ''}` });
+        }
+        if (options.confirmationCommands && message.messageType === 'text' && /^(待确认|确认|查看)(?:\s|$)/u.test(message.text.trim())) {
+          return ok({ reply: '命令格式无效。请使用“确认 操作编号”或“查看 操作编号”；没有匹配操作号时不会执行写入。' });
+        }
+        const beforePending = options.confirmationCommands
+          ? await options.confirmationCommands.listPending({ teacherId, conversationId: conversation.value }) : null;
+        if (beforePending && !beforePending.ok) return beforePending;
         const clientRequestId = deriveClientRequestId(message.externalMessageId, botId);
         const agentResult = await options.agentConverse.execute({
           teacherId,
@@ -142,7 +170,18 @@ export function createWechatAgentLoop(options: CreateWechatAgentLoopOptions): We
           clientRequestId,
         });
         if (!agentResult.ok) return agentResult;
-        return ok({ reply: agentResult.value.reply });
+        let reply = agentResult.value.reply;
+        if (options.confirmationCommands && beforePending?.ok) {
+          const afterPending = await options.confirmationCommands.listPending({ teacherId, conversationId: conversation.value });
+          if (!afterPending.ok) return afterPending;
+          const previous = new Set(beforePending.value.map(item => item.pendingActionId));
+          const cards = afterPending.value.filter(item => !previous.has(item.pendingActionId));
+          if (cards.length) {
+            const instructions = cards.map(item => `待确认：${item.summary}\n操作编号：${item.pendingActionId}\n核对后回复“确认 ${item.pendingActionId}”；稍后可回复“查看 ${item.pendingActionId}”回看结果。`).join('\n\n');
+            reply = [reply, instructions].filter(Boolean).join('\n\n');
+          }
+        }
+        return ok({ reply });
       });
     },
   };

@@ -18,7 +18,8 @@ export function createConfirmPendingActionUseCase(
       }
 
       const transactionResult = await options.transaction.run<ConfirmTransactionOutcome>(
-        async ({ pendingActions, registry, paymentReceipts, memberZeroReceipts }) => {
+        async (context) => {
+          const { pendingActions, registry, paymentReceipts, memberZeroReceipts } = context;
           // 先按 teacher 读取状态。仅已消费的 payments.create 才能重建既有成功回执；
           // 其他动作、取消/过期/执行中状态仍走原 claim 状态机，不能因此放宽。
           const existing = await pendingActions.getOwned({
@@ -26,6 +27,11 @@ export function createConfirmPendingActionUseCase(
             teacherId: input.teacherId,
           });
           if (!existing.ok) return existing;
+          if (existing.value.status === 'consumed') {
+            const receipt = await context.wechatReceipts.find({ conversationId: existing.value.conversationId, pendingActionId: existing.value.id });
+            if (receipt) return ok({ kind: 'confirmed', value: { pendingAction: existing.value, result: receipt } });
+            if (input.source === 'wechat') return err(internalError('微信确认结果暂不可回读'));
+          }
           if (existing.value.status === 'consumed' && existing.value.actionName === 'payments.create') {
             const receipt = await paymentReceipts.findPaymentCreateReceipt({
               teacherId: input.teacherId,
@@ -71,6 +77,9 @@ export function createConfirmPendingActionUseCase(
             databaseNow: databaseNow.value,
           });
           if (!consumed.ok) return consumed;
+
+          await context.wechatReceipts.save({ conversationId: claimed.conversationId, teacherId: claimed.teacherId,
+            pendingActionId: claimed.id, result: executed.value });
 
           return ok({
             kind: 'confirmed',

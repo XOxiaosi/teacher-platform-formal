@@ -198,6 +198,7 @@ describe('Agent feedback.updateStatus 可信确认 workflow（P29-W1）', () => 
     });
     expect(logs).toHaveLength(1);
     expect(logs[0].source).toBe('agent-confirmed');
+    expect(logs[0].after).toMatchObject({ title: '待确认反馈', content: '本周学习状态稳定', status: 'sent' });
   });
 
   it('相同 teacherId + toolCallId 重放只保留一个 PendingAction', async () => {

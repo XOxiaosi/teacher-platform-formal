@@ -116,10 +116,13 @@ async function recordUsage(
 const FORBIDDEN_TOOL_ARGUMENTS = new Set(['teacherId', 'prisma', 'credentials', 'apiKey']);
 /** Only explicit student creation and proposal-only writes cross the real DSH
  * bridge. Historical completion remains inert until authenticated HTTP confirmation. */
-export const REAL_DSH_WRITE_TOOL_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare']);
+export const REAL_DSH_WRITE_TOOL_NAMES = new Set(['students.create.prepare', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare',
+  'students.updateProfile.prepare', 'students.updateStatus.prepare', 'scheduling.reschedule.prepare', 'scheduling.cancel.prepare', 'lessons.updateRecord.prepare',
+  'payments.create.prepare', 'payments.update.prepare', 'students.records.capture.prepare',
+  'memos.update.prepare', 'memos.updateStatus.prepare', 'feedback.updateContent.prepare', 'feedback.updateStatus.prepare', 'feedback.draft.create.prepare']);
 function wireToolName(name: string): string { return name.replaceAll('.', '_'); }
 
-function safeToolDefinitions(input: TeachingRuntimeInput): ToolDefinition[] {
+export function safeToolDefinitions(input: Pick<TeachingRuntimeInput, 'tools' | 'message' | 'history'>): ToolDefinition[] {
   const allowed = new Set(scopedTeachingTools(input.tools.definitions.map(tool => tool.name), assessTeachingRequest(input.message, input.history)));
   return input.tools.definitions
     .filter(definition => allowed.has(definition.name))

@@ -32,7 +32,7 @@ describe('BUG-001 current request scope', () => {
   });
   it('uses a requested grade detail to continue explicitly authorized student creation', () => {
     expect(assessTeachingRequest('合成甲，高一', [{ role: 'user', content: '新增学生' },
-      { role: 'assistant', content: '学生姓名和年级是什么？' }]).writes).toEqual(['students.create']);
+      { role: 'assistant', content: '学生姓名和年级是什么？' }]).writes).toEqual(['students.create.prepare']);
   });
   it('routes explicit historical attendance and deductions only to the completion proposal', () => {
     const policy = assessTeachingRequest('朱翔两次课实际已出勤，请补录完课并扣减 2 次课时', []);
@@ -62,12 +62,60 @@ describe('BUG-001 current request scope', () => {
   ])('routes a new group member through one zero-deduction proposal: %s', message => {
     const policy = assessTeachingRequest(message, []);
     expect(scopedTeachingTools([
-      'students.list', 'students.create', 'scheduling.prepare', 'memos.prepare',
+      'students.list', 'students.create.prepare', 'scheduling.prepare', 'memos.prepare',
       'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare',
     ], policy)).toEqual(['students.list', 'lessons.backfillMemberZero.prepare']);
   });
   it('does not make a direct student write while zero-deduction details are still missing', () => {
     const policy = assessTeachingRequest('还有个学生要加入之前的小班课并出勤', []);
     expect(policy.writes).toEqual(['lessons.backfillMemberZero.prepare']);
+  });
+  it('keeps the same historical group task when the teacher says 加学生、加课、补录', () => {
+    const history = [
+      { role: 'user' as const, content: '还有个学生周璐冰，高一，加入朱翔的三次历史小班，只记出勤不扣课' },
+      { role: 'assistant' as const, content: '请说明三次课的日期与时间。' },
+      { role: 'user' as const, content: '9月第一周、第二周、第四周周六上午10点到12点' },
+      { role: 'assistant' as const, content: '已核对课表。' },
+    ];
+    const current = '这节课的原定日期是每周六的上午十点到12点，周璐冰同学他9月的第一周就已经来了，朱翔是第二周才来的，你直接加学生、加课、补录';
+    expect(assessTeachingRequest(current, history).writes).toEqual(['lessons.backfillMemberZero.prepare']);
+    expect(assessTeachingRequest('这节课不要补录，只查朱翔余额', history).writes).toEqual([]);
+  });
+  it('does not revive an old group write through an unrelated intervening request', () => {
+    const history = [
+      { role: 'user' as const, content: '还有个学生合成乙，高一，加入已有小班并补录出勤，不扣课' },
+      { role: 'assistant' as const, content: '请补充日期。' },
+      { role: 'user' as const, content: '查一下合成甲的余额' },
+      { role: 'assistant' as const, content: '余额 13 次。' },
+    ];
+    expect(assessTeachingRequest('这节课直接加学生、补录', history).writes).toEqual([]);
+  });
+  it('carries a group task whose student, grade, attendance and zero deduction arrived in separate turns', () => {
+    const history = [
+      { role: 'user' as const, content: '还有个学生周璐冰，需要建档' },
+      { role: 'assistant' as const, content: '她读哪个年级？' },
+      { role: 'user' as const, content: '高一' },
+      { role: 'assistant' as const, content: '要加入哪几节课？' },
+      { role: 'user' as const, content: '加入朱翔已有的历史小班，补录三次出勤，只记出勤不扣课' },
+      { role: 'assistant' as const, content: '请补时间。' },
+      { role: 'user' as const, content: '九月第一、第二、第四周周六上午十点到十二点' },
+      { role: 'assistant' as const, content: '已核对时间。' },
+    ];
+    const current = '这节课的原定日期是每周六的上午十点到12点，你直接加学生、加课、补录';
+    expect(assessTeachingRequest(current, history).writes).toEqual(['lessons.backfillMemberZero.prepare']);
+  });
+  it('scopes newly exposed data proposals to the teacher current request', () => {
+    const names = ['students.list', 'students.records.list', 'students.ledger',
+      'students.records.capture.prepare', 'payments.create.prepare', 'students.updateProfile.prepare',
+      'feedback.updateContent.prepare'];
+    expect(scopedTeachingTools(names, assessTeachingRequest('只查询学生课堂记录和课时流水')))
+      .toEqual(['students.list', 'students.records.list', 'students.ledger']);
+    expect(scopedTeachingTools(names, assessTeachingRequest('记录小明的课堂观察：今天能独立完成基础题')))
+      .toEqual(['students.list', 'students.records.list', 'students.ledger', 'students.records.capture.prepare']);
+    expect(scopedTeachingTools(names, assessTeachingRequest('登记小明缴费3900元买15节课')))
+      .toEqual(['students.list', 'students.records.list', 'students.ledger', 'payments.create.prepare']);
+    expect(assessTeachingRequest('暂停合成甲这个学生').writes).toContain('students.updateStatus.prepare');
+    expect(assessTeachingRequest('取消明天这节课程').writes).toContain('scheduling.cancel.prepare');
+    expect(assessTeachingRequest('这条待办已完成').writes).toEqual(['memos.updateStatus.prepare']);
   });
 });

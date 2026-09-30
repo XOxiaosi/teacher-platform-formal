@@ -127,6 +127,8 @@ function feedbackSnapshot(feedback: ParentFeedbackData): Record<string, unknown>
   return {
     title: feedback.title,
     content: feedback.content,
+    status: feedback.status,
+    sentAt: feedback.sentAt?.toISOString() ?? null,
     updatedAt: feedback.updatedAt.toISOString(),
   };
 }

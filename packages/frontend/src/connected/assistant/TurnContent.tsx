@@ -68,7 +68,7 @@ function MarkdownContent({ content }: { content: string }) {
 function References({ references, studentLinkLabel = false }: { references: ObjectReferenceDto[]; studentLinkLabel?: boolean }) {
   // Only app-local routes are navigable. Labels remain visible for unsupported routes.
   return <ul className="assistant-references">{references.map(reference => <li key={`${reference.type}:${reference.id}`}>
-    {/^\/?(?:students|schedules|lessons|payments|memos|feedback)(?:\/[^?#]*)?$/.test(reference.route)
+    {/^\/?(?:students|schedules|lessons|payments|memos|feedback|finance|today)(?:\/[^?#]*)?$/.test(reference.route)
       ? <a href={`#/${reference.route.replace(/^\//, '')}`}>{studentLinkLabel && reference.type === 'Student' ? '查看学生' : reference.label}</a> : <span>{reference.label}</span>}
   </li>)}</ul>;
 }
@@ -92,7 +92,11 @@ interface ConfirmationActionProps {
   onModify?: () => void;
 }
 
-const confirmableActions = new Set(['scheduling.create', 'memos.create', 'lessons.backfillComplete', 'lessons.backfillMemberZero']);
+const confirmableActions = new Set(['students.create', 'scheduling.create', 'memos.create', 'lessons.backfillComplete', 'lessons.backfillMemberZero',
+  'students.updateProfile', 'scheduling.reschedule', 'lessons.updateRecord', 'payments.create', 'payments.update',
+  'students.records.capture', 'memos.update', 'feedback.updateContent', 'feedback.updateStatus',
+  'feedback.draft.create',
+  'scheduling.cancel', 'students.updateStatus', 'memos.updateStatus']);
 
 function confirmationIsExpired(turn: ConfirmationTurnDto): boolean {
   const expiresAt = Date.parse(turn.expiresAt);
@@ -106,12 +110,24 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
   const eligible = !cannotVerifyTestOnlyResult && isConfirmableAction && status === 'pending' && Boolean(turn.actionToken) && !confirmationIsExpired(turn);
   const saved = !cannotVerifyTestOnlyResult && status === 'consumed' && isConfirmableAction;
   const cancelled = !cannotVerifyTestOnlyResult && status === 'cancelled' && isConfirmableAction;
-  const destination = turn.actionName === 'scheduling.create'
+  const destination = ['scheduling.create', 'scheduling.reschedule', 'scheduling.cancel'].includes(turn.actionName)
     ? { href: '#/schedules', label: '查看课表' }
-    : turn.actionName === 'lessons.backfillMemberZero'
+    : ['lessons.backfillMemberZero', 'students.create'].includes(turn.actionName)
       ? { href: '#/students', label: '查看学生与出勤' }
-    : turn.actionName === 'lessons.backfillComplete'
+    : ['lessons.backfillComplete', 'payments.create'].includes(turn.actionName)
       ? { href: `#/students/${turn.target.id}`, label: '查看学生账本' }
+      : ['students.updateProfile', 'students.updateStatus'].includes(turn.actionName)
+        ? { href: `#/students/${turn.target.id}`, label: '查看学生资料' }
+      : turn.actionName === 'students.records.capture'
+        ? { href: `#/students/${turn.target.id}`, label: '查看学生记录' }
+      : turn.actionName === 'lessons.updateRecord'
+        ? { href: '#/students', label: '查看教学记录' }
+      : ['feedback.updateContent', 'feedback.updateStatus'].includes(turn.actionName)
+        ? { href: '#/feedback', label: '查看家长反馈' }
+      : turn.actionName === 'feedback.draft.create'
+        ? { href: '#/feedback', label: '查看家长反馈草稿' }
+      : turn.actionName === 'payments.update'
+        ? { href: '#/finance', label: '查看缴费' }
       : { href: '#/today', label: '查看待办' };
   return <Card className="assistant-confirmation"><CardContent>
     <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : '确认变更' : saved ? demoMode ? '演示已确认' : '变更已保存' : '变更记录'}</h3><p>{cannotVerifyTestOnlyResult ? '当前教学 AI 未启用正式服务，无法核实此项变更是否已保存。请在课表或相关资料中确认实际状态。' : demoMode ? '演示确认仅改变本页状态，不写入正式资料。' : eligible ? '确认后才会保存到教学资料。' : ''}</p></div></div>

@@ -31,6 +31,41 @@ describe('A01 conversation turn association compatibility', () => {
     });
   });
 
+  it('renders persisted confirmation receipts as readable results without an orphan tool call', () => {
+    const [dto] = toAgentTurnDtos([{
+      ...baseTurn,
+      id: 'turn-confirmation-result',
+      role: 'tool',
+      content: '已完成：已登记缴费记录',
+      eventKind: 'pending_action_confirmation_result',
+      toolResults: { version: 1, pendingActionId: 'private-action-id', result: { summary: '已完成：已登记缴费记录', references: [
+        { type: 'Student', id: 'student/private-id' },
+        { type: 'Schedule', id: 'schedule-private-id' },
+        { type: 'Lesson', id: 'lesson-private-id' },
+        { type: 'Payment', id: 'payment-private-id' },
+        { type: 'Memo', id: 'memo-private-id' },
+        { type: 'ParentFeedback', id: 'feedback-private-id' },
+        { type: 'StudentRecord', id: 'record-private-id' },
+        { type: 'InternalAction', id: 'unsupported-private-id' },
+      ] } },
+    }]);
+    expect(dto).toMatchObject({
+      kind: 'tool', toolName: 'confirmation.result', displayName: '确认操作结果',
+      sideEffect: 'read', status: 'success', resultSummary: '已完成：已登记缴费记录',
+      references: [
+        { type: 'Student', id: 'student/private-id', label: '查看学生', route: 'students/student%2Fprivate-id' },
+        { type: 'Schedule', id: 'schedule-private-id', label: '打开课程安排', route: 'schedules' },
+        { type: 'Lesson', id: 'lesson-private-id', label: '打开课程安排', route: 'schedules' },
+        { type: 'Payment', id: 'payment-private-id', label: '打开缴费记录', route: 'finance' },
+        { type: 'Memo', id: 'memo-private-id', label: '打开今日工作台', route: 'today' },
+        { type: 'ParentFeedback', id: 'feedback-private-id', label: '查看家长反馈草稿', route: 'feedback' },
+      ],
+      eventKind: 'pending_action_confirmation_result',
+    });
+    expect(dto).not.toHaveProperty('toolResults');
+    expect(dto).not.toHaveProperty('pendingActionId');
+  });
+
   it('keeps error-turn execution fallback while preferring the persisted association', () => {
     const [legacy] = toAgentTurnDtos([{
       ...baseTurn,

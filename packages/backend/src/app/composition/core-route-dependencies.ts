@@ -345,6 +345,8 @@ export function createCoreRouteDependencies(
     // cipher/moderation/logger（与 feedback service 路径同款装配；moderation 仅 local 生效）。
     const transaction = createConfirmationTransactionPort({
       rawPrisma: options.confirmation.rawPrisma,
+      getClient: clientProvider.getClient,
+      cipher: fieldCipher,
       registryFactory: (tx) => createDatabaseConfirmableActionRegistry(tx, {
         cipher: fieldCipher,
         moderation: platformServices.moderation?.provider === 'local'
@@ -355,6 +357,7 @@ export function createCoreRouteDependencies(
     });
     const pendingActions = createPendingActionService({
       prisma: options.confirmation.rawPrisma,
+      getClient: clientProvider.getClient,
       actionTokenSigner: options.confirmation.actionTokenSigner,
       conversationOwner: {
         async getOwnedConversation(input) {

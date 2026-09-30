@@ -91,6 +91,10 @@ export function createInboundMessageService(
       return ok({ status: 'unbound' as const });
     }
     const { teacherId, providerChannelId } = binding.value;
+    if (msg.toExternalUserId && msg.toExternalUserId !== providerChannelId) {
+      await channelMessageService.markFailed(row.id, { errorMsg: '微信 Bot 绑定不匹配' });
+      return ok({ status: 'failed' as const });
+    }
 
     // S3：Agent 闭环（已绑定）
     if (agentLoop) {

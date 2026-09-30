@@ -12,6 +12,8 @@ import type { ModerationAdapter } from '../../shared/platform-services/index.js'
 import type { Logger } from '../../shared/logger/index.js';
 import { createHistoricalCompletionExecutor } from '../teaching-runtime/historical-completion-proposal.js';
 import { createHistoricalMemberZeroExecutor } from '../teaching-runtime/historical-member-zero-proposal.js';
+import { createMemoStatusActionExecutor } from './memo-status-action-executor.js';
+import { createFeedbackDraftCreateActionExecutor } from './feedback-draft-create-action-executor.js';
 
 export interface CreateDatabaseConfirmableActionRegistryOptions {
   /** feedback.updateStatus / payments.create / students.records.capture executor 字段加密 cipher（缺省 env 构建）。 */
@@ -55,9 +57,11 @@ export function createDatabaseConfirmableActionRegistry(
     'lessons.updateRecord': editExecutors.lessonUpdateRecord,
     'payments.update': editExecutors.paymentUpdate,
     'memos.update': editExecutors.memoUpdate,
+    'memos.updateStatus': createMemoStatusActionExecutor(tx),
     'feedback.updateContent': editExecutors.feedbackUpdateContent,
     'feedback.updateStatus': feedbackStatus,
     'payments.create': paymentsCreate,
     'students.records.capture': recordsCapture,
+    'feedback.draft.create': createFeedbackDraftCreateActionExecutor(tx, options?.cipher),
   });
 }

@@ -3,6 +3,8 @@ import type { CommonError, Result } from '@teacher-platform/contracts';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
 
 export const CONFIRMABLE_ACTION_NAMES = [
+  'students.create',
+  'feedback.draft.create',
   'scheduling.complete',
   'scheduling.cancel',
   'lessons.updateStatus',
@@ -12,6 +14,7 @@ export const CONFIRMABLE_ACTION_NAMES = [
   'lessons.updateRecord',
   'payments.update',
   'memos.update',
+  'memos.updateStatus',
   'feedback.updateContent',
   'feedback.updateStatus',
   'payments.create',
@@ -97,6 +100,13 @@ export interface ListConversationPendingActionsInput {
   toolCallIds: string[];
 }
 
+export interface ListPendingForConversationInput {
+  teacherId: string;
+  conversationId: string;
+  activeAt: Date;
+  limit?: number;
+}
+
 export interface ListActivePendingActionsInput {
   teacherId: string;
   activeAt: Date;
@@ -108,6 +118,7 @@ export interface PendingActionService {
   listForConversationToolCalls(
     input: ListConversationPendingActionsInput,
   ): Promise<Result<PendingActionWithToken[], CommonError>>;
+  listPendingForConversation(input: ListPendingForConversationInput): Promise<Result<PendingActionData[], CommonError>>;
   listActivePendingActions(
     input: ListActivePendingActionsInput,
   ): Promise<Result<{ items: PendingActionData[]; total: number }, CommonError>>;

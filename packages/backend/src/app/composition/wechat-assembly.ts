@@ -28,6 +28,7 @@ import {
   type WechatIlinkConfig,
 } from '../../features/wechat/index.js';
 import { createWechatTeachingTaskAgent } from '../teaching-runtime/wechat-teaching-task-agent.js';
+import { createWechatConfirmationCommands } from '../teaching-runtime/wechat-confirmation-commands.js';
 import type { CoreRouteDependencies } from './types.js';
 
 /**
@@ -128,6 +129,12 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
     clock,
     runtimeOwner: 'dsh-v1',
   });
+  if (!coreDeps.pendingActions) throw new Error('WeChat D07 requires pending-action and confirmation services');
+  const confirmationCommands = createWechatConfirmationCommands({
+    pendingActions: coreDeps.pendingActions.pendingActions,
+    confirmPendingAction: coreDeps.pendingActions.confirmPendingAction,
+    clock,
+  });
   const teachingTaskAgent = createWechatTeachingTaskAgent({
     tasks: teachingTasks,
     runtimeWorker: coreDeps.teachingRuntimeWorker,
@@ -135,6 +142,7 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
   const agentLoop = createWechatAgentLoop({
     agentConverse: teachingTaskAgent,
     conversationResolver,
+    confirmationCommands,
     runInTeacherContext,
   });
 

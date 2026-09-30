@@ -117,9 +117,14 @@ export function validateGovernance(bundle, options = {}) {
   for (const id of new Set(decisions.map(([id]) => id))) {
     if (decisions.filter(([code]) => code === id).length !== 1) errors.push(`决定编号重复: ${id}`);
   }
-  for (const id of ['B01', 'B02']) {
+  for (const id of ['B02']) {
     const decision = decisions.find(([code]) => code === id);
     if (!decision || !decision.slice(1).join(' ').includes('待决定')) errors.push(`${id} 必须保留为待决定`);
+  }
+  const b01 = decisions.find(([code]) => code === 'B01');
+  const loggedB01 = rows(section(log, '待决定项的执行影响')).find(([code]) => code === 'B01');
+  if (!b01?.slice(1).join(' ').includes('已决定') || !loggedB01?.slice(1).join(' ').includes('已决定')) {
+    errors.push('B01 最新用户决定必须同步记录在产品与账本');
   }
   const plan = section(log, '当前执行计划');
   for (const id of codes(plan)) if (!known.has(id)) errors.push(`执行计划引用未知需求或决定: ${id}`);
@@ -189,7 +194,7 @@ export function validateGovernance(bundle, options = {}) {
     if (!codes(index).includes(requirement)) errors.push(`项目索引缺少需求映射: ${requirement}`);
   }
   if (!index.includes('## BUG-004 第一闭环变更地图')) errors.push('项目索引缺少当前 Agent 能力变更地图');
-  for (const marker of ['## 当前交接', '### 可复制续接提示词', 'BUG-004 第一闭环', '任务内按需并行，整合负责人负责最终验证']) {
+  for (const marker of ['## 当前交接', '### 当前续接目标', '### 可复制续接提示词', 'BUG-004 第一闭环']) {
     if (!log.includes(marker)) errors.push(`当前交接缺少必要内容: ${marker}`);
   }
   if (/V00[5-8].*(?:用户要求|必须|仅允许)/.test(agents)) errors.push('工作规则混入旧版产品要求');

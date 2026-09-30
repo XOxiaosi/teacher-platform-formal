@@ -3,12 +3,13 @@ import type { CommonError, Result } from '@teacher-platform/contracts';
 import { err, internalError } from '@teacher-platform/contracts';
 import { createPendingActionExecutionStore } from '../../features/pending-action/index.js';
 import { createDatabaseConfirmableActionRegistry } from './database-confirmable-action-registry.js';
-import { createFieldCipherFromEnv } from '../../shared/field-encryption/index.js';
+import { createFieldCipherFromEnv, decryptJsonFieldValue, encryptFieldValue, encryptJsonFieldValue } from '../../shared/field-encryption/index.js';
 import { readHistoricalMemberZeroReceipt } from '../teaching-runtime/historical-member-zero-proposal.js';
 import type {
   ConfirmationTransactionPort,
   CreateConfirmationTransactionPortOptions,
   PaymentConfirmationReceiptStore,
+  WechatConfirmationReceiptStore,
 } from './types.js';
 
 class ConfirmationRollback extends Error {
@@ -60,22 +61,49 @@ function createPaymentConfirmationReceiptStore(
   };
 }
 
+function createWechatConfirmationReceiptStore(tx: Prisma.TransactionClient, cipher: ReturnType<typeof createFieldCipherFromEnv>): WechatConfirmationReceiptStore {
+  const eventKey = (pendingActionId: string) => `pending-action-result:${pendingActionId}`;
+  return {
+    async find({ conversationId, pendingActionId }) {
+      const row = await tx.conversationTurn.findFirst({ where: { conversationId, eventKey: eventKey(pendingActionId), eventKind: 'pending_action_confirmation_result' } });
+      if (!row) return null;
+      const payload = decryptJsonFieldValue(cipher, row.toolResults) as { pendingActionId?: unknown; result?: unknown } | null;
+      if (!payload || payload.pendingActionId !== pendingActionId || !payload.result || typeof payload.result !== 'object') return null;
+      const result = payload.result as { summary?: unknown; references?: unknown };
+      if (typeof result.summary !== 'string' || !Array.isArray(result.references)
+        || !result.references.every(ref => ref && typeof ref === 'object' && typeof (ref as { type?: unknown }).type === 'string' && typeof (ref as { id?: unknown }).id === 'string')) return null;
+      return result as Parameters<WechatConfirmationReceiptStore['save']>[0]['result'];
+    },
+    async save({ conversationId, teacherId, pendingActionId, result }) {
+      const now = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS "now"`;
+      await tx.conversationTurn.create({ data: {
+        conversationId, teacherId, role: 'tool', eventKey: eventKey(pendingActionId), eventKind: 'pending_action_confirmation_result',
+        content: encryptFieldValue(cipher, result.summary),
+        toolResults: encryptJsonFieldValue(cipher, { version: 1, pendingActionId, result }), createdAtTs: now[0]!.now,
+      } });
+    },
+  };
+}
+
 export function createConfirmationTransactionPort(
   options: CreateConfirmationTransactionPortOptions,
 ): ConfirmationTransactionPort {
-  const registryFactory = options.registryFactory ?? createDatabaseConfirmableActionRegistry;
+  const cipher = options.cipher ?? createFieldCipherFromEnv();
+  const registryFactory = options.registryFactory ?? ((tx) => createDatabaseConfirmableActionRegistry(tx, { cipher }));
 
   return {
     async run<T>(work: Parameters<ConfirmationTransactionPort['run']>[0]) {
       for (let attempt = 0; attempt < 4; attempt += 1) {
         try {
-          return await options.rawPrisma.$transaction(async (tx) => {
+          const client = options.getClient ? await options.getClient() : options.rawPrisma;
+          return await client.$transaction(async (tx) => {
             const result = await work({
               pendingActions: createPendingActionExecutionStore(tx),
               registry: registryFactory(tx),
               paymentReceipts: createPaymentConfirmationReceiptStore(tx),
               memberZeroReceipts: { findMemberZeroReceipt: action =>
-                readHistoricalMemberZeroReceipt(tx, action, createFieldCipherFromEnv()) },
+                readHistoricalMemberZeroReceipt(tx, action, cipher) },
+              wechatReceipts: createWechatConfirmationReceiptStore(tx, cipher),
             });
             if (!result.ok) throw new ConfirmationRollback(result);
             return result as Result<T, CommonError>;

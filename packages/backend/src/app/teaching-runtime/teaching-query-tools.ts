@@ -7,9 +7,12 @@ import type { ToolDefinition, ToolRegistry } from '../../shared/tool-registry/ty
 // confirmation. An upstream plugin or legacy registration cannot expand it.
 const QUERY_NAMES = new Set([
   'students.get', 'students.list', 'students.balance', 'scheduling.list', 'lessons.list',
-  'payments.list', 'feedback.list', 'memos.list',
+  'payments.list', 'feedback.list', 'memos.list', 'students.records.list', 'students.ledger', 'feedback.context',
 ]);
-const WRITE_NAMES = new Set(['students.create', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare']);
+const WRITE_NAMES = new Set(['students.create.prepare', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare',
+  'students.updateProfile.prepare', 'students.updateStatus.prepare', 'scheduling.reschedule.prepare', 'scheduling.cancel.prepare', 'lessons.updateRecord.prepare',
+  'payments.create.prepare', 'payments.update.prepare', 'students.records.capture.prepare',
+  'memos.update.prepare', 'memos.updateStatus.prepare', 'feedback.updateContent.prepare', 'feedback.updateStatus.prepare', 'feedback.draft.create.prepare']);
 
 export interface TeachingQueryTools {
   definitions: readonly ToolDefinition[];

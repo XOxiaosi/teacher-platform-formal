@@ -5,7 +5,7 @@ import { DSH_PINNED_COMMIT, DSH_TEACHING_PLUGINS, type DshTeachingHost, type Dsh
 
 const QUERIES = new Set([
   'students.get', 'students.list', 'students.balance', 'scheduling.list',
-  'lessons.list', 'payments.list', 'feedback.list', 'memos.list',
+  'lessons.list', 'payments.list', 'feedback.list', 'memos.list', 'students.records.list', 'students.ledger', 'feedback.context',
 ]);
 const failure = (field: string, message: string, retryable = false) => err<TeachingRuntimeError>({
   code: 'VALIDATION_ERROR', field, message, retryable,

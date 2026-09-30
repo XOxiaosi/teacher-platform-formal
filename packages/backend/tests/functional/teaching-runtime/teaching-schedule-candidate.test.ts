@@ -3,6 +3,12 @@ import { parseCreateCandidate } from '../../../src/app/confirmation/teaching-cre
 
 const weekly = { recurrence:'weekly',weekdays:[6],start:'16:00',end:'18:00',participants:['synthetic-d','synthetic-c','synthetic-b','synthetic-a'] };
 describe('IC-14 prepare from known facts instead of repeated clarification', () => {
+  it('normalizes a teacher-owned student proposal and rejects model-added fields', () => {
+    expect(parseCreateCandidate('students.create', { name: ' 合成学生 ', grade: ' 初一 ', stageGoal: '巩固分数计算' }))
+      .toMatchObject({ ok: true, value: { kind: 'student', name: '合成学生', grade: '初一', stageGoal: '巩固分数计算' } });
+    expect(parseCreateCandidate('students.create', { name: '合成学生', grade: '初一', teacherId: 'other' }).ok).toBe(false);
+    expect(parseCreateCandidate('students.create', { name: '合成学生', grade: '初一', stageGoal: 'x'.repeat(2001) }).ok).toBe(false);
+  });
   it('uses the next not-yet-started Saturday in Beijing, without inventing a location', () => {
     const result = parseCreateCandidate('scheduling.create',weekly,new Date('2026-09-26T14:54:00Z'));
     expect(result).toMatchObject({ok:true,value:{day:'2026-10-03',weekdays:[6],format:'小班',location:'待补充',note:''}});

@@ -91,6 +91,7 @@ export {
   type NormalizedInboundMessage,
   type QueuePort,
   type WechatAgentLoop,
+  type WechatConfirmationCommandPort,
   type WechatConversationResolver,
   type WechatDriverStatus,
   type WechatIlinkConfig,
