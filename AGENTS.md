@@ -4,7 +4,10 @@
 
 ## 开始与定位
 
-每个新会话先核实已读取 `C:/Users/13424/.codex/AGENTS.md` 和其 `governance/PREFERENCES.md`。新阶段按全局 `governance/WORKFLOW.md`，新建文档按 `governance/DOCUMENTS.md`；本机全局文件不可访问时说明限制，并先按本文件工作。
+每个新会话先核实已读取全局 `C:/Users/13424/.codex/AGENTS.md` 和 `C:/Users/13424/.codex/governance/PREFERENCES.md`；已完整注入的同版正文不重复读盘。
+`PREFERENCES.md` 是跨项目稳定协作偏好及其来源/边界的唯一记录，不是本项目需求或状态文件；本项目无需另建或复制 `governance/PREFERENCES.md`。项目特有规则留在本文件，业务事实留在需求与唯一账本。
+新阶段按 `C:/Users/13424/.codex/governance/WORKFLOW.md`，新建文档按同目录 `DOCUMENTS.md`；文中全局 `governance/...` 相对引用始终以全局 AGENTS 所在目录为基准，自定义 CODEX_HOME 时使用实际全局根目录，不按项目工作目录拼接。
+全局文件缺失或不可访问时，简短说明实际缺失项，依据当前用户要求、本文件及可用规则继续已授权工作；不假称读过，不仅因缺少全局偏好文件停工、要求用户补文件或擅自创建项目副本。仅真正依赖缺失信息且无法合理判断的部分需要澄清，既有批准边界保持有效。
 先读 [项目索引](docs/INDEX.md)、[需求](PRODUCT.md)、[唯一状态账本](PROJECT_LOG.md) 的当前部分；再按任务定位代码、接口和验证入口，核对 Git 分支与已有修改，不重读无关全库。
 
 涉及实现、验收、数据和历史整理时，读取 [项目专属约定](docs/PROJECT_GUIDE.md)。
