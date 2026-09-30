@@ -113,7 +113,7 @@ test('reject a tampered manifest even if its matching content is supplied', () =
 });
 
 test('reject removal of interaction rules while the interaction heading remains', () => {
-  for (const rule of ["需求阶段分轮追问关键歧义", "用户只需实际试用反馈", "用户说停止立即停止"]) {
+  for (const rule of ["需求阶段分轮追问关键歧义", "用户只需最终验收", "用户说停止立即停止"]) {
     rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
   }
 });
@@ -124,8 +124,8 @@ test('reject weakening of new-project Git requirements and repository boundaries
   }
 });
 
-test('reject loss of single-agent, continuous progress and scope boundaries', () => {
-  for (const rule of ["只有用户明确允许，才可开启子 Agent", "默认连续推进已授权工作，不等待模块确认或用户试用", "用户自主决定何时介入", "模块、阶段完成或出现阻塞时主动报告进度", "换会话由用户自主决定", "产品内业务确认保持原边界", "只修改规则时不启动业务开发"]) {
+test('reject loss of scoped delegation, continuous progress and scope boundaries', () => {
+  for (const rule of ["已授权在项目任务范围内按需开启子 Agent", "默认连续推进已授权工作，不等待模块确认或用户试用", "用户自主决定何时介入", "仅给简短无需回复的进度", "阶段交接由 Agent 维护并自主续接", "产品内业务确认保持原边界", "只修改规则时不启动业务开发"]) {
     rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
   }
 });

@@ -154,16 +154,16 @@ export function validateGovernance(bundle, options = {}) {
   const requiredRules = [
     ['全局规则入口', 'C:/Users/13424/.codex/AGENTS.md'],
     ['需求澄清', '需求阶段分轮追问关键歧义'],
-    ['子 Agent 授权', '只有用户明确允许，才可开启子 Agent'],
+    ['子 Agent 授权', '已授权在项目任务范围内按需开启子 Agent'],
     ['Git 管理', '每个项目必须使用 Git'],
     ['保护既有修改', '保留现有历史和他人修改'],
     ['技术验证责任', '模块完成做必要聚焦检查'],
     ['完整验证与审阅', '全部完成后完整功能测试和代码审阅'],
-    ['UI试用', '用户只需实际试用反馈'],
+    ['UI试用', '用户只需最终验收'],
     ['连续推进', '默认连续推进已授权工作，不等待模块确认或用户试用'],
     ['自主介入', '用户自主决定何时介入'],
-    ['进度汇报', '模块、阶段完成或出现阻塞时主动报告进度'],
-    ['阶段交接', '换会话由用户自主决定'],
+    ['进度汇报', '仅给简短无需回复的进度'],
+    ['阶段交接', '阶段交接由 Agent 维护并自主续接'],
     ['业务确认边界', '产品内业务确认保持原边界'],
     ['固定问题区', 'Debug 复用固定问题区/同一编号'],
     ['变更范围', '只修改规则时不启动业务开发'],
@@ -189,7 +189,7 @@ export function validateGovernance(bundle, options = {}) {
     if (!codes(index).includes(requirement)) errors.push(`项目索引缺少需求映射: ${requirement}`);
   }
   if (!index.includes('## BUG-004 第一闭环变更地图')) errors.push('项目索引缺少当前 Agent 能力变更地图');
-  for (const marker of ['## 当前交接', '### 可复制续接提示词', 'BUG-004 第一闭环', '不开子 Agent']) {
+  for (const marker of ['## 当前交接', '### 可复制续接提示词', 'BUG-004 第一闭环', '任务内按需并行，整合负责人负责最终验证']) {
     if (!log.includes(marker)) errors.push(`当前交接缺少必要内容: ${marker}`);
   }
   if (/V00[5-8].*(?:用户要求|必须|仅允许)/.test(agents)) errors.push('工作规则混入旧版产品要求');
