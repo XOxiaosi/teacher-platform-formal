@@ -12,6 +12,8 @@ import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { createConfirmationGateway } from '../confirmation/confirmation-gateway.js';
 import { createAssembleParentFeedbackContextUseCase } from '../use-cases/assemble-parent-feedback-context/index.js';
+import type { AssembleParentFeedbackContextResult } from '../use-cases/assemble-parent-feedback-context/types.js';
+import { buildFeedbackDraftConfirmationArgs } from './feedback-draft-proposal-arguments.js';
 
 interface Options {
   getClient: () => Promise<PrismaClient>;
@@ -114,15 +116,24 @@ export function registerTeachingDataProposals(registry: ToolRegistry, options: O
         });
         let confirmationArgs = args;
         if (proposal.action === 'feedback.draft.create') {
-          const assembled = await createAssembleParentFeedbackContextUseCase({ prisma: db, cipher: options.cipher }).execute({
-            teacherId: options.teacherId,
-            studentId: (args as Record<string, string>).studentId,
-            lessonIds: (args as Record<string, unknown>).lessonIds as string[] | undefined,
-            recordIds: (args as Record<string, unknown>).recordIds as string[] | undefined,
-          });
-          if (!assembled.ok) return assembled;
-          if (assembled.value.evidence.length === 0) return err(validationError('没有可用于家长反馈的已确认资料，请先核对教学记录', 'evidence'));
-          confirmationArgs = { ...(args as Record<string, unknown>), trustedContext: assembled.value };
+          const proposalArgs = args as Record<string, unknown>;
+          const selections: Array<{ lessonIds?: string[]; recordIds?: string[] }> = [];
+          if (proposalArgs.lessonIds !== undefined) selections.push({ lessonIds: proposalArgs.lessonIds as string[] });
+          if (proposalArgs.recordIds !== undefined) selections.push({ recordIds: proposalArgs.recordIds as string[] });
+          if (selections.length === 0) selections.push({});
+
+          const assembler = createAssembleParentFeedbackContextUseCase({ prisma: db, cipher: options.cipher });
+          const contexts: AssembleParentFeedbackContextResult[] = [];
+          for (const selection of selections) {
+            const assembled = await assembler.execute({ teacherId: options.teacherId,
+              studentId: proposalArgs.studentId as string, ...selection });
+            if (!assembled.ok) return assembled;
+            contexts.push(assembled.value);
+          }
+          if (!contexts.some(context => context.evidence.length > 0)) {
+            return err(validationError('没有可用于家长反馈的已确认资料，请先核对教学记录', 'evidence'));
+          }
+          confirmationArgs = buildFeedbackDraftConfirmationArgs(proposalArgs, contexts);
         }
         const requested = await gateway.requestConfirmation({ teacherId: options.teacherId,
           conversationId: options.conversationId, toolCallId: proposal.tool, toolName: proposal.action, args: confirmationArgs });

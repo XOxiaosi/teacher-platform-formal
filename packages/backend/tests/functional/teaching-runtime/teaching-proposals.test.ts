@@ -64,6 +64,22 @@ async function setup() {
   return { teacherId, students, prepare, card, confirm, transaction, pending, conversationId, conversations };
 }
 
+async function createConfirmedShareableRecord(input: {
+  teacherId: string;
+  studentId: string;
+  summary: string;
+  structuredData?: Record<string, unknown>;
+}) {
+  const records = createStudentRecordsService({ getClient: async () => prisma, cipher });
+  const created = await records.createRecord({ teacherId: input.teacherId, studentId: input.studentId,
+    category: 'lesson_observation', summary: input.summary, visibility: 'needs_review', structuredData: input.structuredData });
+  if (!created.ok) throw new Error(created.error.message);
+  const reviewed = await records.reviewRecord({ teacherId: input.teacherId, studentId: input.studentId,
+    recordId: created.value.id, reviewStatus: 'confirmed', visibility: 'parent_shareable' });
+  if (!reviewed.ok) throw new Error(reviewed.error.message);
+  return reviewed.value.id;
+}
+
 describe('CHAT-003 proposal to teacher confirmation', () => {
   it('keeps a feedback draft inert until confirmation and persists the approved evidence snapshot', async () => {
     const s = await setup();
@@ -85,10 +101,18 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
     expect(await prisma.parentFeedback.count({ where: { teacherId: s.teacherId, studentId } })).toBe(0);
     const card = await s.card();
     expect(card.action.pendingAction.actionName).toBe('feedback.draft.create');
+    const parameters = card.action.pendingAction.parameters as { recordIds?: unknown; lessonIds?: unknown; trustedContext?: { evidence?: Array<{ id: string }> } };
+    expect(parameters.recordIds).toBeUndefined();
+    expect(parameters.lessonIds).toBeUndefined();
+    expect(parameters.trustedContext?.evidence?.map(item => item.id)).toEqual([created.value.id]);
     expect((await s.confirm.confirm(card.input)).ok).toBe(true);
     expect(await prisma.parentFeedback.count({ where: { teacherId: s.teacherId, studentId } })).toBe(1);
     const draft = await prisma.parentFeedback.findFirstOrThrow({ where: { teacherId: s.teacherId, studentId } });
     expect(draft).toMatchObject({ status: 'draft', sentAtTs: null });
+    const snapshot = await prisma.feedbackContextSnapshot.findUniqueOrThrow({ where: { feedbackId: draft.id } });
+    expect(await prisma.feedbackEvidence.count({ where: { teacherId: s.teacherId, snapshotId: snapshot.id, recordId: created.value.id } })).toBe(1);
+    expect((await s.confirm.confirm(card.input)).ok).toBe(false);
+    expect(await prisma.parentFeedback.count({ where: { teacherId: s.teacherId, studentId } })).toBe(1);
     const page = await s.conversations.listConversationTurnsPage({ teacherId: s.teacherId, conversationId: s.conversationId });
     if (!page.ok) throw new Error('turns');
     expect(draft).toMatchObject({ status: 'draft', sentAtTs: null });
@@ -97,6 +121,45 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
       expect.objectContaining({ kind: 'confirmation', actionName: 'feedback.draft.create', status: 'consumed' }),
     ]));
   });
+  it.each([
+    { label: 'lessonIds', includeRecord: false },
+    { label: 'lessonIds and recordIds', includeRecord: true },
+  ])('prepares and confirms a feedback draft with $label as trusted evidence', async ({ includeRecord }) => {
+    const s = await setup();
+    const studentId = s.students[0].id;
+    const schedule = await prisma.schedule.create({ data: { teacherId: s.teacherId, studentId, type: 'lesson', title: '合成课',
+      scheduledStartTs: new Date('2090-09-23T10:00:00+08:00'), scheduledEndTs: new Date('2090-09-23T11:00:00+08:00') } });
+    const lesson = await prisma.lesson.create({ data: { teacherId: s.teacherId, studentId, scheduleId: schedule.id,
+      dateTs: schedule.scheduledStartTs, status: 'attended', progress: '合成课程进度' } });
+    const lessonRecordId = await createConfirmedShareableRecord({ teacherId: s.teacherId, studentId, summary: '本节完成练习',
+      structuredData: { lessonId: lesson.id, scheduleId: schedule.id } });
+    const selectedRecordId = await createConfirmedShareableRecord({ teacherId: s.teacherId, studentId, summary: '课堂观察补充' });
+    const expectedRecordIds = includeRecord ? [lessonRecordId, selectedRecordId] : [lessonRecordId];
+    const selection = { lessonIds: [lesson.id], ...(includeRecord ? { recordIds: [selectedRecordId] } : {}) };
+
+    expect((await s.prepare('feedback.draft.create.prepare', { studentId, title: '指定依据反馈', content: '教师编写的合成反馈。', ...selection })).result.ok).toBe(true);
+    expect(await prisma.parentFeedback.count({ where: { teacherId: s.teacherId, studentId } })).toBe(0);
+    const card = await s.card();
+    expect(card.action.pendingAction.actionName).toBe('feedback.draft.create');
+    const parameters = card.action.pendingAction.parameters as {
+      lessonIds?: unknown; recordIds?: unknown;
+      trustedContext?: { lessonIds?: string[]; evidence?: Array<{ id: string }> };
+    };
+    expect(parameters.lessonIds).toBeUndefined();
+    expect(parameters.recordIds).toBeUndefined();
+    expect(parameters.trustedContext?.lessonIds).toEqual([lesson.id]);
+    expect(parameters.trustedContext?.evidence?.map(item => item.id).sort()).toEqual(expectedRecordIds.sort());
+
+    expect((await s.confirm.confirm(card.input)).ok).toBe(true);
+    expect((await s.confirm.confirm(card.input)).ok).toBe(false);
+    expect(await prisma.parentFeedback.count({ where: { teacherId: s.teacherId, studentId } })).toBe(1);
+    const draft = await prisma.parentFeedback.findFirstOrThrow({ where: { teacherId: s.teacherId, studentId } });
+    expect(draft).toMatchObject({ lessonId: lesson.id, status: 'draft', sentAtTs: null });
+    const snapshot = await prisma.feedbackContextSnapshot.findUniqueOrThrow({ where: { feedbackId: draft.id } });
+    const evidence = await prisma.feedbackEvidence.findMany({ where: { teacherId: s.teacherId, snapshotId: snapshot.id } });
+    expect(evidence.map(item => item.recordId).sort()).toEqual(expectedRecordIds.sort());
+  });
+
   it('prepares a sourced student record, confirms once, and reads the candidate back', async () => {
     const s = await setup();
     const args = { studentId: s.students[0].id, category: 'lesson_observation', summary: '本节能独立完成基础题',
