@@ -18,7 +18,7 @@
 | 需求版本 | V014；现行产品基线见 PRODUCT |
 | 当前阶段 | S4/S5：BUG-004 正式试用失败后的修复及 A03 首批正式助手数据能力集成 |
 | 当前任务 | A03：BUG-004 修复及学生、课程、记录、缴费、待办与反馈的正式助手操作链路 |
-| 当前任务状态 | 进行中；A03 家长反馈指定依据提案节点已实现，待 Sol 独立审查；数据库功能验证受本机环境阻塞，P4 仍未完成 |
+| 当前任务状态 | 进行中；A03 家长反馈指定依据提案节点已本地提交 `fc2e711`，待 Sol 独立审查；数据库功能验证受本机环境阻塞，P4 仍未完成 |
 | 长任务目标及结束条件 | 正式 AI 助手可在一次自然语言任务中调用现有教学业务能力，经过明确确认后原子写入，并回读可核对结果；相关权限、幂等、冲突和回滚测试通过 |
 | 当前可执行任务 | 等待 Sol 审查当前家长反馈指定依据提案 diff；修复审查发现并在 PostgreSQL 17 隔离环境可用后重跑数据库功能测试 |
 | 被阻塞任务及解除条件 | 本机缺 PostgreSQL 17 `initdb`，项目数据库测试不能启动；当前 Node 24/npm 11 也偏离要求的 Node 22/npm 10.9.2。不得改用现有业务数据库或安装系统软件。D07 本地私聊确认/回读已实现并有纯单元检查，真实 iLink 连通、绑定和收发验收待配置及授权。D05 仅阻塞固定九部分栏目，不阻塞单次反馈 |
@@ -27,7 +27,7 @@
 | V009 进度 | 已完成既有规划中的主要业务闭环；BUG-004 暴露的是正式 Agent 工具覆盖差距，按能力切片继续补齐，不用旧百分比冒充当前进度 |
 | 历史进度 | V008 曾使用阶段百分比；仅作历史参考，不代表 V013 状态 |
 | 最近技术验证 | 上一阶段后端/前端聚焦测试和 build 证据见 A03 下方历史。当前节点后端 build、改动文件 ESLint、编译后 helper 的纯 Node 断言通过；Vitest 因临时目录 `EPERM` 在收集前失败，隔离 DB 预检因缺 PostgreSQL 17 `initdb` 安全停止。当前未完成数据库验证或全量 `npm run check` |
-| 本次工作区变更 | 当前负责人：本节点执行者；起始 `main` HEAD `c6072ca`、领先 `origin/main` 30 个提交且工作区干净。已修改 A03 家长反馈提案转换、纯转换 helper、隔离功能回归和本账本；待 Sol 独立审阅。未操作真实资料、模型、发送、部署或 push |
+| 本次工作区变更 | 当前负责人：本节点执行者；起始 `main` HEAD `c6072ca`、领先 `origin/main` 30 个提交且工作区干净。A03 家长反馈提案转换、纯转换 helper、隔离功能回归和本账本已在本地提交 `fc2e711`，待 Sol 独立审阅。未操作真实资料、模型、发送、部署或 push |
 | 交付门禁 | 未通过：完整数据库回归受 PostgreSQL 17 `initdb` 缺失阻断；新版未部署，用户尚未验收 |
 
 ## 当前交接
@@ -49,7 +49,7 @@
 ### 可复制续接提示词
 
 ```text
-继续教师 AI 工作平台，目录 D:/xiaosi/teacher-platform-formal。当前 A03 子节点修复 `feedback.draft.create.prepare` 在选择 `lessonIds`/`recordIds` 时向确认网关传入额外字段的问题，服务端汇总证据，网关仍保持严格白名单。记录单选、课程单选和联合选择的隔离功能回归及纯转换测试已写；后端 build、目标 ESLint、编译后 helper 纯 Node 断言通过。纯 Vitest 因临时目录 EPERM 未收集测试；隔离 PostgreSQL 17 测试缺 `initdb`，没有借用业务数据库。Sol 独立审查待完成；不要继续开发其他 A03 能力，不调用模型、不操作真实资料、不发送、不 push 或部署。
+继续教师 AI 工作平台，目录 D:/xiaosi/teacher-platform-formal。当前 A03 子节点修复 `feedback.draft.create.prepare` 在选择 `lessonIds`/`recordIds` 时向确认网关传入额外字段的问题，服务端汇总证据，网关仍保持严格白名单。本地提交 `fc2e711` 含转换 helper、记录/课程/联合选择隔离功能回归与纯转换测试；后端 build、目标 ESLint、编译后 helper 纯 Node 断言通过。纯 Vitest 因临时目录 EPERM 未收集测试；隔离 PostgreSQL 17 测试缺 `initdb`，没有借用业务数据库。Sol 独立审查待完成；不要继续开发其他 A03 能力，不调用模型、不操作真实资料、不发送、不 push 或部署。
 ```
 
 ## 当前授权和运行边界
@@ -123,7 +123,7 @@
 - 接手发现及修复：独立审阅发现正式 DSH `students.create` 曾直写，绕过确认卡；现已从 DSH registry 移除，改为 `students.create.prepare`，确认事务复核重名并创建/留痕，旧直写协议明确拒绝。反馈已核对正文修改后退回草稿；反馈内容变更审计保留前后标题/正文/状态，标记已发送时审计保存当时标题、正文和时间。
 - D07 渠道实现：微信入站在身份绑定后继续复用教学任务/DSH；新建提案后以确定性消息附加操作号与影响摘要。精确确认命令只在原微信私聊、原教师租户、原会话下使用现有签名 token 执行；所有确认来源的摘要与 typed references 均加密写入同事务 ConversationTurn，模型上下文排除该展示回执，网页用六类 allowlist 引用生成应用内导航。消费后的重复确认只回放回执，`查看 <操作号>` 只读回执，不重做业务；裸“确认”、跨会话、过期/取消动作和群聊不执行。当前 `WECHAT_ILINK_ENABLED=false`，渠道数据库集成与真实连接/收发尚未验收。
 - 聚焦证据：后端聚焦纯测 46/46、教师端 TurnContent 14/14、治理测试 30/30 通过；后端 build/lint 和全项目生产 build 通过。引用只链接至实际存在的教师端页面；StudentRecord/RecurrenceRule 没有对象详情入口，不生成伪链接。独立审阅确认引用路由映射正确。全量 `npm run check` 的治理、文件体积、类型检查和 lint 阶段通过，进入隔离数据库 harness 后因缺少 PostgreSQL 17 `initdb` 安全停止。变更已在本地提交 `11c38eb`，未连接业务数据库、未发布。
-- 2026-10-01 家长反馈指定依据提案节点：修复提案层将 `lessonIds`/`recordIds` 随 `trustedContext` 传给严格网关而触发 `VALIDATION_ERROR`；提案层现在分别调用可信上下文装配器，并将服务端证据合并去重后只传 `studentId/title/content/trustedContext`。功能回归新增记录、课程及组合选择，覆盖确认前无草稿写入、来源快照、draft 状态和重复确认不重复保存；纯转换测试覆盖网关字段白名单、上下文合并/去重和排序。后端 build、目标文件 ESLint 和编译后 helper 的纯 Node 断言通过，使用当前 Node 24/npm 11（项目期望 Node 22/npm 10.9.2）。Vitest 执行在收集前因系统临时目录创建返回 `EPERM` 失败；`node scripts/run-tests-with-postgres.mjs --preflight` 返回缺少 PostgreSQL 17 `initdb` 的安全阻断，数据库功能测试及全量 `npm run check` 未完成。真实资料、模型、发送、push 和部署均未涉及，等待 Sol 独立审查。
+- 2026-10-01 家长反馈指定依据提案节点（本地提交 `fc2e711`）：修复提案层将 `lessonIds`/`recordIds` 随 `trustedContext` 传给严格网关而触发 `VALIDATION_ERROR`；提案层现在分别调用可信上下文装配器，并将服务端证据合并去重后只传 `studentId/title/content/trustedContext`。功能回归新增记录、课程及组合选择，覆盖确认前无草稿写入、来源快照、draft 状态和重复确认不重复保存；纯转换测试覆盖网关字段白名单、上下文合并/去重和排序。后端 build、目标文件 ESLint 和编译后 helper 的纯 Node 断言通过，使用当前 Node 24/npm 11（项目期望 Node 22/npm 10.9.2）。Vitest 执行在收集前因系统临时目录创建返回 `EPERM` 失败；`node scripts/run-tests-with-postgres.mjs --preflight` 返回缺少 PostgreSQL 17 `initdb` 的安全阻断，数据库功能测试及全量 `npm run check` 未完成。真实资料、模型、发送、push 和部署均未涉及，等待 Sol 独立审查。
 
 ## 发布记录
 
