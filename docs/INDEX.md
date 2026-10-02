@@ -79,6 +79,8 @@ A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 - `packages/ops/lib/restore-derived-privacy.mjs` 明确处理草稿、沟通回执和审计副本的当前权威覆盖，并核对历史报告及证据指纹；单独于基础来源删除集合执行，避免恢复独立删除的派生内容。`restore-derived-privacy.test.mjs` 用隔离数据库和加密合成资料验证删除重放、跨教师拒绝、事务回滚、历史证据和中断作业。
 - `shared/platform-services/ocr/image-preparation.ts` 负责 JPEG/PNG 的 EXIF 方向与全覆盖重叠分片，和供应商请求、业务保存分离；Sharp 原生依赖及 HEIC 支持状态以实际实现和 PROJECT_LOG 为准。
 - `tests/functional/use-cases/daily-review-tracked-client.ts` 提取每日回顾原子性测试中的重复数据库写入跟踪与故障注入，保留真实事务和原断言；生产装配的受控存储工厂与其他受控平台服务统一放在现有 `platform-services-assembly.ts`，旧导出保持兼容。
+- `features/payments/lesson-ledger-internals.ts` 收拢账本内部余额汇总、调整验证及行投影；`lesson-status-correction-concurrency.test.ts` 单独保留确定性交错的完课/更正验证。`tests/e2e/first-cohort-isolated-db-capacity-harness.ts` 负责150独立合成库的创建/回收与资源测量，主容量测试保留全部业务和隔离断言。
+- `packages/frontend/src/connected/ConnectedWorkspace.preferences.test.tsx` 贯通正式设置路由、真实偏好组件与HTTP客户端，核对主动保存及重新进入后的回读；独立文件避免继续扩大原工作区综合测试。`app/routes/tool-presentation.ts` 为全部已准入助手工具提供中文名称与操作类型，覆盖断言在现有 `presentation-conversation-projection.test.ts`。
 
 | 模块 | 目录 | 职责 |
 |---|---|---|

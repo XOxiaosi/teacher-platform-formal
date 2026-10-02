@@ -6,7 +6,9 @@ import legacyBaseline from './file-size-legacy-baseline.json' with { type: 'json
 
 const MAX_LINES = 500;
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const ignoredDirectories = new Set(['.git', '.data', 'coverage', 'dist', 'node_modules']);
+// .data and .local are private runtime/build caches already excluded by Git.
+// Downloaded tools and third-party sources there are not project source files.
+const ignoredDirectories = new Set(['.git', '.data', '.local', 'coverage', 'dist', 'node_modules']);
 const generatedFiles = new Set(['package-lock.json']);
 const checkedExtensions = new Set([
   '.cjs',

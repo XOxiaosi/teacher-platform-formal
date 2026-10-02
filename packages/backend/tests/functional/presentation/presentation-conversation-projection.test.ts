@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { toAgentTurnDtos } from '../../../src/app/routes/conversation-response.js';
 import type { ConversationTurnData } from '../../../src/features/conversation/types.js';
+import { TEACHING_CAPABILITIES } from '../../../src/app/teaching-runtime/teaching-capabilities.js';
+import { getToolPresentation } from '../../../src/app/routes/tool-presentation.js';
 
 const document = {
   schemaVersion: 1,
@@ -26,6 +28,19 @@ function assistant(toolResults: unknown, toolCalls: unknown = null): Conversatio
 }
 
 describe('Conversation Assistant presentation projection', () => {
+  it('gives every admitted teaching tool a user-facing label and its declared operation type', () => {
+    for (const capability of TEACHING_CAPABILITIES) {
+      const presentation = getToolPresentation(capability.name);
+      expect(presentation.displayName, capability.name).toMatch(/[\u4e00-\u9fff]/);
+      expect(presentation.displayName).not.toBe(capability.name);
+      expect(presentation.sideEffect, capability.name).toBe(
+        capability.sideEffect ?? (capability.kind === 'query' ? 'read' : 'create'),
+      );
+    }
+    expect(getToolPresentation('materials.candidate.update').sideEffect).toBe('destructive');
+    expect(getToolPresentation('unknown.action')).toEqual({ displayName: 'unknown.action', sideEffect: 'destructive' });
+  });
+
   it('合法V1信封投影为Assistant presentation', () => {
     const [dto] = toAgentTurnDtos([assistant({
       kind: 'assistant-presentation',
