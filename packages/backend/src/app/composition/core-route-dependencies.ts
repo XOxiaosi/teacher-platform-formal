@@ -71,6 +71,7 @@ import {
 import { createAgendaQuery } from '../agenda/index.js';
 import { createConfiguredRealDshDriver } from './real-dsh-config.js';
 import { createTeachingTaskRuntimeWorker } from '../teaching-runtime/teaching-task-runtime-worker.js';
+import { createTeachingTaskRuntimeRecovery } from '../teaching-runtime/teaching-task-runtime-recovery.js';
 import { createUnavailableTeachingRuntime, toTaskRuntimeAvailability } from '../teaching-runtime/runtime-driver.js';
 import type {
   CoreRouteDependencies,
@@ -127,10 +128,20 @@ export function createCoreRouteDependencies(
     cipher: fieldCipher,
     runtimeAvailability: teachingRuntimeAvailability,
   });
+  if (configuredTeachingDriver && options?.dbRouter && !options.dbPool) {
+    throw new Error('教学任务恢复需要与数据库路由配套的连接池');
+  }
   const teachingRuntimeWorker = options?.teachingRuntimeWorker
     ?? (configuredTeachingDriver
       ? createTeachingTaskRuntimeWorker({
         driver: configuredTeachingDriver,
+        recovery: createTeachingTaskRuntimeRecovery({
+          prisma,
+          tasks: teachingTasks,
+          pool: options?.dbRouter ? options.dbPool : undefined,
+          onError: () => options?.logger?.warn('教学任务恢复扫描未能访问教师数据库'),
+        }),
+        onError: () => options?.logger?.warn('教学任务恢复未完成，已保留持久状态'),
         runnerOptions: {
           prisma,
           getClient: clientProvider.getClient,
@@ -341,11 +352,12 @@ export function createCoreRouteDependencies(
   let pendingActionDependencies: PendingActionDependencies | undefined;
 
   if (options?.confirmation) {
+    const confirmationClientProvider = createClientProvider(options.confirmation.rawPrisma);
     // P29-W1：确认 registry 显式注入 feedback.updateStatus / payments.create executor 所需的
     // cipher/moderation/logger（与 feedback service 路径同款装配；moderation 仅 local 生效）。
     const transaction = createConfirmationTransactionPort({
       rawPrisma: options.confirmation.rawPrisma,
-      getClient: clientProvider.getClient,
+      getClient: confirmationClientProvider.getClient,
       cipher: fieldCipher,
       registryFactory: (tx) => createDatabaseConfirmableActionRegistry(tx, {
         cipher: fieldCipher,
@@ -357,7 +369,7 @@ export function createCoreRouteDependencies(
     });
     const pendingActions = createPendingActionService({
       prisma: options.confirmation.rawPrisma,
-      getClient: clientProvider.getClient,
+      getClient: confirmationClientProvider.getClient,
       actionTokenSigner: options.confirmation.actionTokenSigner,
       conversationOwner: {
         async getOwnedConversation(input) {

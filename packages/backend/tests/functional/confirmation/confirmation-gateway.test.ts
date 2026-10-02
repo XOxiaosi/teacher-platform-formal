@@ -101,7 +101,7 @@ const scenarios = [
     expected: {
       actionName: 'scheduling.cancel',
       target: { type: 'Schedule', id: 'schedule-1' },
-      parameters: { scheduleId: 'schedule-1' },
+      parameters: { scheduleId: 'schedule-1', expectedUpdatedAt: '2030-01-01T00:00:00.000Z' },
       beforeSummary: '日程当前状态：planned',
       afterSummary: '日程将更新为 cancelled',
     },

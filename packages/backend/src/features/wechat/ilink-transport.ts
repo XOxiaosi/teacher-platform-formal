@@ -64,14 +64,6 @@ export function isIlinkSessionExpiredError(error: CommonError): boolean {
   return ILINK_SESSION_EXPIRED_MARKER.test(error.message);
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function truncate(text: string, max = 200): string {
-  return text.length <= max ? text : `${text.slice(0, max)}…`;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -84,15 +76,6 @@ function readRet(json: unknown): number | undefined {
   if (!isRecord(json)) return undefined;
   const ret = json.ret;
   return typeof ret === 'number' && Number.isFinite(ret) ? ret : undefined;
-}
-
-function readField(json: unknown, key: string): string {
-  if (isRecord(json)) {
-    const value = json[key];
-    if (typeof value === 'string') return value;
-    if (typeof value === 'number') return String(value);
-  }
-  return '';
 }
 
 // ── context_token 存储（回复前置条件；长轮询 driver 写入、出站 transport 读取）──
@@ -161,7 +144,7 @@ export function createIlinkHttpClient(options: IlinkHttpClientOptions): IlinkHtt
         });
         const text = await res.text();
         if (!res.ok) {
-          return err(internalError(`${endpoint} HTTP ${res.status}: ${truncate(text)}`));
+          return err(internalError(`${endpoint} HTTP ${res.status}`));
         }
         let json: unknown;
         try {
@@ -169,18 +152,20 @@ export function createIlinkHttpClient(options: IlinkHttpClientOptions): IlinkHtt
         } catch {
           return err(internalError(`${endpoint} 响应不是合法 JSON`));
         }
+        if (!isRecord(json)) return err(internalError(`${endpoint} 响应格式无效`));
         const ret = readRet(json);
-        if (ret !== undefined && ret !== 0) {
+        const errcode = isRecord(json) && typeof json.errcode === 'number' ? json.errcode : 0;
+        if ((ret !== undefined && ret !== 0) || errcode !== 0) {
           return err(
             internalError(
-              `${endpoint} ret=${ret} errcode=${readField(json, 'errcode')} errmsg=${truncate(readField(json, 'errmsg'), 120)}`,
+              `${endpoint} ret=${ret ?? 0} errcode=${errcode}`,
             ),
           );
         }
         return ok(json);
       } catch (error) {
         if (isAbortError(error)) throw error; // 超时/外部中止：抛给调用方区分
-        return err(internalError(`${endpoint} 网络错误: ${truncate(messageOf(error), 120)}`));
+        return err(internalError(`${endpoint} 网络连接失败`));
       } finally {
         clearTimeout(timer);
         opts.signal?.removeEventListener('abort', onParentAbort);

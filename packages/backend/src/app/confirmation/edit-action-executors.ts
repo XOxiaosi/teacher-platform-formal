@@ -1,4 +1,6 @@
 import type { Prisma } from '@prisma/client';
+import type { FieldCipher } from '../../shared/field-encryption/index.js';
+import { createSchedulingCommandExecutor } from './scheduling-command-executor.js';
 import {
   err,
   ok,
@@ -273,6 +275,7 @@ export function createEditActionExecutorsWithCommands(
 
 export function createDatabaseEditActionExecutors(
   tx: Prisma.TransactionClient,
+  cipher?: FieldCipher,
 ): EditActionExecutors {
   const trustedClock = createDatabaseTrustedClock(tx);
   const changelog = createChangelogService(tx);
@@ -312,7 +315,7 @@ export function createDatabaseEditActionExecutors(
       changelog,
     }),
   });
-  return createEditActionExecutorsWithCommands({
+  const executors = createEditActionExecutorsWithCommands({
     students,
     scheduling,
     lessons,
@@ -320,4 +323,5 @@ export function createDatabaseEditActionExecutors(
     memos,
     feedback,
   });
+  return { ...executors, scheduleReschedule: createSchedulingCommandExecutor(tx, 'reschedule', executors.scheduleReschedule, cipher) };
 }

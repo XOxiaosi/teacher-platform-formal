@@ -1,13 +1,13 @@
 import { Prisma } from '@prisma/client';
 import { err, ok, validationError, versionConflict, type Result, type CommonError } from '@teacher-platform/contracts';
-import { createSchedulingWebService, type WebFields } from '../../features/scheduling-web/index.js';
+import { createSchedulingCommandService, type ScheduleFields } from '../../features/scheduling-commands/index.js';
 import { createMemoService } from '../../features/memos/index.js';
 import { createChangelogService } from '../../shared/changelog/index.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ConfirmableActionExecutor, ConfirmationObjectReference } from './types.js';
 
 export type CreateAction = 'students.create' | 'scheduling.create' | 'memos.create';
-export type Candidate = (WebFields & { kind: 'schedule' } & ({ recurrence: 'once' } | { recurrence: 'weekly'; weekdays: number[]; endDate?: string }))
+export type Candidate = (ScheduleFields & { kind: 'schedule' } & ({ recurrence: 'once' } | { recurrence: 'weekly'; weekdays: number[]; endDate?: string }))
   | { kind: 'memo'; title: string; content: string; dueAt?: string }
   | { kind: 'student'; name: string; grade: string; source?: string; stageGoal?: string };
 const invalid = (message: string) => err(validationError(message, 'parameters'));
@@ -72,7 +72,7 @@ export function parseCreateCandidate(action: CreateAction, raw: unknown, now?: D
   if (format !== '一对一' && format !== '小班') return invalid('课程形式必须为一对一或小班');
   if (format === '一对一' && a.participants.length !== 1) return invalid('参与名单与课程形式不一致');
   if (a.note !== undefined && (typeof a.note !== 'string' || a.note.length > 1000)) return invalid('备注过长或格式无效');
-  const base: WebFields & { kind: 'schedule' } = { kind: 'schedule', day, start: a.start, end: a.end, location: typeof a.location === 'string' && a.location.trim() ? a.location.trim() : '待补充',
+  const base: ScheduleFields & { kind: 'schedule' } = { kind: 'schedule', day, start: a.start, end: a.end, location: typeof a.location === 'string' && a.location.trim() ? a.location.trim() : '待补充',
     participants: [...a.participants].sort(), format, note: typeof a.note === 'string' ? a.note.trim() : '' };
   return a.recurrence === 'weekly'
     ? ok({ ...base, recurrence: 'weekly', weekdays: days, ...(typeof a.endDate === 'string' ? { endDate: a.endDate } : {}) })
@@ -93,7 +93,7 @@ export function createTeachingCreateExecutors(tx: Prisma.TransactionClient, ciph
       if (value.kind === 'schedule') {
         const students = await tx.student.findMany({ where: { teacherId: input.teacherId, id: { in: value.participants } } });
         if (students.length !== value.participants.length || students.some(student => wrapper.studentVersions?.[student.id] !== student.updatedAtTs.toISOString())) return err(versionConflict());
-        const scheduling = createSchedulingWebService({ getClient: async () => tx, cipher,
+        const scheduling = createSchedulingCommandService({ getClient: async () => tx, cipher,
           completionFactory: () => ({ completeSchedule: async () => invalid('创建排期不执行完课或扣课') }) });
         const saved = value.recurrence === 'weekly'
           ? await scheduling.createRule(input.teacherId, { startDate: value.day, weekdays: value.weekdays, endDate: value.endDate,

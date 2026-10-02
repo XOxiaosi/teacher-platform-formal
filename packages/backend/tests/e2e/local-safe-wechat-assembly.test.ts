@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/index.js';
 import type { WechatRuntime } from '../../src/features/wechat/index.js';
 
@@ -24,6 +24,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await Promise.all(startedRuntimes.splice(0).map((runtime) => runtime.stop()));
+  vi.restoreAllMocks();
   for (const [key, value] of savedEnv) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -49,7 +50,8 @@ describe('L0 local-safe WeChat assembly', () => {
     expect((await request(app).get('/api/v1/auth/wechat/qrcode')).status).toBe(401);
   });
 
-  it('只有显式 opt-out 才允许挂载 WeChat', async () => {
+  it('显式 opt-out 才挂载 WeChat，二维码仍要求登录且拒绝开发身份头', async () => {
+    const outgoing = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected external request'));
     let mounted = false;
     const app = createApp(prisma, {
       localSafeMode: false,
@@ -60,6 +62,8 @@ describe('L0 local-safe WeChat assembly', () => {
     });
 
     expect(mounted).toBe(true);
-    expect((await request(app).get('/api/v1/auth/wechat/qrcode')).status).toBe(200);
+    expect((await request(app).post('/api/v1/auth/wechat/qrcode')).status).toBe(401);
+    expect((await request(app).post('/api/v1/auth/wechat/qrcode').set('x-teacher-id', 'synthetic-teacher')).status).toBe(401);
+    expect(outgoing).not.toHaveBeenCalled();
   });
 });

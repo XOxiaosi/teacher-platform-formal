@@ -69,9 +69,9 @@ export function parseWechatIlinkEnv(env: NodeJS.ProcessEnv = process.env): Wecha
     contextTokenTtlMs: parsePositiveInt(env.WECHAT_ILINK_CONTEXT_TOKEN_TTL_MS, 24 * 60 * 60 * 1000),
     outboundTimeoutMs: parsePositiveInt(env.WECHAT_ILINK_OUTBOUND_TIMEOUT_MS, 15_000),
   };
-  if (enabled && (!config.appid || !config.appSecret || !config.token)) {
+  if (enabled && config.allowedIps.length > 0 && !config.token) {
     throw new Error(
-      'WECHAT_ILINK_ENABLED=true 时 WECHAT_ILINK_APPID / WECHAT_ILINK_APPSECRET / WECHAT_ILINK_TOKEN 必填（启动红线，同 ADMIN_EMAIL 风格）',
+      '启用微信回调 IP 白名单时必须设置 WECHAT_ILINK_TOKEN；扫码与长轮询使用教师确认后取得的凭据',
     );
   }
   return config;

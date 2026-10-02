@@ -56,6 +56,8 @@ test('AI deployment has a pinned runtime and bridge, with external credentials a
   assert.match(dockerfile, /FROM backend AS backend-ai/);
   assert.match(dockerfile, /COPY --from=dsh-runtime \/opt\/dsh \/opt\/dsh/);
   assert.match(dockerfile, /COPY --from=build \/app\/scripts\/dsh-teaching-host.ts/);
+  // The bridge imports the shared capability catalog from backend source.
+  assert.match(dockerfile, /COPY --from=build \/app\/packages \.\/packages/);
   assert.match(overlay, /target: backend-ai/);
   assert.match(overlay, /DSH_RUNTIME_ENABLED: "true"/);
   assert.match(overlay, /DSH_SESSION_ROOT: \/app\/\.data\/dsh-sessions/);
@@ -63,4 +65,11 @@ test('AI deployment has a pinned runtime and bridge, with external credentials a
   assert.match(overlay, /target: deepseek.env/);
   assert.match(overlay, /DEEPSEEK_API_KEY_HOST_FILE:\?/);
   assert.doesNotMatch(overlay, /DEEPSEEK_API_KEY:/);
+});
+
+test('WeChat deployment opt-in enables authenticated teacher binding without embedding credentials', () => {
+  const overlay = read('deploy/compose.wechat.yaml');
+  assert.match(overlay, /WECHAT_ILINK_ENABLED: "true"/);
+  assert.doesNotMatch(overlay, /(?:BOT_TOKEN|ENCRYPTION_KEY|DATABASE_URL):/);
+  assert.match(read('compose.yaml'), /WECHAT_ILINK_ENABLED: "false"/);
 });

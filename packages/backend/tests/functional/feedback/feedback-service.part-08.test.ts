@@ -230,7 +230,7 @@ describe("feedbackService.createFeedback with evidence snapshot", () => {
     if (result.ok) return;
     expect(result.error.code).toBe('VALIDATION_ERROR');
     expect(result.error.field).toBe('evidence');
-    expect(result.error.message).toContain('evidence 条目过多');
+    expect(result.error.message).toBe('家长反馈最多使用 100 条依据，请缩小课程或记录范围');
     expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(0);
   });
 

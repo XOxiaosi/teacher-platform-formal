@@ -2,6 +2,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import type { DshHostRunRequest, DshHostToolCall, DshHostToolResult } from '../packages/backend/src/app/teaching-runtime/dsh-adapter-contract.js';
+import { TEACHING_CAPABILITIES, isAdmittedTeachingCapability } from '../packages/backend/src/app/teaching-runtime/teaching-capabilities.js';
 
 /**
  * One-shot host for the pinned DSH source tree. The formal backend starts this
@@ -25,13 +26,6 @@ interface HostResult {
 
 type ModuleLoader = (relativePath: string) => Promise<Record<string, any>>;
 
-const QUERY_NAMES = new Set(['students.get', 'students.list', 'students.balance', 'scheduling.list',
-  'lessons.list', 'payments.list', 'feedback.list', 'memos.list', 'students.records.list', 'students.ledger', 'feedback.context']);
-const WRITE_NAMES = new Set(['students.create.prepare', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare',
-  'students.updateProfile.prepare', 'students.updateStatus.prepare', 'scheduling.reschedule.prepare', 'scheduling.cancel.prepare', 'lessons.updateRecord.prepare',
-  'payments.create.prepare', 'payments.update.prepare', 'students.records.capture.prepare',
-  'memos.update.prepare', 'memos.updateStatus.prepare', 'feedback.updateContent.prepare', 'feedback.updateStatus.prepare', 'feedback.draft.create.prepare']);
-const ALLOWED_TOOL_NAMES = new Set([...QUERY_NAMES, ...WRITE_NAMES]);
 const FORBIDDEN_ARGUMENTS = ['teacherId', 'prisma', 'credentials', 'apiKey'];
 const MAX_FRAME_BYTES = 1024 * 1024;
 /** DeepSeek function names accept only letters, numbers, `_` and `-`; the
@@ -55,13 +49,11 @@ export function parseHostRequest(value: unknown): HostRequest {
     || !Array.isArray(value.history) || value.history.some(item => !object(item) || !['user', 'assistant'].includes(item.role) || typeof item.content !== 'string')
     || typeof value.sessionRoot !== 'string' || !isAbsolute(value.sessionRoot)
     || typeof value.resume !== 'boolean'
-    || !Array.isArray(value.tools) || value.tools.length > ALLOWED_TOOL_NAMES.size
+    || !Array.isArray(value.tools) || value.tools.length > TEACHING_CAPABILITIES.length
     || FORBIDDEN_ARGUMENTS.some(key => Object.hasOwn(value, key))) throw protocolError();
   const names = new Set<string>();
   for (const definition of value.tools) {
-    if (!object(definition) || !ALLOWED_TOOL_NAMES.has(definition.name) || names.has(definition.name)
-      || (QUERY_NAMES.has(definition.name) ? definition.sideEffect !== 'read' : definition.sideEffect !== 'create')
-      || ![undefined, 'none'].includes(definition.confirmation)
+    if (!object(definition) || !isAdmittedTeachingCapability(definition as DshHostRunRequest['tools'][number]) || names.has(definition.name)
       || typeof definition.description !== 'string' || !object(definition.parameters)
       || definition.parameters.type !== 'object' || !object(definition.parameters.properties)
       || FORBIDDEN_ARGUMENTS.some(key => Object.hasOwn(definition.parameters.properties, key))) throw protocolError();
@@ -150,6 +142,7 @@ export function compatibleHistory(expected: HostRequest['history'], events: any[
 export const TEACHING_SYSTEM_PROMPT = [
   '你是教师平台的教学助手，只处理教学记录、学生、课程、课时和家长反馈相关工作。',
   '以当前最后一条教师消息为本轮唯一目标。历史仅用来补充这个目标所需事实；教师换话题时立即停止旧任务，不主动续做历史未完成事项。只有明确继续原事项或补充原事项信息时才接续，不让教师重报已有事实。',
+  '工具目录表示平台具备这些能力，不表示教师授权每一项操作。根据本轮目标选择必要的查询和提案；口语描述也应按业务含义理解，不要求教师使用工具名或固定句式。信息或操作意图不明确时先澄清；不得因目录中出现某个工具而续做历史任务。所有 .prepare 结果只是待确认卡，口头“确认/继续”不能替代平台对该卡片具体载荷的确认。',
   '课件/PPT/讲稿/教案生成、通用学科问答、出题批改、投资、娱乐及通用编程不在范围内；简短说明可支持的教学管理事项并结束，不生成内容，不查询学生、不执行旧任务、不准备备忘。必要的平台使用说明可以回答。',
   '备忘仅用于教师本轮明确要求记待办或提醒；排课、补课、扣课失败或工具能力不足时，说明具体未完成事项，不自行改成备忘。不能执行的业务不得宣称已完成。',
   '教师明确新增并提供姓名和年级时，先查已有名单再创建；已有学生直接复用，不重复建档。',

@@ -82,7 +82,7 @@ describe('ParentFeedback content edit command raw transaction', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.value).toMatchObject({
-      title: '新反馈', content: '新内容', status: 'reviewed', studentId: feedback.studentId,
+      title: '新反馈', content: '新内容', status: 'draft', studentId: feedback.studentId,
       channel: 'wechat', parentName: '学生家长', sentAt: feedback.sentAtTs,
     });
     expect(result.value.value.updatedAt.getTime()).toBeGreaterThanOrEqual(lower.getTime() - 1);
@@ -94,9 +94,11 @@ describe('ParentFeedback content edit command raw transaction', () => {
       targetType: 'ParentFeedback', source: 'manual-web',
     });
     // P8 phase-3 批4：changelog before/after 整体加密落库，解密后断言
-    expect(cipher.decryptJson<unknown>(logs[0].before as unknown as string)).toEqual({ title: '原反馈', content: '原内容', updatedAt: BASE_TOKEN.toISOString() });
+    expect(cipher.decryptJson<unknown>(logs[0].before as unknown as string)).toEqual({
+      title: '原反馈', content: '原内容', status: 'reviewed', sentAt: feedback.sentAtTs?.toISOString() ?? null, updatedAt: BASE_TOKEN.toISOString(),
+    });
     expect(cipher.decryptJson<unknown>(logs[0].after as unknown as string)).toEqual({
-      title: '新反馈', content: '新内容', updatedAt: result.value.value.updatedAt.toISOString(),
+      title: '新反馈', content: '新内容', status: 'draft', sentAt: feedback.sentAtTs?.toISOString() ?? null, updatedAt: result.value.value.updatedAt.toISOString(),
     });
   });
 

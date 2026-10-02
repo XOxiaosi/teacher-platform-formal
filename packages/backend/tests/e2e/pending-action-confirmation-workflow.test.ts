@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, validationError } from '@teacher-platform/contracts';
-import { createActionTokenSigner } from '../../src/features/pending-action/index.js';
+import { CONFIRMABLE_ACTION_NAMES, createActionTokenSigner } from '../../src/features/pending-action/index.js';
 import { createConfirmableActionRegistry } from '../../src/app/confirmation/confirmable-action-registry.js';
 import { createConfirmationTransactionPort } from '../../src/app/confirmation/confirmation-transaction-port.js';
-import type { ConfirmableActionExecutor } from '../../src/app/confirmation/types.js';
+import type { ConfirmableActionExecutor, ConfirmableActionExecutorMap } from '../../src/app/confirmation/types.js';
 import { createConfirmPendingActionUseCase } from '../../src/app/use-cases/confirm-pending-action/confirm-pending-action-use-case.js';
 import { createCancelPendingActionUseCase } from '../../src/app/use-cases/cancel-pending-action/cancel-pending-action-use-case.js';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolated-postgres.js';
@@ -59,6 +59,12 @@ function createUseCases(registryFactory?: (tx: Prisma.TransactionClient) => Retu
   };
 }
 
+function registryWithExecutor(executor: ConfirmableActionExecutor) {
+  return createConfirmableActionRegistry(Object.fromEntries(
+    CONFIRMABLE_ACTION_NAMES.map(name => [name, executor]),
+  ) as ConfirmableActionExecutorMap);
+}
+
 function tokenFor(id: string) {
   const signed = createActionTokenSigner({ secret: SECRET }).sign(id);
   if (!signed.ok) throw new Error(signed.error.message);
@@ -77,6 +83,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await prisma.changeLog.deleteMany();
   await prisma.pendingAction.deleteMany();
+  await prisma.conversationTurn.deleteMany();
   await prisma.conversation.deleteMany();
   await prisma.student.deleteMany();
 });
@@ -104,7 +111,7 @@ describe('PendingAction confirmation workflow', () => {
     expect(await prisma.changeLog.count({ where: { targetId: student.id } })).toBe(1);
   });
 
-  it('并发确认只有一个成功、一次业务写入和一条 ChangeLog', async () => {
+  it('并发确认返回同一回执，只有一次业务写入和一条 ChangeLog', async () => {
     const student = await seedStudent();
     const pending = await createPending(student.id);
     const useCases = createUseCases();
@@ -116,9 +123,10 @@ describe('PendingAction confirmation workflow', () => {
 
     const results = await Promise.all(Array.from({ length: 5 }, () => useCases.confirm.confirm(input)));
 
-    expect(results.filter((result) => result.ok)).toHaveLength(1);
-    expect(results.filter((result) => !result.ok && result.error.code === 'ALREADY_CONSUMED')).toHaveLength(4);
+    expect(results.every((result) => result.ok)).toBe(true);
+    for (const result of results) expect(result).toEqual(results[0]);
     expect(await prisma.changeLog.count({ where: { targetId: student.id } })).toBe(1);
+    expect(await prisma.conversationTurn.count({ where: { eventKey: `pending-action-result:${pending.id}` } })).toBe(1);
     expect((await prisma.pendingAction.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe('consumed');
   });
 
@@ -183,6 +191,7 @@ describe('PendingAction confirmation workflow', () => {
   it('executor Result error 回滚已发生的业务写入和 executing 状态', async () => {
     const student = await seedStudent();
     const pending = await createPending(student.id);
+    const beforeFault: Array<{ studentStatus: string; pendingStatus: string; auditCount: number }> = [];
     const failingExecutor = (tx: Prisma.TransactionClient): ConfirmableActionExecutor => ({
       async execute() {
         await tx.student.update({ where: { id: student.id }, data: { currentStatus: 'paused' } });
@@ -196,32 +205,15 @@ describe('PendingAction confirmation workflow', () => {
             source: 'system',
           },
         });
+        beforeFault.push({
+          studentStatus: (await tx.student.findUniqueOrThrow({ where: { id: student.id } })).currentStatus,
+          pendingStatus: (await tx.pendingAction.findUniqueOrThrow({ where: { id: pending.id } })).status,
+          auditCount: await tx.changeLog.count({ where: { targetId: student.id } }),
+        });
         return err(validationError('审计失败', 'audit'));
       },
     });
-    const useCases = createUseCases((tx) => {
-      const executor = failingExecutor(tx);
-      return createConfirmableActionRegistry({
-        'scheduling.complete': executor,
-        'scheduling.cancel': executor,
-        'lessons.updateStatus': executor,
-        'students.updateStatus': executor,
-        'students.updateProfile': executor,
-        'scheduling.reschedule': executor,
-        'lessons.updateRecord': executor,
-        'payments.update': executor,
-        'memos.update': executor,
-        'memos.updateStatus': executor,
-        'feedback.updateContent': executor,
-        'feedback.updateStatus': executor,
-        'payments.create': executor,
-        'students.records.capture': executor,
-        'scheduling.create': executor,
-        'lessons.backfillComplete': executor,
-        'lessons.backfillMemberZero': executor,
-        'memos.create': executor,
-      });
-    });
+    const useCases = createUseCases(tx => registryWithExecutor(failingExecutor(tx)));
 
     const result = await useCases.confirm.confirm({
       teacherId: TEACHER_A, pendingActionId: pending.id, actionToken: tokenFor(pending.id),
@@ -231,41 +223,29 @@ describe('PendingAction confirmation workflow', () => {
       ok: false,
       error: { code: 'VALIDATION_ERROR', message: '审计失败', field: 'audit' },
     });
+    expect(beforeFault).toEqual([{ studentStatus: 'paused', pendingStatus: 'executing', auditCount: 1 }]);
     expect((await prisma.student.findUniqueOrThrow({ where: { id: student.id } })).currentStatus).toBe('active');
     expect((await prisma.pendingAction.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe('pending');
     expect(await prisma.changeLog.count()).toBe(0);
+    expect(await prisma.conversationTurn.count({ where: { eventKey: `pending-action-result:${pending.id}` } })).toBe(0);
   });
 
   it('executor 抛出异常时回滚并映射稳定 INTERNAL_ERROR', async () => {
     const student = await seedStudent();
     const pending = await createPending(student.id);
+    const beforeFault: Array<{ studentStatus: string; pendingStatus: string }> = [];
     const useCases = createUseCases((tx) => {
       const executor: ConfirmableActionExecutor = {
         async execute() {
           await tx.student.update({ where: { id: student.id }, data: { currentStatus: 'paused' } });
+          beforeFault.push({
+            studentStatus: (await tx.student.findUniqueOrThrow({ where: { id: student.id } })).currentStatus,
+            pendingStatus: (await tx.pendingAction.findUniqueOrThrow({ where: { id: pending.id } })).status,
+          });
           throw new Error('sensitive database detail');
         },
       };
-      return createConfirmableActionRegistry({
-        'scheduling.complete': executor,
-        'scheduling.cancel': executor,
-        'lessons.updateStatus': executor,
-        'students.updateStatus': executor,
-        'students.updateProfile': executor,
-        'scheduling.reschedule': executor,
-        'lessons.updateRecord': executor,
-        'payments.update': executor,
-        'memos.update': executor,
-        'memos.updateStatus': executor,
-        'feedback.updateContent': executor,
-        'feedback.updateStatus': executor,
-        'payments.create': executor,
-        'students.records.capture': executor,
-        'scheduling.create': executor,
-        'lessons.backfillComplete': executor,
-        'lessons.backfillMemberZero': executor,
-        'memos.create': executor,
-      });
+      return registryWithExecutor(executor);
     });
 
     const result = await useCases.confirm.confirm({
@@ -276,8 +256,11 @@ describe('PendingAction confirmation workflow', () => {
       ok: false,
       error: { code: 'INTERNAL_ERROR', message: '待确认操作执行失败' },
     });
+    expect(beforeFault).toEqual([{ studentStatus: 'paused', pendingStatus: 'executing' }]);
     expect((await prisma.student.findUniqueOrThrow({ where: { id: student.id } })).currentStatus).toBe('active');
     expect((await prisma.pendingAction.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe('pending');
+    expect(await prisma.changeLog.count()).toBe(0);
+    expect(await prisma.conversationTurn.count({ where: { eventKey: `pending-action-result:${pending.id}` } })).toBe(0);
   });
 
   it('取消 pending 幂等且不执行 registry', async () => {

@@ -107,7 +107,7 @@ export function PreviewApp({ assistantContent }: { assistantContent?: ReactNode 
   const normalizedPage = page === 'ai' ? 'agent' : page === 'schedule' ? 'schedules' : page;
   if (['agent', 'schedules', 'finance', 'feedback', 'settings'].includes(normalizedPage)) content = <Workflows page={normalizedPage} actions={actions} />;
   if (normalizedPage === 'agent' && assistantContent) content = assistantContent;
-  return <><Shell page={normalizedPage} studioName={data.studioName}>{content}</Shell>{dialog && <Dialog title={dialog.title} onClose={close}>{dialog.body}</Dialog>}{toastState && <div className={`preview-toast ${toastState.kind || ''}`} role="status">{toastState.text}</div>}</>;
+  return <><Shell page={normalizedPage} studioName={data.studioName} previewNotice>{content}</Shell>{dialog && <Dialog title={dialog.title} onClose={close}>{dialog.body}</Dialog>}{toastState && <div className={`preview-toast ${toastState.kind || ''}`} role="status">{toastState.text}</div>}</>;
 }
 
 export function Confirm({ text, onCancel, onConfirm, label = '确认', cancelLabel = '取消' }: { text: ReactNode; onCancel: () => void; onConfirm: () => void; label?: string; cancelLabel?: string }) {

@@ -39,7 +39,7 @@ export interface RuntimeLeaseScheduler {
 }
 
 export interface TeachingTaskRuntimeRunner {
-  run(input: { teacherId: string; taskId: string }): Promise<Result<RunValue, CommonError>>;
+  run(input: { teacherId: string; taskId: string; recovery?: boolean }): Promise<Result<RunValue, CommonError>>;
 }
 
 type RunValue = { status: string; executionId: string | null };
@@ -299,7 +299,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
   }
 
   return {
-    async run(input: { teacherId: string; taskId: string }): Promise<Result<RunValue, CommonError>> {
+    async run(input: { teacherId: string; taskId: string; recovery?: boolean }): Promise<Result<RunValue, CommonError>> {
       if (toTaskRuntimeAvailability(options.driver.availability) === 'unavailable') {
         return ok({ status: 'unavailable', executionId: null });
       }

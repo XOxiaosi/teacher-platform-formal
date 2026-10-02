@@ -123,6 +123,7 @@ async function expectRolledBack(pendingActionId: string) {
     where: { teacherId: TEACHER, source: 'agent-confirmed' },
   })).toBe(0);
   expect((await prisma.pendingAction.findUniqueOrThrow({ where: { id: pendingActionId } })).status).toBe('pending');
+  expect(await prisma.conversationTurn.count({ where: { teacherId: TEACHER, eventKey: `pending-action-result:${pendingActionId}` } })).toBe(0);
 }
 
 beforeAll(async () => {
@@ -137,6 +138,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await prisma.changeLog.deleteMany();
   await prisma.pendingAction.deleteMany();
+  await prisma.conversationTurn.deleteMany();
   await prisma.conversation.deleteMany();
   await prisma.studentRecord.deleteMany();
   await prisma.studentSourceRecord.deleteMany();
@@ -312,7 +314,7 @@ describe('P29-W1 students.records.capture 确认原子性', () => {
     })).toBe(0);
   });
 
-  it('claim 失败（已消费）不创建 StudentRecord 且不写审计', async () => {
+  it('已消费确认重放原回执，不重复创建 StudentRecord、审计或确认结果', async () => {
     const student = await createStudent();
     const conversation = await prisma.conversation.create({ data: { teacherId: TEACHER } });
     const pending = await seedPendingAction(student, conversation.id);
@@ -322,10 +324,11 @@ describe('P29-W1 students.records.capture 确认原子性', () => {
     expect(first.ok).toBe(true);
     const second = await confirmWithSigner(signer, pending.id, prisma);
 
-    expect(second).toMatchObject({ ok: false, error: { code: 'ALREADY_CONSUMED' } });
+    expect(second).toEqual(first);
     expect(await prisma.studentRecord.count({ where: { teacherId: TEACHER } })).toBe(1);
     expect(await prisma.changeLog.count({
       where: { teacherId: TEACHER, source: 'agent-confirmed' },
     })).toBe(1);
+    expect(await prisma.conversationTurn.count({ where: { teacherId: TEACHER, eventKey: `pending-action-result:${pending.id}` } })).toBe(1);
   });
 });

@@ -26,6 +26,12 @@ describe('BUG-001 current request scope', () => {
   it('does not reject a supported query because an unsupported action was explicitly negated', () => {
     expect(assessTeachingRequest('不要写PPT，只查余额', old)).toEqual({ reply: null, writes: [] });
   });
+  it.each(['小明周六的课程时间改为10点', '为小明调一下上课时间'])('discovers rescheduling instead of a new course for an existing time change: %s', message => {
+    expect(assessTeachingRequest(message, []).writes).toEqual(['scheduling.reschedule.prepare']);
+  });
+  it('does not offer a time-change proposal for a read-only question', () => {
+    expect(assessTeachingRequest('告诉我小明课程时间是否改为10点', old).writes).toEqual([]);
+  });
   it('retains a schedule goal through consecutive missing-detail replies', () => {
     const history = [...old, { role: 'user' as const, content: '周六上午' }, { role: 'assistant' as const, content: '几点结束？' }];
     expect(assessTeachingRequest('10:00到12:00', history).writes).toEqual(['scheduling.prepare']);
@@ -117,5 +123,15 @@ describe('BUG-001 current request scope', () => {
     expect(assessTeachingRequest('暂停合成甲这个学生').writes).toContain('students.updateStatus.prepare');
     expect(assessTeachingRequest('取消明天这节课程').writes).toContain('scheduling.cancel.prepare');
     expect(assessTeachingRequest('这条待办已完成').writes).toEqual(['memos.updateStatus.prepare']);
+  });
+  it.each(['测试同学余额还剩多少课时', '测试同学的资料呢', '只核对一下学生资料', '取消刚才的操作', '先不做', '换个话题'])('keeps a read or cancellation closed after an old write: %s', message => {
+    expect(assessTeachingRequest(message, old).writes).toEqual([]);
+  });
+  it('discovers a colloquial new goal without reviving the previous billing task', () => {
+    const policy = assessTeachingRequest('把测试同学这次课堂表现整理一段给家长的话', old);
+    expect(policy.writes).toContain('feedback.draft.create.prepare');
+    expect(policy.writes).not.toContain('lessons.backfillComplete.prepare');
+    expect(policy.writes).not.toContain('payments.create.prepare');
+    expect(policy.writes).not.toContain('memos.prepare');
   });
 });

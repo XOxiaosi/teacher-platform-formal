@@ -1,0 +1,6 @@
+# Opt-in only: teacher-owned WeChat sessions are obtained through authenticated
+# QR binding and encrypted with the existing persistent ENCRYPTION_KEY.
+services:
+  backend:
+    environment:
+      WECHAT_ILINK_ENABLED: "true"

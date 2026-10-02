@@ -28,8 +28,8 @@ export function createDatabaseConfirmableActionRegistry(
   tx: Prisma.TransactionClient,
   options?: CreateDatabaseConfirmableActionRegistryOptions,
 ): ConfirmableActionRegistry {
-  const executors = createDatabaseActionExecutors(tx);
-  const editExecutors = createDatabaseEditActionExecutors(tx);
+  const executors = createDatabaseActionExecutors(tx, options?.cipher);
+  const editExecutors = createDatabaseEditActionExecutors(tx, options?.cipher);
   const feedbackStatus = createFeedbackStatusActionExecutor({
     tx,
     cipher: options?.cipher,

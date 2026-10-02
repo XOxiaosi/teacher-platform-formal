@@ -4,29 +4,27 @@ import type { Logger } from '../../shared/logger/index.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { runWithRequestDb, type DatabaseClientPool } from '../../shared/database-pool/index.js';
 import { runAsTeacher } from '../../shared/ai-client/index.js';
+import { createFieldCipherFromEnv } from '../../shared/field-encryption/index.js';
 import type { AuthService } from '../../features/auth/index.js';
 import {
   createChannelConversationService,
   createChannelIdentityService,
   createChannelMessageService,
-  createIlinkContextStore,
-  createIlinkHttpClient,
-  createIlinkLongPollDriver,
-  createIlinkOutboundAdapter,
   createInboundMessageService,
   createInMemoryMessageQueue,
-  createLoginStateStore,
-  createUnavailableCodeExchanger,
   createWechatAgentLoop,
   createWechatConversationResolver,
-  createWechatLoginRouter,
   createWechatMessageRouter,
   createWechatOutboundSender,
   createWechatUnboundRecoveryScanner,
   parseWechatIlinkEnv,
-  type NormalizedInboundMessage,
   type WechatIlinkConfig,
 } from '../../features/wechat/index.js';
+import { createIlinkLoginProvider } from '../../features/wechat/ilink-login-provider.js';
+import { createWechatConnectionService } from '../../features/wechat/wechat-connection-service.js';
+import { createWechatConnectionRouter } from '../../features/wechat/wechat-connection.routes.js';
+import { createWechatSessionRepository } from '../../features/wechat/wechat-session-repository.js';
+import { createWechatSessionRuntime } from '../../features/wechat/wechat-session-runtime.js';
 import { createWechatTeachingTaskAgent } from '../teaching-runtime/wechat-teaching-task-agent.js';
 import { createWechatConfirmationCommands } from '../teaching-runtime/wechat-confirmation-commands.js';
 import type { CoreRouteDependencies } from './types.js';
@@ -39,11 +37,11 @@ import type { CoreRouteDependencies } from './types.js';
  * - runInTeacherContext：worker 在 HTTP 请求外运行——pool.acquire(教师库) + runWithRequestDb 建立
  *   请求级数据库上下文（conversation/agent-execution/tool 的 getClient 由此路由到教师库）；单库形态透传；
  * - W0 真实 transport（协议冻结 p9-w0-wechat-ilink-protocol-freeze.md）：
- *   - 出站 sendmessage：ilinkHttpClient（config.apiBaseUrl/botToken 凭证）+ contextStore（回复前置
+ *   - 出站 sendmessage：每教师扫码会话的 ilinkHttpClient + contextStore（回复前置
  *     context_token）→ createIlinkOutboundAdapter（Result 信封，错误码对齐 CommonError）；
  *   - 入站长轮询：createIlinkLongPollDriver（getupdates 40s + 退避 + session 过期终止）→ start 时
  *     投递归一化消息给 inboundService.receiveWebhook（claim 持久幂等 + 入队，复用 webhook 同款流水线）；
- *   - 凭证纪律：bot_token 只来自 config（env WECHAT_ILINK_BOT_TOKEN / S1 扫码），不落仓库/测试；
+ *   - 凭证纪律：正式会话由扫码取得并加密持久化；不回退共享 bot_token，不向浏览器返回凭据；
  * - 生命周期：runtime.start() 启动队列 worker + 未绑定恢复扫描 + 长轮询 driver；stop() 供优雅退出钩子。
  */
 
@@ -66,32 +64,19 @@ export interface WechatFeature {
   };
 }
 
-const TEACHER_DB_CACHE_TTL_MS = 60_000;
-
 /**
- * worker 在请求外运行：解析教师库名（TTL 缓存）→ pool.acquire → 教师库上下文（runWithRequestDb）
+ * worker 在请求外运行：复核启用教师及库名 → pool.acquire → 教师库上下文（runWithRequestDb）
  * + 教师身份上下文（runAsTeacher，provider 路由必需——routing-ai-client currentTeacherId 读它）。
  * 与 HTTP coreGuard 顺序一致（requireAuth → runAsTeacher → dbRouter/runWithRequestDb，双 ALS 并存）。
  * P1 修复（qa3 t26）：原实现缺 runAsTeacher → wechat worker currentTeacherId 恒 '' → provider 回退默认，
  * 教师自定义 ProviderConfig 失效（ARK 无 key 时 agent 必失败）。
  */
-export function createRunInTeacherContext(pool: DatabaseClientPool, prisma: PrismaClient) {
-  const cache = new Map<string, { dbName: string; expiresAt: number }>();
+export function createRunInTeacherContext(pool: DatabaseClientPool | undefined, prisma: PrismaClient) {
   return async function runInTeacherContext<T>(teacherId: string, fn: () => Promise<T>): Promise<T> {
-    const now = performance.now();
-    const cached = cache.get(teacherId);
-    let dbName = cached && cached.expiresAt > now ? cached.dbName : undefined;
-    if (!dbName) {
-      const teacher = await prisma.teacherRegistry.findUnique({
-        where: { id: teacherId },
-        select: { databaseName: true },
-      });
-      if (!teacher) {
-        throw new Error(`教师记录不存在: ${teacherId}`);
-      }
-      dbName = teacher.databaseName;
-      cache.set(teacherId, { dbName, expiresAt: now + TEACHER_DB_CACHE_TTL_MS });
-    }
+    const teacher = await prisma.teacherRegistry.findFirst({ where: { id: teacherId, status: 'active' }, select: { databaseName: true } });
+    if (!teacher) throw new Error('教师账号当前不可用');
+    if (!pool) return runAsTeacher(teacherId, fn);
+    const dbName = teacher.databaseName;
     const client = await pool.acquire(dbName);
     try {
       return await runWithRequestDb({ client, dbName }, () => runAsTeacher(teacherId, () => fn()));
@@ -109,16 +94,13 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
   const identityService = createChannelIdentityService({ prisma });
   const channelMessageService = createChannelMessageService({ prisma });
   const clock = createDatabaseTrustedClock(prisma);
-  const loginStateStore = createLoginStateStore({
-    ttlMs: config.stateTtlMs,
-    maxKeys: config.maxStateKeys,
-  });
+  const cipher = createFieldCipherFromEnv();
+  if (!cipher) throw new Error('微信连接需要平台加密配置');
+  const sessionRepository = createWechatSessionRepository(prisma, cipher);
+  const sessions = createWechatSessionRuntime({ config, repository: sessionRepository, logger });
 
   // S3 Agent 闭环：渠道只做身份/队列/收发，规划与工具循环统一进入 teaching-task/DSH。
-  const runInTeacherContext = pool
-    ? createRunInTeacherContext(pool, prisma)
-    // 单库形态：无池（无教师库路由）——仍须 runAsTeacher（provider 路由 currentTeacherId 依赖）
-    : (async <T>(teacherId: string, fn: () => Promise<T>): Promise<T> => runAsTeacher(teacherId, () => fn()));
+  const runInTeacherContext = createRunInTeacherContext(pool, prisma);
   // S5 多会话：渠道会话映射（共享库）+ 平台 Conversation（教师库，经 coreDeps）
   const channelConversations = createChannelConversationService({ prisma });
   const teachingTasks = coreDeps.teachingTasks;
@@ -147,18 +129,10 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
   });
 
   // W0 真实 transport（协议冻结 p9-w0）：iLink HTTP client + context store + 出站适配器 + 入站长轮询 driver。
-  // 凭证纪律：bot_token 只经 config（env WECHAT_ILINK_BOT_TOKEN / S1 扫码交换）进入 client；测试 mock，不落盘。
-  const ilinkClient = createIlinkHttpClient({
-    apiBaseUrl: config.apiBaseUrl,
-    botToken: config.botToken,
-    requestTimeoutMs: config.outboundTimeoutMs,
-  });
-  const contextStore = createIlinkContextStore({ ttlMs: config.contextTokenTtlMs });
-  const adapter = createIlinkOutboundAdapter({ client: ilinkClient, contextStore });
-  const driver = createIlinkLongPollDriver({ config, client: ilinkClient, contextStore, logger });
+  // 正式出站仅使用当前教师已保存并仍有效的扫码会话；凭据不出现在回复或业务导出。
   const outbound = createWechatOutboundSender({
     channelMessageService,
-    adapter,
+    adapter: sessions.adapter,
     clock,
     maxTextLength: config.maxTextLength,
   });
@@ -182,13 +156,11 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
     maxPendingMs: config.unboundMaxPendingMs,
   });
 
-  const loginRouter = createWechatLoginRouter({
-    authService,
-    channelIdentityService: identityService,
-    stateStore: loginStateStore,
-    config,
-    codeExchanger: createUnavailableCodeExchanger(),
+  const connectionService = createWechatConnectionService({
+    provider: createIlinkLoginProvider(), repository: sessionRepository, ttlMs: config.stateTtlMs,
+    maxAttempts: config.maxStateKeys, activate: sessions.activate, deactivate: sessions.deactivate, runtimeStatus: sessions.status,
   });
+  const loginRouter = createWechatConnectionRouter(authService, connectionService);
   const messageRouter = createWechatMessageRouter({
     config,
     inboundService,
@@ -208,10 +180,9 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
         recoveryScanner.start();
         // W0 入站长轮询：driver 投递已归一化的 NormalizedInboundMessage（parseIlinkInboundMessage 在
         // driver 内完成）→ receiveWebhook（claim 持久幂等 + 入队，与 webhook 入口同流水线）。
-        // start 失败（如缺 bot_token fail-closed）只记日志，不影响网页端。
-        driver
-          .start(async (raw) => {
-            const msg = raw as NormalizedInboundMessage;
+        // 单个会话恢复失败只记脱敏日志，不影响其他教师和网页端。
+        void sessions
+          .start(async (msg) => {
             const result = await inboundService.receiveWebhook(msg);
             if (!result.ok) {
               logger?.error('wechat ilink inbound receive failed', {
@@ -220,13 +191,11 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
               });
             }
           })
-          .then((result) => {
-            if (!result.ok) logger?.error('wechat ilink driver start failed', { error: result.error });
-          });
+          .catch(() => logger?.error('wechat session restore failed'));
         logger?.info('wechat iLink feature started');
       },
       async stop() {
-        await driver.stop();
+        await sessions.stop();
         recoveryScanner.stop();
         await queue.stop();
       },

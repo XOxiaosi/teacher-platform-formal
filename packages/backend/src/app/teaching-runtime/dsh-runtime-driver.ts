@@ -2,11 +2,8 @@ import { createHash } from 'node:crypto';
 import { err, ok, validationError } from '@teacher-platform/contracts';
 import type { TeachingRuntimeDriver, TeachingRuntimeError, TeachingRuntimeInput } from './runtime-driver.js';
 import { DSH_PINNED_COMMIT, DSH_TEACHING_PLUGINS, type DshTeachingHost, type DshUsageRecord } from './dsh-adapter-contract.js';
+import { isAdmittedTeachingCapability } from './teaching-capabilities.js';
 
-const QUERIES = new Set([
-  'students.get', 'students.list', 'students.balance', 'scheduling.list',
-  'lessons.list', 'payments.list', 'feedback.list', 'memos.list', 'students.records.list', 'students.ledger', 'feedback.context',
-]);
 const failure = (field: string, message: string, retryable = false) => err<TeachingRuntimeError>({
   code: 'VALIDATION_ERROR', field, message, retryable,
 });
@@ -45,8 +42,8 @@ export function createDshTeachingRuntime(options: {
         return failure('DSH_CHECKPOINT_INVALID', '教学任务恢复信息不匹配');
       }
       if (input.signal.aborted) return failure('DSH_CANCELLED', '教学任务已暂停', true);
-      const definitions = input.tools.definitions.filter(tool => QUERIES.has(tool.name)
-        && tool.sideEffect === 'read' && tool.confirmation !== 'required').map(tool => structuredClone(tool));
+      const definitions = input.tools.definitions.filter(tool => isAdmittedTeachingCapability(tool)
+        && tool.sideEffect === 'read').map(tool => structuredClone(tool));
       const exposed = new Set(definitions.map(tool => tool.name));
       let denied = false;
       let toolCalls = 0;

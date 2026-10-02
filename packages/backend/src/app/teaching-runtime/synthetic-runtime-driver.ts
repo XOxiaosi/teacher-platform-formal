@@ -1,10 +1,6 @@
 import { err, ok, validationError, type Result } from '@teacher-platform/contracts';
 import type { TeachingRuntimeDriver, TeachingRuntimeError, TeachingRuntimeInput, TeachingRuntimeOutput } from './runtime-driver.js';
-
-const AUDITED_QUERY_NAMES = new Set([
-  'students.get', 'students.list', 'students.balance', 'scheduling.list',
-  'lessons.list', 'payments.list', 'feedback.list', 'memos.list',
-]);
+import { isAdmittedTeachingCapability } from './teaching-capabilities.js';
 
 export type SyntheticRuntimeAction =
   | { type: 'query'; tool: string; args: Record<string, unknown> }
@@ -34,7 +30,7 @@ export function createSyntheticTeachingRuntime(plan: SyntheticRuntimePlan): Teac
         if (input.signal.aborted) return error('RUNTIME_CANCELLED', '教学任务已暂停');
         if (action.type === 'query') {
           const definition = input.tools.definitions.find((tool) => tool.name === action.tool);
-          if (!AUDITED_QUERY_NAMES.has(action.tool) || !definition || definition.sideEffect !== 'read' || definition.confirmation === 'required') {
+          if (!definition || !isAdmittedTeachingCapability(definition) || definition.sideEffect !== 'read') {
             return err({ ...validationError('当前教学助手不支持这项操作', 'tool'), retryable: false });
           }
           const result = await input.tools.execute(action.tool, action.args);

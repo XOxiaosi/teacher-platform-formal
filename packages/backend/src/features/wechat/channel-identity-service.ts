@@ -116,9 +116,9 @@ export function createChannelIdentityService(options: { prisma: PrismaClient }):
       where: {
         platform_externalUserId: { platform: input.platform, externalUserId: input.externalUserId },
       },
-      select: { teacherId: true },
+      select: { teacherId: true, teacher: { select: { status: true } } },
     });
-    return ok(row ? row.teacherId : null);
+    return ok(row?.teacher.status === 'active' ? row.teacherId : null);
   }
 
   async function resolveChannelBinding(input: {
@@ -129,9 +129,9 @@ export function createChannelIdentityService(options: { prisma: PrismaClient }):
       where: {
         platform_externalUserId: { platform: input.platform, externalUserId: input.externalUserId },
       },
-      select: { teacherId: true, providerChannelId: true },
+      select: { teacherId: true, providerChannelId: true, teacher: { select: { status: true } } },
     });
-    return ok(row ? { teacherId: row.teacherId, providerChannelId: row.providerChannelId } : null);
+    return ok(row?.teacher.status === 'active' ? { teacherId: row.teacherId, providerChannelId: row.providerChannelId } : null);
   }
 
   async function listByTeacher(input: {

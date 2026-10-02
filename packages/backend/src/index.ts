@@ -6,6 +6,8 @@ import { createAuthRouter } from './app/routes/auth.routes.js';
 import { createCoreRouter } from './app/routes/core.routes.js';
 import { createCoreRouteDependencies } from './app/composition/core-route-dependencies.js';
 import type { CoreRouteDependencies } from './app/composition/types.js';
+import type { TeachingTaskRuntimeWorker } from './app/teaching-runtime/teaching-task-runtime-worker.js';
+import { createUnavailableWechatConnectionRouter } from './features/wechat/wechat-connection.routes.js';
 import { resolveLocalSafeMode } from './app/composition/local-safe-mode.js';
 import {
   createWechatFeature,
@@ -69,6 +71,8 @@ function createDefaultDbRouter(): { pool: DatabaseClientPool; router: ReturnType
   const pool: DatabaseClientPool = createDatabaseClientPool({
     baseUrl: process.env.DATABASE_URL ?? 'postgres://localhost:5432/teacher_platform',
     ...parseDatabasePoolEnv(),
+    // The application drains workers before closing their database clients.
+    registerProcessHooks: false,
   });
   const router = createDatabaseRouter({
     registryPrisma: prisma,
@@ -128,6 +132,8 @@ export interface CreateAppOptions {
   privacy?: PrivacyRouterOptions;
   /** P8 t20：wechat 特性装配后的运行时句柄回调（优雅退出钩子注册/测试用）。 */
   onWechatRuntime?: (runtime: WechatFeature['runtime']) => void;
+  /** Host owns recovery startup and shutdown; creating an app starts no worker timer. */
+  onTeachingRuntimeWorker?: (worker: TeachingTaskRuntimeWorker) => void;
   /** L0 本地安全模式：默认开启；只有显式 false（或 LOCAL_SAFE_MODE=false）才关闭。 */
   localSafeMode?: boolean;
   /** 仅 legacy 测试/兼容调用显式开启支付编辑；正式路由默认关闭。 */
@@ -194,7 +200,10 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
     // P14 D 切片：moderation flag 等审计日志复用 app 级 logger（测试可注入捕获）
     logger,
     localSafeMode,
+    dbRouter: router ?? undefined,
+    dbPool: router ? pool : undefined,
   });
+  if (coreDeps.teachingRuntimeWorker) options?.onTeachingRuntimeWorker?.(coreDeps.teachingRuntimeWorker);
   // A装配（t78）：后台管理认证仅在显式退出 local-safe 后启用。即使宿主环境已有
   // ADMIN_*，安全模式也不读取或装配后台路由，避免旧 .env 改变本机安全启动图。
   const adminAuthService = localSafeMode
@@ -234,9 +243,8 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
       logger,
     }));
   }
-  // P8 t20：WeChat iLink 装配——WECHAT_ILINK_ENABLED=true 时挂载（缺关键 env 启动红线在
-  // parseWechatIlinkEnv，同 ADMIN 风格）；未启用不挂载（零破坏）；路由公开（webhook/qrcode
-  // 不经 requireAuth/coreGuard）；pool 仅 dbRouter 形态传入（单库形态 runInTeacherContext 透传）
+  // WeChat 在显式启用且退出 local-safe 时装配；扫码/解绑路由独立校验教师登录会话，
+  // webhook 沿用自身签名校验；未启用只提供登录后的不可用状态。pool 仅 dbRouter 形态传入。
   let wechatFeature: WechatFeature | null = null;
   if (!localSafeMode && process.env.WECHAT_ILINK_ENABLED === 'true') {
     const wechatConfig = parseWechatIlinkEnv(process.env);
@@ -252,6 +260,8 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
     app.use('/api/v1', wechatFeature.messageRouter);
     wechatFeature.runtime.start();
     options?.onWechatRuntime?.(wechatFeature.runtime);
+  } else {
+    app.use('/api/v1', createUnavailableWechatConnectionRouter(authService));
   }
   if (router) {
     // S3：启用数据库路由时，业务路由组前置 requireAuth（设计 §1.3：requireAuth 在前保证
@@ -352,12 +362,14 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
 // 设计 §3.4 目标形态：dbRouter 默认启用；测试仍可 createApp(prisma)（不传 dbRouter → 单库兼容，基线不动）。
 /** P8 t20：wechat 运行时句柄（优雅退出钩子用；未启用为 null）。 */
 let wechatRuntime: WechatFeature['runtime'] | null = null;
+let teachingRuntimeWorker: TeachingTaskRuntimeWorker | null = null;
 const app = createApp(undefined, {
   dbRouter: defaultDb.router,
   dbPool: defaultDb.pool,
   onWechatRuntime: (runtime) => {
     wechatRuntime = runtime;
   },
+  onTeachingRuntimeWorker: (worker) => { teachingRuntimeWorker = worker; },
 });
 
 if (require.main === module) {
@@ -366,19 +378,27 @@ if (require.main === module) {
   }
   // listen 回环收紧（T8b 设计 §2.3）：仅绑定本机回环，由 nginx 反代暴露；LISTEN_HOST env 可覆盖。
   const server = app.listen(PORT, process.env.LISTEN_HOST ?? '127.0.0.1');
+  server.once('listening', () => teachingRuntimeWorker?.start?.());
 
   // 优雅退出统一入口（T8b 设计 §4.1）：SIGTERM/SIGINT → server.close（停新请求/在途排空）
   // → 连接池 closeAll（S1 幂等）→ 共享库 $disconnect → exit 0；钩子抛错/超时 → exit 1。
   // 池内部自注册的 exit/SIGINT/SIGTERM 钩子作二级兜底（与显式 closeAll 幂等共存）。
   const graceful = registerGracefulShutdown({
     server,
-    pool: defaultDb.pool,
+    pool: {
+      ...defaultDb.pool,
+      async closeAll() {
+        // Stop channel intake first, then drain/abort teaching work while its
+        // tenant clients still exist. A forced exit leaves durable leases.
+        await Promise.all([wechatRuntime?.stop(), teachingRuntimeWorker?.stop?.()]);
+        await defaultDb.pool.closeAll();
+      },
+    },
     timeoutMs: parseShutdownTimeoutMs(process.env.SHUTDOWN_TIMEOUT_MS),
     logger: appLogger,
     // P8 t20：wechat 队列/恢复扫描生命周期纳入优雅退出（stop 幂等；未启用时无钩子）
     additionalHooks: [
       () => basePrisma.$disconnect(),
-      ...(wechatRuntime ? [() => wechatRuntime!.stop()] : []),
     ],
   });
 

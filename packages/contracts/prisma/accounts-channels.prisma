@@ -146,6 +146,7 @@ model ChannelIdentity {
   platform          String // 渠道平台：wechat（iLink 个人号）| 未来可扩展
   externalUserId    String // 微信侧用户标识（ilink_user_id / wxid）
   providerChannelId String? // 供应商渠道标识（ilink_bot_id；未获取时可空）
+  sessionCiphertext String? // Server-only encrypted iLink credentials; removed together with the binding.
   createdAtTs       DateTime @default(now()) @db.Timestamptz(3)
   updatedAtTs       DateTime @updatedAt @db.Timestamptz(3)
 

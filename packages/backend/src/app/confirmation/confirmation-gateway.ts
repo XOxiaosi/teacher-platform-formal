@@ -132,7 +132,7 @@ async function scheduleIntent(
     toolCallId: input.toolCallId,
     actionName: targetStatus === 'completed' ? 'scheduling.complete' : 'scheduling.cancel',
     target: { type: 'Schedule', id: scheduleId.value },
-    parameters: { scheduleId: scheduleId.value },
+    parameters: { scheduleId: scheduleId.value, expectedUpdatedAt: existing.value.updatedAt.toISOString() },
     beforeSummary: `日程当前状态：${existing.value.status}`,
     afterSummary: `日程将更新为 ${targetStatus}`,
   });

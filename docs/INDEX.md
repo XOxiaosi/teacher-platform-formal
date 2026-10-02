@@ -20,11 +20,11 @@
 | 账号、工作空间和多端身份 | F01、F14、F15、F17、F18 | `packages/backend/src/app/middleware/`、`packages/backend/src/app/policies/`、`packages/frontend/src/connected/` | `packages/api-contracts/`、工作空间作用域与鉴权中间件 | 后端 boundary/e2e、教师端 connected 测试 |
 | 今日工作台、待核对和每日回顾 | F02、F05、F06、F12 | `packages/backend/src/features/teaching-tasks/`、`features/memos/`、`features/daily-review/`、教师端 connected 页面 | `app/routes/teaching-tasks.routes.ts`、`daily-review.routes.ts` | 对应 functional/routes 测试与教师端交互测试 |
 | 学生档案、长期记录和证据 | F03、F07、F08、F09 | `features/students/`、`features/student-records/`、`app/use-cases/student-profile/` | `students.routes.ts`、`student-records.routes.ts`、`student-timeline.routes.ts` | `tests/functional/students/`、`student-records/`、`student-timeline/` 及 e2e 回读 |
-| 排课、出勤、完课和重复安排 | F04、F11 | `features/scheduling/`、`features/lessons/`、`app/use-cases/schedule-complete/`、`app/teaching-runtime/historical-member-zero-proposal.ts` | `schedules.routes.ts`、课程/日程契约、`Lesson.billingExempt` 与课时账本事务 | scheduling/lessons 功能测试、`t017-lesson-ledger-vertical.test.ts`、`historical-member-zero-proposal.test.ts` |
+| 排课、出勤、完课和重复安排 | F04、F11 | `features/scheduling-commands/`、`features/scheduling/`、`features/lessons/`、`app/use-cases/schedule-complete/`、`app/teaching-runtime/historical-member-zero-proposal.ts` | 网页与助手共用正式排课命令；`schedules.routes.ts`、课程/日程契约、`Lesson.billingExempt` 与课时账本事务 | `scheduling-command-parity.test.ts`、scheduling/lessons 功能测试、`t017-lesson-ledger-vertical.test.ts`、`historical-member-zero-proposal.test.ts` |
 | 家长反馈生成、编辑与状态 | F10、F13 | `features/feedback/`、`app/use-cases/generate-feedback-draft/`、`assemble-parent-feedback-context/` | `feedback.routes.ts`、反馈确认执行器 | `tests/functional/feedback/`、反馈 e2e 与教师端 feedback 测试 |
 | 缴费、余额、调整和对账 | F11 | `features/payments/`、`app/use-cases/update-payment/`、确认执行器 | `payments.routes.ts`、账本只追加记录；`lesson-ledger-service.ts` 排除明确零扣课出勤 | payments 功能/路由/e2e 与 `payments-ledger.test.ts`、零扣课回归 |
 | 正式 AI 助手和确认写入 | F03、F04、F07、F10、F11、F12、F13、F18 | `app/teaching-runtime/`、`app/confirmation/`、`app/composition/real-dsh-config.ts`、教师端 `connected/assistant/` | `/teaching-runtime`、教学任务接口、DSH 工具协议、确认卡；BUG-004 整批提案及 A03 日常数据提案 | teaching-runtime、confirmation、DSH 协议、`teaching-proposals.test.ts` 及 AssistantWorkspace/TurnContent 测试 |
-| 微信连接和渠道一致性 | F05、F06、F13、F16 | `app/teaching-runtime/wechat-teaching-task-agent.ts`、`wechat-confirmation-commands.ts`、渠道适配与运维配置 | 同一教学任务；私聊精确确认/结果回执；拒绝群聊 | 确认命令纯测；数据库集成与真实 iLink 连接验收仍待完成 |
+| 微信连接和渠道一致性 | F05、F06、F13、F16 | `features/wechat/wechat-connection-service.ts`、`wechat-session-runtime.ts`、`app/composition/wechat-assembly.ts`、`app/teaching-runtime/wechat-teaching-task-agent.ts`、教师端 `connected/WechatConnection.tsx` | 登录会话绑定、加密凭据、独立消息连接；同一教学任务与私聊精确确认；拒绝群聊 | 微信 connection/session/repository、确认路由、mount-smoke 及教师端交互测试；真实 iLink 扫码与私聊另行验收 |
 | 管理、用量、帮助和运行保障 | F17、F18、F19、F20 | `packages/admin/`、`packages/ops/`、`deploy/`、`compose.yaml` | 管理接口、健康检查、审计和持久卷 | admin、ops、deployment-config 测试与部署后健康检查 |
 
 ## BUG-004 第一闭环变更地图
@@ -49,6 +49,21 @@
 | 数据提案与确认 | `app/teaching-runtime/teaching-data-proposals.ts`、`teaching-proposals.ts`、`app/confirmation/confirmation-gateway.ts`、`teaching-create-actions.ts`、`memo-status-action-executor.ts` | `teaching-proposals.test.ts` 隔离库、确认白名单、版本冲突及回滚 |
 | 记录、流水及反馈依据 | `app/teaching-runtime/create-teaching-registry.ts`、`app/use-cases/assemble-parent-feedback-context/`、既有学生记录与反馈服务 | 可信证据范围、草稿重放、不自动发送与双向回读 |
 | 教师端确认和回读 | `app/routes/conversation-response.ts`、`features/teaching-tasks/teaching-task-steps.ts`、`packages/frontend/src/connected/assistant/`、`app/teaching-runtime/wechat-confirmation-commands.ts` | `TurnContent.test.tsx`、确认命令纯测、结果回执事务；真实微信连接/收发待渠道验收 |
+
+## A03 渠道与运行可靠性定位
+
+以下新增模块分别承担独立职责，继续复用现有需求、状态和验证入口。
+
+| 责任 | 实现入口 | 接口与关键验证 |
+|---|---|---|
+| 教学能力唯一目录 | `app/teaching-runtime/teaching-capabilities.ts`、`teaching-request-policy.ts`、`scripts/dsh-teaching-host.ts` | 注册表、DSH 工具说明和允许列表共用目录；自然表达可取得已有查询/提案能力，确认写入仍独立授权；目录/策略/host 协议测试 |
+| DSH 子进程环境 | `app/teaching-runtime/dsh-host-environment.ts` | 仅传递运行所需环境，不继承平台数据库和加密凭据；`dsh-host-environment.test.ts` |
+| 渠道共用排课命令 | `features/scheduling-commands/`、`app/confirmation/scheduling-command-executor.ts` | 网页旧模块保留兼容导出；正式课程创建/改期/取消共用规则，成员和周期关联保留；`scheduling-command-parity.test.ts` 与网页 API 回归 |
+| 持久任务恢复 | `app/teaching-runtime/teaching-task-runtime-recovery.ts`、`teaching-task-runtime-worker.ts`、`features/teaching-tasks/teaching-task-lease.ts` | 仅恢复启用教师的当前安全任务；过期租约、执行不确定、手动重试中断和已换话题任务分别处理；recovery/worker/lease 功能测试 |
+| 反馈证据完整性 | `app/teaching-runtime/feedback-draft-proposal-arguments.ts`、`teaching-data-proposals.ts`、`features/feedback/feedback-evidence-validation.ts` | 证据去重后最多 100 条；可信范围、载荷长度、确认时复核和回滚；`feedback-proposals.test.ts`、`teaching-proposal-arguments.test.ts` |
+| 微信扫码与生命周期 | `features/wechat/ilink-login-provider.ts`、`wechat-connection-service.ts`、`wechat-connection.routes.ts`、`wechat-session-runtime.ts` | `/auth/wechat/connection`、`qrcode`、`login/status`、`cancel`、`unbind`；身份隔离、扫码晚回包、解绑/重启竞争、连接失败；connection/session-runtime 测试 |
+| 微信会话保存 | `features/wechat/wechat-session-repository.ts`、`packages/contracts/prisma/accounts-channels.prisma`、`migrations/20261002000000_add_wechat_session/` | 共享库 `ChannelIdentity.sessionCiphertext` 加密，停用教师不可恢复/使用；repository 测试，ops 个人导出剔除密文凭据 |
+| 微信正式页面与部署 | `packages/frontend/src/api/wechat.ts`、`connected/WechatConnection.tsx`、`deploy/compose.wechat.yaml` | `#/settings/wechat`；连接/确认/验证码/过期/重连/解绑；组件交互、部署配置测试。界面使用真实状态，不出现开发版本措辞 |
 
 ## 目录职责
 

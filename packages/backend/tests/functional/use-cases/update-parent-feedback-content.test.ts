@@ -118,8 +118,8 @@ describe('UpdateParentFeedbackContentUseCase application contract', () => {
     expect(services.transactional.changelog.recordChange).toHaveBeenCalledWith({
       teacherId: 'teacher-1', module: 'feedback', action: 'update',
       targetType: 'ParentFeedback', targetId: 'feedback-1',
-      before: { title: '原反馈', content: '原内容', updatedAt: '2030-01-01T00:00:00.000Z' },
-      after: { title: '新反馈', content: '新内容', updatedAt: '2030-01-02T00:00:00.000Z' },
+      before: { title: '原反馈', content: '原内容', status: 'draft', sentAt: null, updatedAt: '2030-01-01T00:00:00.000Z' },
+      after: { title: '新反馈', content: '新内容', status: 'draft', sentAt: null, updatedAt: '2030-01-02T00:00:00.000Z' },
       source: 'manual-web',
     });
     expect(result).toEqual(ok({ value: after, changeLogId: 'change-1' }));

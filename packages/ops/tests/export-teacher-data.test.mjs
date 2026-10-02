@@ -68,8 +68,8 @@ before(async () => {
   psqlQuery(
     sourceUrl,
     'teacher_platform',
-    `INSERT INTO "ChannelIdentity" ("id","teacherId","platform","externalUserId","updatedAtTs")
-     VALUES ('chan_1',${quoteLiteral(TEACHER_ID)},'wechat','wxid_export_test',now())`,
+    `INSERT INTO "ChannelIdentity" ("id","teacherId","platform","externalUserId","sessionCiphertext","updatedAtTs")
+     VALUES ('chan_1',${quoteLiteral(TEACHER_ID)},'wechat','wxid_export_test','SYNTHETIC-ENCRYPTED-SESSION-NOT-EXPORTED',now())`,
   );
 
   tempRoot = await mkdtemp(join(tmpdir(), 'ops-export-'));
@@ -173,6 +173,8 @@ test('exportTable：P12 t4 补漏——MediaAsset（教师库）+ ChannelIdentit
   assert.equal(identity.teacherId, TEACHER_ID);
   assert.equal(identity.platform, 'wechat');
   assert.equal(identity.externalUserId, 'wxid_export_test');
+  assert.equal(Object.hasOwn(identity, 'sessionCiphertext'), false);
+  assert.ok(!identityRows[0].includes('SYNTHETIC-ENCRYPTED-SESSION-NOT-EXPORTED'));
 
   // 其他教师 id 过滤 → 空（共享库表防跨教师泄露）
   assert.equal(exportTable(sourceUrl, 'teacher_platform', 'ChannelIdentity', 'teacher_other').length, 0);

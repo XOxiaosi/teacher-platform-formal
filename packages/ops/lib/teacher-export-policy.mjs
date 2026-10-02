@@ -29,7 +29,7 @@ export const EXPORT_POLICY = {
   },
   ChannelIdentity: { source: 'shared_db',
     fields: ["id","teacherId","platform","externalUserId","providerChannelId","createdAtTs","updatedAtTs"],
-    exclude: [], relations: ["teacher"],
+    exclude: ["sessionCiphertext"], relations: ["teacher"],
   },
   ChannelMessage: { source: 'shared_db',
     fields: ["id","teacherId","channel","externalMessageId","fromExternalUserId","toExternalUserId","direction","contentType","contentText","status","errorMsg","processedAtTs","createdAtTs"],
@@ -213,7 +213,7 @@ export const TEACHER_DB_TABLES = Object.keys(EXPORT_POLICY).filter(name => EXPOR
 export const SHARED_DB_TABLES = Object.keys(EXPORT_POLICY).filter(name => EXPORT_POLICY[name].source === 'shared_db');
 export const BUSINESS_TABLES = [...TEACHER_DB_TABLES, ...SHARED_DB_TABLES];
 const SOURCES = new Set(['teacher_db', 'shared_db', 'account', 'excluded']);
-const SECRETS = new Set(['passwordHash', 'tokenHash', 'apiKeyEnc', 'leaseToken', 'claimToken']);
+const SECRETS = new Set(['passwordHash', 'tokenHash', 'apiKeyEnc', 'sessionCiphertext', 'leaseToken', 'claimToken']);
 
 /** Fail before any DB export/output when a new model or field is unclassified. */
 export function validateExportPolicy(models = Prisma.dmmf.datamodel.models, policy = EXPORT_POLICY) {

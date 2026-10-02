@@ -100,8 +100,20 @@ describe('BUG-002 historical completion proposal', () => {
       teacherId: s.teacherId, studentId: s.student.id,
     })).resolves.toMatchObject({ ok: true, value: { purchased: 15, attended: 2, remaining: 13 } });
 
-    expect((await s.confirm.confirm(prepared.input)).ok).toBe(false);
+    const replayEffects = () => Promise.all([
+      prisma.lessonLedgerEntry.findMany({ where: { teacherId: s.teacherId }, orderBy: { id: 'asc' } }),
+      prisma.lesson.findMany({ where: { teacherId: s.teacherId }, orderBy: { id: 'asc' } }),
+      prisma.scheduleCompletionSnapshot.findMany({ where: { teacherId: s.teacherId }, orderBy: { id: 'asc' } }),
+      prisma.changeLog.count({ where: { teacherId: s.teacherId } }),
+      prisma.conversationTurn.count({ where: { teacherId: s.teacherId, eventKey: `pending-action-result:${prepared.input.pendingActionId}` } }),
+    ]);
+    const beforeReplay = await replayEffects();
+    expect(await s.confirm.confirm(prepared.input)).toEqual(confirmed);
+    expect(await replayEffects()).toEqual(beforeReplay);
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_deduction' } })).toBe(2);
+    await expect(createLessonLedgerService({ getClient: async () => prisma, cipher }).calculateBalance({
+      teacherId: s.teacherId, studentId: s.student.id,
+    })).resolves.toMatchObject({ ok: true, value: { purchased: 15, attended: 2, remaining: 13 } });
     const repeated = await s.prepare();
     expect(repeated.result.ok).toBe(true);
     expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(1);

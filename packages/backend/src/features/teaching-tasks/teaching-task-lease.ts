@@ -44,7 +44,7 @@ function cleanError(error: TaskError): TaskError {
 }
 
 export function createTeachingTaskLeaseMethods({ getClient, cipher, availability, leaseMs }: Options):
-  Pick<TeachingTaskService, 'claim' | 'heartbeat' | 'resume' | 'finish'> {
+  Pick<TeachingTaskService, 'claim' | 'heartbeat' | 'resume' | 'finish' | 'recoverInterrupted'> {
   const encrypted = (value: unknown) => encryptJsonFieldValue(cipher, value) as Prisma.InputJsonValue;
   async function run<T>(action: (tx: Prisma.TransactionClient) => Promise<T>): Promise<Result<T, CommonError>> {
     if (!cipher) return err(internalError('SAFETY_BLOCK: 缺少 ENCRYPTION_KEY，拒绝教学任务写入'));
@@ -63,6 +63,46 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
     } });
   }
   return {
+    recoverInterrupted(input) {
+      return run(async tx => {
+        const { task, at } = await lockOwned(tx, input);
+        const expired = task.status === 'running' && task.leaseExpiresAtTs && task.leaseExpiresAtTs <= at;
+        if (task.status !== 'queued' && !expired) return null;
+        const unsettled = await tx.stepReceipt.count({ where: { taskId: task.id, teacherId: task.teacherId,
+          OR: [{ status: { not: 'succeeded' } }, { kind: { not: 'query' } }] } });
+        const latest = await tx.conversationTurn.findFirst({
+          where: { conversationId: task.conversationId, teacherId: task.teacherId,
+            role: 'user', redactedAtTs: null, invalidatedAtTs: null, seq: { not: null } },
+          orderBy: { seq: 'desc' }, select: { executionId: true },
+        });
+        const superseded = latest?.executionId !== task.currentExecutionId;
+        if (!superseded && !unsettled) return null;
+        await assertExecution(tx, task, task.currentExecutionId ?? '');
+        const unknownSteps = await tx.stepReceipt.count({ where: { taskId: task.id, teacherId: task.teacherId,
+          OR: [{ kind: { not: 'query' } }, { status: { notIn: ['succeeded', 'failed'] } }] } });
+        // A manual retry may have been durably queued just before shutdown.
+        // `query` also labels proposal tools, so do not blindly replay failed
+        // receipts. Preserve the accepted execution and its explicit retry path.
+        const retryable = !superseded && task.status === 'queued' && unknownSteps === 0;
+        const status = unsettled ? 'partial' : 'failed';
+        const error = retryable
+          ? { code: 'TASK_RETRY_INTERRUPTED', message: '继续执行请求已保存，但失败步骤尚未重新执行。请查看已有结果后继续此任务。', retryable: true }
+          : unsettled
+          ? { code: 'TASK_INTERRUPTED', message: '任务执行中断，部分操作结果需要核对。请先查看已保存结果，再提出后续操作。', retryable: false }
+          : { code: 'TASK_SUPERSEDED', message: '任务已被后续消息替代，不会自动继续。已保存的结果仍可查看。', retryable: false };
+        await tx.stepReceipt.updateMany({ where: { taskId: task.id, teacherId: task.teacherId,
+          status: { in: ['prepared', 'running'] } }, data: { status: 'uncertain', error: encrypted(error), updatedAtTs: at } });
+        const updated = await tx.taskRuntime.update({ where: { id: task.id }, data: {
+          status, leaseToken: null, leaseExpiresAtTs: null, leaseEpoch: { increment: 1 },
+          version: { increment: 1 }, lastError: encrypted(error), updatedAtTs: at,
+        } });
+        await tx.agentExecution.update({ where: { id: task.currentExecutionId! }, data: {
+          status, stage: 'persistence', error: encrypted(error), finishedAtTs: at, updatedAtTs: at,
+        } });
+        await event(tx, updated, at, 'task_error', error.message);
+        return taskDto(updated, cipher, availability, unknownSteps > 0);
+      });
+    },
     claim(input) {
       return run(async (tx) => {
         const locked = await lockOwned(tx, input);
@@ -71,6 +111,20 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
         if (uncertain) conflict('stepStatus');
         if (!(task.status === 'queued' || (task.status === 'running' && task.leaseExpiresAtTs && task.leaseExpiresAtTs <= at))) conflict('taskStatus');
         await assertExecution(tx, task, task.currentExecutionId ?? '');
+        if (input.recovery) {
+          // Discovery is only a hint. Recheck under the same conversation/task
+          // locks as lease acquisition: newer input or an interrupted tool may
+          // have arrived while this worker was waiting for its turn.
+          const latest = await tx.conversationTurn.findFirst({
+            where: { conversationId: task.conversationId, teacherId: task.teacherId,
+              role: 'user', redactedAtTs: null, invalidatedAtTs: null, seq: { not: null } },
+            orderBy: { seq: 'desc' }, select: { executionId: true },
+          });
+          if (latest?.executionId !== task.currentExecutionId) conflict('currentRequest');
+          const unsettled = await tx.stepReceipt.count({ where: { taskId: task.id, teacherId: task.teacherId,
+            OR: [{ status: { not: 'succeeded' } }, { kind: { not: 'query' } }] } });
+          if (unsettled > 0) conflict('stepStatus');
+        }
         const token = randomUUID();
         const updated = await tx.taskRuntime.update({ where: { id: task.id }, data: {
           status: 'running', leaseToken: token, leaseEpoch: { increment: 1 },

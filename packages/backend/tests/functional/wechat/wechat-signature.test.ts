@@ -218,11 +218,9 @@ describe('env 配置解析（config）', () => {
     expect(config.callbackRatePerMin).toBe(60);
   });
 
-  it('enabled=true 时关键项缺失 → 启动红线抛错', () => {
-    expect(() => parseWechatIlinkEnv({ WECHAT_ILINK_ENABLED: 'true' })).toThrow(/必填/);
-    expect(() =>
-      parseWechatIlinkEnv({ WECHAT_ILINK_ENABLED: 'true', WECHAT_ILINK_APPID: 'a' }),
-    ).toThrow(/必填/);
+  it('扫码使用用户授权凭据；启用webhook白名单仍必须有签名token', () => {
+    expect(parseWechatIlinkEnv({ WECHAT_ILINK_ENABLED: 'true' }).enabled).toBe(true);
+    expect(() => parseWechatIlinkEnv({ WECHAT_ILINK_ENABLED: 'true', WECHAT_ILINK_ALLOWED_IPS: '127.0.0.1' })).toThrow(/WECHAT_ILINK_TOKEN/);
   });
 
   it('enabled=true 且关键项齐全 → 通过；IP 白名单解析', () => {

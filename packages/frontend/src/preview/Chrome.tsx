@@ -39,7 +39,21 @@ function AccountActions({ children }: { children: ReactNode }) {
       : <DropdownMenuLabel>{child}</DropdownMenuLabel>;
   });
 }
-export function Shell({ page, children, studioName, displayName = '教师', accountActions }: { page: string; children: ReactNode; studioName: string; displayName?: string; accountActions?: ReactNode }) {
+export function Shell({
+  page,
+  children,
+  studioName,
+  displayName = '教师',
+  accountActions,
+  previewNotice = false,
+}: {
+  page: string;
+  children: ReactNode;
+  studioName: string;
+  displayName?: string;
+  accountActions?: ReactNode;
+  previewNotice?: boolean;
+}) {
   const [compact, setCompact] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const title = nav.find(item => item.key === page)?.label ?? (page === 'captures' ? '待核对材料' : '工作空间');
@@ -49,7 +63,14 @@ export function Shell({ page, children, studioName, displayName = '教师', acco
       <div className="studio-sidebar-bottom"><Separator /><div className="studio-identity"><span className="studio-avatar">{displayName.slice(0, 1)}</span><span><strong>{displayName}</strong><small>个人教师工作空间</small></span></div>
       <Button className="studio-collapse" variant="ghost" onClick={() => setCompact(value => !value)} aria-label={compact ? '展开导航' : '收起导航'} aria-expanded={!compact}>{compact ? <PanelLeftOpen /> : <><PanelLeftClose /><span>收起侧栏</span></>}</Button></div>
     </aside>
-    <div className="studio-body"><header className="studio-topbar">
+    <div className="studio-body">
+      {previewNotice && (
+        <aside className="preview-demo-notice" role="note" aria-label="合成预览说明">
+          <strong>合成预览，刷新后重置</strong>
+          <span>改动只在此预览中生效，不会真实保存或发送业务数据。</span>
+        </aside>
+      )}
+      <header className="studio-topbar">
       <div className="studio-breadcrumb"><Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetTrigger asChild><Button variant="ghost" size="icon" className="studio-mobile-menu" aria-label="打开导航"><Menu /></Button></SheetTrigger><SheetContent side="left" className="studio-mobile-sheet" aria-describedby="navigation-description"><SheetTitle className="sr-only">工作空间导航</SheetTitle><SheetDescription id="navigation-description" className="sr-only">选择要打开的教师工作页面。</SheetDescription><Brand studioName={studioName} /><Navigation page={page} onNavigate={() => setMobileOpen(false)} /></SheetContent></Sheet><span className="studio-breadcrumb-root">工作空间</span><span className="studio-breadcrumb-slash">/</span><strong>{title}</strong></div>
       <div className="studio-topbar-end"><span className="studio-private-label">个人空间</span>{accountActions ? <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" className="studio-account-button" aria-label="账号菜单"><span className="studio-avatar small">{displayName.slice(0, 1)}</span><span>{displayName}</span><ChevronDown size={14} /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="studio-account-menu"><DropdownMenuLabel>我的账号</DropdownMenuLabel><DropdownMenuSeparator /><div className="studio-account-actions"><AccountActions>{accountActions}</AccountActions></div></DropdownMenuContent></DropdownMenu> : <span className="studio-avatar small" aria-label={displayName}>{displayName.slice(0, 1)}</span>}</div>
     </header><main className={`preview-main studio-main${page === 'agent' ? ' studio-main-assistant' : ''}`} id="workspace-content">{children}</main></div>

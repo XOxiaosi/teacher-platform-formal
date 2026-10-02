@@ -106,6 +106,8 @@ function faultingClient(kind: 'audit' | 'db', executed: string[]): PrismaClient 
 
 async function expectRolledBack(studentId: string, pendingActionId: string) {
   expect(await prisma.payment.count({ where: { teacherId: TEACHER } })).toBe(0);
+  expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: TEACHER, studentId } })).toBe(0);
+  expect(await prisma.conversationTurn.count({ where: { eventKey: `pending-action-result:${pendingActionId}` } })).toBe(0);
   expect(await prisma.changeLog.count({
     where: { teacherId: TEACHER, source: 'agent-confirmed' },
   })).toBe(0);
@@ -124,6 +126,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await prisma.changeLog.deleteMany();
   await prisma.pendingAction.deleteMany();
+  await prisma.conversationTurn.deleteMany();
   await prisma.conversation.deleteMany();
   await prisma.payment.deleteMany();
   await prisma.student.deleteMany();

@@ -113,23 +113,16 @@ describe('装配：未启用（env 缺省）零破坏', () => {
 });
 
 describe('装配：启用（WECHAT_ILINK_ENABLED=true）挂载可达', () => {
-  it('qrcode/callback/message 端点真实 HTTP 可达', async () => {
+  it('连接端点要求平台登录，消息端点按原签名与白名单接收', async () => {
     setWechatEnv(WECHAT_ENV);
     const app = createApp(prisma, { localSafeMode: false });
 
-    // qrcode → 200 state 签发
-    const qrcode = await request(app).get('/api/v1/auth/wechat/qrcode');
-    expect(qrcode.status).toBe(200);
-    expect(qrcode.body.ok).toBe(true);
-    expect(typeof qrcode.body.data.state).toBe('string');
-    expect(qrcode.body.data.qrContent).toContain(encodeURIComponent(qrcode.body.data.state));
-
-    // callback（W0 code 交换未接 → accepted:false 静默；端点可达 200）
-    const callback = await request(app)
-      .post('/api/v1/auth/wechat/callback')
-      .send({ state: qrcode.body.data.state, code: 'smoke-code', ...signedMessageFields() });
-    expect(callback.status).toBe(200);
-    expect(callback.body.data.accepted).toBe(false);
+    // Authentication is checked before contacting the real QR provider.
+    const qrcode = await request(app).post('/api/v1/auth/wechat/qrcode');
+    expect(qrcode.status).toBe(401);
+    expect(qrcode.body.ok).toBe(false);
+    const connection = await request(app).get('/api/v1/auth/wechat/connection');
+    expect(connection.status).toBe(401);
 
     // message（验签 + IP 白名单）→ accepted（未绑定：入队后 worker 挂起）
     const body = messageBody();
@@ -198,11 +191,10 @@ describe('进程级 smoke（真实入口 + 优雅退出含 wechat 组件）', ()
       const healthy = await waitForHttp(() => fetch(`${base}/api/v1/health/live`, { signal: AbortSignal.timeout(500) }), 10_000);
       expect(healthy).toBe(true);
 
-      const qrcode = await fetch(`${base}/api/v1/auth/wechat/qrcode`);
-      expect(qrcode.status).toBe(200);
-      const payload = await qrcode.json() as { ok?: boolean; data?: { state?: string } };
-      expect(payload.ok).toBe(true);
-      expect(typeof payload.data?.state).toBe('string');
+      const qrcode = await fetch(`${base}/api/v1/auth/wechat/qrcode`, { method: 'POST' });
+      expect(qrcode.status).toBe(401);
+      const payload = await qrcode.json() as { ok?: boolean };
+      expect(payload.ok).toBe(false);
 
       // SHUTDOWN_PROBE_MS 触发优雅退出（含 wechat runtime.stop 钩子）→ exit 0
       const exitCode = await waitForExit(child, 10_000);

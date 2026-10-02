@@ -3,3 +3,28 @@
 @import "./preview-components.css";
 @import "./preview-responsive.css";
 @import "../design-system/shell.css";
+
+.preview-demo-notice {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 8px clamp(12px, 3vw, 24px);
+  border-bottom: 1px solid #e6d9b8;
+  border-left: 4px solid #a87513;
+  background: #fff8e8;
+  color: #4d4536;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.preview-demo-notice strong {
+  color: #76520c;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.preview-demo-notice span {
+  min-width: 0;
+}

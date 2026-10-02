@@ -72,7 +72,7 @@ export function WechatFeedbackInbox({ actions }: { actions: PreviewActions }) {
   }, [selected?.id]);
 
   if (actions.connected) {
-    return <section className="wechat-feedback-inbox" id="wechat-feedback-inbox" aria-labelledby="wechat-feedback-title"><div className="wechat-feedback-heading"><div><p className="wechat-feedback-eyebrow">来自微信</p><h2 id="wechat-feedback-title">微信学生反馈</h2></div><Badge variant="outline">通道尚未接入</Badge></div><Card className="wechat-feedback-unavailable"><CardContent><p>微信学生反馈通道尚未接入当前工作台，暂无法读取或核对消息。</p><small>你仍可查看已有待核对材料；微信连接后收到的学生情况将在这里展示。</small><div className="wechat-feedback-unavailable-actions"><Button asChild variant="outline" size="sm"><a href="#/settings/wechat">查看微信连接</a></Button><Button asChild variant="outline" size="sm"><a href="#/captures">查看已有待核对材料</a></Button></div></CardContent></Card></section>;
+    return <section className="wechat-feedback-inbox" id="wechat-feedback-inbox" aria-labelledby="wechat-feedback-title"><div className="wechat-feedback-heading"><div><p className="wechat-feedback-eyebrow">来自微信</p><h2 id="wechat-feedback-title">微信学生反馈</h2></div></div><Card className="wechat-feedback-unavailable"><CardContent><p>连接微信后，可在私聊中录入学生情况，并按回复中的操作编号核对确认。</p><small>保存成功的记录可在对应学生档案中查看；本页不展示微信私聊消息列表。</small><div className="wechat-feedback-unavailable-actions"><Button asChild variant="outline" size="sm"><a href="#/settings/wechat">查看微信连接</a></Button><Button asChild variant="outline" size="sm"><a href="#/students">查看学生档案</a></Button><Button asChild variant="outline" size="sm"><a href="#/captures">查看已有待核对材料</a></Button></div></CardContent></Card></section>;
   }
 
   return <section className="wechat-feedback-inbox" id="wechat-feedback-inbox" aria-labelledby="wechat-feedback-title">

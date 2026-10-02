@@ -23,6 +23,14 @@ describe('isolated preview behaviors', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('clearly labels the whole independent preview as reset-only and non-persistent', () => {
+    route('#/today');
+    render(<PreviewApp />);
+    const notice = screen.getByRole('note', { name: '合成预览说明' });
+    expect(notice).toHaveTextContent('合成预览，刷新后重置');
+    expect(notice).toHaveTextContent('不会真实保存或发送业务数据');
+  });
+
   it('requires explicit confirmation before completing a schedule', () => {
     route('#/schedules');
     render(<PreviewApp />);

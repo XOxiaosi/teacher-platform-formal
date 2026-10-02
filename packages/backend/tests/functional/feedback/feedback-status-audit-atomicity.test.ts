@@ -121,6 +121,7 @@ async function expectRolledBack(feedbackId: string, pendingActionId: string) {
     where: { teacherId: TEACHER, targetId: feedbackId, source: 'agent-confirmed' },
   })).toBe(0);
   expect((await prisma.pendingAction.findUniqueOrThrow({ where: { id: pendingActionId } })).status).toBe('pending');
+  expect(await prisma.conversationTurn.count({ where: { teacherId: TEACHER, eventKey: `pending-action-result:${pendingActionId}` } })).toBe(0);
 }
 
 beforeAll(async () => {
@@ -135,6 +136,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await prisma.changeLog.deleteMany();
   await prisma.pendingAction.deleteMany();
+  await prisma.conversationTurn.deleteMany();
   await prisma.conversation.deleteMany();
   await prisma.parentFeedback.deleteMany();
   await prisma.student.deleteMany();

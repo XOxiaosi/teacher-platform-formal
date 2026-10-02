@@ -406,6 +406,7 @@ describe('Agent payments.create 可信确认 workflow（P29-W1）', () => {
     });
     const first = await confirmPending(runtime);
     expect(first.ok).toBe(true);
+    expect(await prisma.conversationTurn.count({ where: { eventKey: `pending-action-result:${runtime.pending.id}` } })).toBe(1);
     const payment = await prisma.payment.findFirstOrThrow({ where: { teacherId: TEACHER } });
     await prisma.lessonLedgerEntry.delete({ where: { paymentId: payment.id } });
 
@@ -414,5 +415,7 @@ describe('Agent payments.create 可信确认 workflow（P29-W1）', () => {
     expect(replay).toMatchObject({ ok: false, error: { code: 'INTERNAL_ERROR', message: '待确认操作执行失败' } });
     expect(await prisma.payment.count({ where: { teacherId: TEACHER } })).toBe(1);
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: TEACHER } })).toBe(0);
+    expect(await prisma.conversationTurn.count({ where: { eventKey: `pending-action-result:${runtime.pending.id}` } })).toBe(1);
+    expect(await prisma.changeLog.count({ where: { teacherId: TEACHER, source: 'agent-confirmed' } })).toBe(1);
   });
 });

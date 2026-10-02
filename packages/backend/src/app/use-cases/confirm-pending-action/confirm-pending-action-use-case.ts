@@ -20,33 +20,27 @@ export function createConfirmPendingActionUseCase(
       const transactionResult = await options.transaction.run<ConfirmTransactionOutcome>(
         async (context) => {
           const { pendingActions, registry, paymentReceipts, memberZeroReceipts } = context;
-          // 先按 teacher 读取状态。仅已消费的 payments.create 才能重建既有成功回执；
-          // 其他动作、取消/过期/执行中状态仍走原 claim 状态机，不能因此放宽。
+          // 按 teacher 读取状态。持久回执可重放，但不能绕过支付账本和零扣课记录的完整性校验。
           const existing = await pendingActions.getOwned({
             pendingActionId: input.pendingActionId,
             teacherId: input.teacherId,
           });
           if (!existing.ok) return existing;
           if (existing.value.status === 'consumed') {
+            let verifiedReceipt;
+            if (existing.value.actionName === 'payments.create') {
+              verifiedReceipt = await paymentReceipts.findPaymentCreateReceipt({
+                teacherId: input.teacherId, pendingActionId: existing.value.id,
+              });
+              if (!verifiedReceipt) return err(internalError('待确认操作执行失败'));
+            } else if (existing.value.actionName === 'lessons.backfillMemberZero') {
+              verifiedReceipt = await memberZeroReceipts.findMemberZeroReceipt(existing.value);
+              if (!verifiedReceipt) return err(internalError('待确认操作执行失败'));
+            }
             const receipt = await context.wechatReceipts.find({ conversationId: existing.value.conversationId, pendingActionId: existing.value.id });
             if (receipt) return ok({ kind: 'confirmed', value: { pendingAction: existing.value, result: receipt } });
             if (input.source === 'wechat') return err(internalError('微信确认结果暂不可回读'));
-          }
-          if (existing.value.status === 'consumed' && existing.value.actionName === 'payments.create') {
-            const receipt = await paymentReceipts.findPaymentCreateReceipt({
-              teacherId: input.teacherId,
-              pendingActionId: existing.value.id,
-            });
-            if (!receipt) return err(internalError('待确认操作执行失败'));
-            return ok({
-              kind: 'confirmed',
-              value: { pendingAction: existing.value, result: receipt },
-            });
-          }
-          if (existing.value.status === 'consumed' && existing.value.actionName === 'lessons.backfillMemberZero') {
-            const receipt = await memberZeroReceipts.findMemberZeroReceipt(existing.value);
-            if (!receipt) return err(internalError('待确认操作执行失败'));
-            return ok({ kind: 'confirmed', value: { pendingAction: existing.value, result: receipt } });
+            if (verifiedReceipt) return ok({ kind: 'confirmed', value: { pendingAction: existing.value, result: verifiedReceipt } });
           }
 
           const databaseNow = await pendingActions.getDatabaseNow();

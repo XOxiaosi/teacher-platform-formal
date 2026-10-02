@@ -1,0 +1,52 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WechatConnection } from './WechatConnection';
+const api = vi.hoisted(() => ({ get: vi.fn(), begin: vi.fn(), poll: vi.fn(), cancel: vi.fn(), unbind: vi.fn() }));
+vi.mock('../api/wechat', () => ({ getWechatConnection: api.get, beginWechatConnection: api.begin,
+  pollWechatConnection: api.poll, cancelWechatConnection: api.cancel, unbindWechatConnection: api.unbind }));
+beforeEach(() => {
+  vi.useFakeTimers(); vi.resetAllMocks();
+  api.get.mockResolvedValue({ available: true, status: 'disconnected', bound: false });
+  api.begin.mockResolvedValue({ state: 'state-a', qrContent: 'https://weixin.qq.com/provider-content', expiresInMs: 10000 });
+  api.poll.mockResolvedValue({ status: 'pending', bound: false }); api.cancel.mockResolvedValue({ cancelled: true }); api.unbind.mockResolvedValue({ unbound: true });
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+async function flush() { await act(async () => { await Promise.resolve(); }); }
+async function advance(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
+describe('formal WeChat connection', () => {
+  it('shows provider QR and scan confirmation states; does not manufacture success', async () => {
+    render(<WechatConnection />); await flush();
+    fireEvent.click(screen.getByRole('button', { name: '打开连接二维码' })); await flush();
+    expect(screen.getByTitle('使用手机微信扫描连接二维码')).toBeInTheDocument();
+    expect(screen.queryByText('已连接')).not.toBeInTheDocument();
+    api.poll.mockResolvedValueOnce({ status: 'scanned', bound: false }); await advance(300);
+    expect(screen.getByText('等待手机确认')).toBeInTheDocument();
+    api.poll.mockResolvedValueOnce({ status: 'connecting', bound: true }); await advance(2000);
+    expect(screen.getByText('正在连接')).toBeInTheDocument();
+    api.poll.mockResolvedValueOnce({ status: 'connected', bound: true }); await advance(2000);
+    expect(screen.getByText('已连接')).toBeInTheDocument(); expect(screen.queryByTitle('使用手机微信扫描连接二维码')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/测试版|演示|模拟/);
+  });
+  it('continues reading a restored connecting state without a QR attempt', async () => {
+    api.get.mockResolvedValueOnce({ available: true, status: 'connecting', bound: true }).mockResolvedValue({ available: true, status: 'connected', bound: true });
+    render(<WechatConnection />); await flush(); expect(screen.getByText('正在连接')).toBeInTheDocument();
+    await advance(2000); expect(screen.getByText('已连接')).toBeInTheDocument(); expect(api.poll).not.toHaveBeenCalled();
+  });
+  it('waits for server unbind confirmation and preserves the bound state on failure', async () => {
+    api.get.mockResolvedValue({ available: true, status: 'connected', bound: true }); api.unbind.mockRejectedValue(new Error('解除失败'));
+    render(<WechatConnection />); await flush(); fireEvent.click(screen.getByRole('button', { name: '解除关联' }));
+    expect(api.unbind).not.toHaveBeenCalled(); fireEvent.click(screen.getByRole('button', { name: '确认解除关联' })); await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('解除失败'); expect(screen.getByText('已连接')).toBeInTheDocument();
+  });
+  it('cancels the server attempt and ignores late scan results', async () => {
+    let resolve!: (result: unknown) => void; api.poll.mockImplementation(() => new Promise(done => { resolve = done; }));
+    render(<WechatConnection />); await flush(); fireEvent.click(screen.getByRole('button', { name: '打开连接二维码' })); await flush(); await advance(300);
+    fireEvent.click(screen.getByRole('button', { name: '取消连接' })); await flush();
+    await act(async () => { resolve({ status: 'connected', bound: true }); });
+    expect(api.cancel).toHaveBeenCalledWith('state-a'); expect(screen.queryByText('已连接')).not.toBeInTheDocument();
+  });
+  it('shows unavailable state without a QR or disabled placeholder connection', async () => {
+    api.get.mockResolvedValue({ available: false, status: 'unavailable', bound: false }); render(<WechatConnection />); await flush();
+    expect(screen.getByText('暂不可用')).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '打开连接二维码' })).not.toBeInTheDocument();
+  });
+});

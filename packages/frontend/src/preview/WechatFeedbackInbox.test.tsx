@@ -83,16 +83,19 @@ describe('微信学生反馈收件区', () => {
     expect(pendingBadge(1)).toBeInTheDocument();
   });
 
-  it('正式连接没有微信 DTO 时如实说明暂无法读取，不注入合成样例', () => {
+  it('正式页面指向实际私聊确认和学生档案，不推断微信状态或注入合成样例', () => {
     const data = { ...createDemoData(), wechatFeedbacks: undefined };
     const actions: PreviewActions = {
       connected: true, data, setData: vi.fn(), ui: {}, setUi: vi.fn(), open: vi.fn(), close: vi.fn(), toast: vi.fn(),
       complete: vi.fn(), saveSchedule: vi.fn(), cancelSchedule: vi.fn(), saveRule: vi.fn(), replaceRuleFrom: vi.fn(), setRuleEnabled: vi.fn(), addPayment: vi.fn(),
     };
     render(<WechatFeedbackInbox actions={actions} />);
-    expect(screen.getByText(/暂无法读取或核对消息/)).toBeInTheDocument();
+    expect(screen.getByText(/按回复中的操作编号核对确认/)).toBeInTheDocument();
+    expect(screen.getByText(/本页不展示微信私聊消息列表/)).toBeInTheDocument();
+    expect(screen.queryByText('通道尚未接入')).not.toBeInTheDocument();
     expect(screen.queryByText(/项待核对/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '查看微信连接' })).toHaveAttribute('href', '#/settings/wechat');
+    expect(screen.getByRole('link', { name: '查看学生档案' })).toHaveAttribute('href', '#/students');
     expect(screen.getByRole('link', { name: '查看已有待核对材料' })).toHaveAttribute('href', '#/captures');
   });
 });

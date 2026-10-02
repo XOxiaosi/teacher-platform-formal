@@ -187,7 +187,7 @@ describe('P5.2 PendingAction API 契约', () => {
     });
   });
 
-  it('confirm 忽略客户端重提参数，只执行数据库参数；重复确认返回 409', async () => {
+  it('confirm 忽略客户端重提参数，只执行数据库参数；重复确认返回原回执且不重复写入', async () => {
     const fixture = await seedPending();
     const url = `/api/v1/pending-actions/${fixture.pending.id}/confirm`;
 
@@ -207,13 +207,9 @@ describe('P5.2 PendingAction API 契约', () => {
     });
     expect((await prisma.student.findUniqueOrThrow({ where: { id: fixture.student.id } })).currentStatus).toBe('paused');
     expect(await prisma.changeLog.count({ where: { targetId: fixture.student.id } })).toBe(1);
-    expect(repeated).toEqual({
-      status: 409,
-      body: {
-        ok: false,
-        error: { code: 'ALREADY_CONSUMED', message: '待确认操作已被占用或消费' },
-      },
-    });
+    expect(repeated).toEqual(confirmed);
+    expect(await prisma.conversationTurn.count({ where: { conversationId: fixture.conversation.id,
+      eventKey: `pending-action-result:${fixture.pending.id}` } })).toBe(1);
   });
 
   it('业务 client 带全局 changelog extension 时，confirmation 仍走 raw Prisma 且只写一条日志', async () => {

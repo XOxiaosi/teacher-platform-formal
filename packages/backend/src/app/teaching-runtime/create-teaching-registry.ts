@@ -7,6 +7,7 @@ import { createFeedbackService } from '../../features/feedback/index.js';
 import type { FeedbackStatus } from '../../features/feedback/index.js';
 import { createStudentRecordsService } from '../../features/student-records/index.js';
 import { createLessonLedgerService } from '../../features/payments/index.js';
+import { createMemoService } from '../../features/memos/index.js';
 import { createAssembleParentFeedbackContextUseCase } from '../use-cases/assemble-parent-feedback-context/index.js';
 import { parsePageArg } from '../tools/tool-arg-parsers.js';
 
@@ -22,6 +23,21 @@ export function createTeachingRegistry(getClient: () => Promise<PrismaClient>) {
   const balance = createBalanceCalcUseCase({ getClient });
   const records = createStudentRecordsService({ getClient });
   const ledger = createLessonLedgerService({ getClient });
+  registry.register({
+    name: 'memos.list', description: '查询当前老师的待办与备忘编号、内容和状态；只读，供修改或完成前核对',
+    sideEffect: 'read', parameters: { type: 'object', additionalProperties: false,
+      properties: { status: { type: 'string', enum: ['active', 'done', 'archived'] },
+        page: { type: 'integer' }, pageSize: { type: 'integer' } } },
+  }, async (args, context) => {
+    const a = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
+    if (a.status !== undefined && a.status !== 'active' && a.status !== 'done' && a.status !== 'archived') {
+      return err(validationError('status 必须是 active/done/archived', 'status'));
+    }
+    const client = await getClient();
+    return createMemoService({ prisma: client, getClient }).listMemos({ teacherId: context.teacherId,
+      status: a.status as 'active' | 'done' | 'archived' | undefined,
+      page: parsePageArg(a.page), pageSize: parsePageArg(a.pageSize) });
+  });
   registry.register({
     name: 'students.balance', description: '查询学生当前课时余额，以正式账本为准；不扣课',
     sideEffect: 'read', parameters: {

@@ -27,7 +27,7 @@ test('unknown/new/removed model or field cannot silently enter or disappear from
   assert.throws(() => validateExportPolicy(models, duplicate), /SAFETY_BLOCK/);
 });
 test('credentials and worker authority tokens are explicitly excluded, including encrypted provider keys', () => {
-  for (const [name, field] of [['TeacherRegistry', 'passwordHash'], ['ProviderConfig', 'apiKeyEnc'], ['TaskRuntime', 'leaseToken'], ['CaptureDeletionReceipt', 'claimToken']]) {
+  for (const [name, field] of [['TeacherRegistry', 'passwordHash'], ['ProviderConfig', 'apiKeyEnc'], ['ChannelIdentity', 'sessionCiphertext'], ['TaskRuntime', 'leaseToken'], ['CaptureDeletionReceipt', 'claimToken']]) {
     assert.ok(EXPORT_POLICY[name].exclude.includes(field));
     const changed = structuredClone(EXPORT_POLICY);
     changed[name].exclude = changed[name].exclude.filter(value => value !== field);

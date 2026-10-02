@@ -1,4 +1,6 @@
 import type { Prisma } from '@prisma/client';
+import type { FieldCipher } from '../../shared/field-encryption/index.js';
+import { createSchedulingCommandExecutor } from './scheduling-command-executor.js';
 import { err, internalError, notFound, ok, validationError } from '@teacher-platform/contracts';
 import { createScheduleService } from '../../features/scheduling/index.js';
 import { createStudentService, type StudentStatus } from '../../features/students/index.js';
@@ -44,7 +46,7 @@ function studentStatus(value: unknown): value is StudentStatus {
   return value === 'active' || value === 'paused' || value === 'finished';
 }
 
-export function createDatabaseActionExecutors(tx: Prisma.TransactionClient): {
+export function createDatabaseActionExecutors(tx: Prisma.TransactionClient, cipher?: FieldCipher): {
   scheduleComplete: ConfirmableActionExecutor;
   scheduleCancel: ConfirmableActionExecutor;
   lessonUpdateStatus: ConfirmableActionExecutor;
@@ -89,7 +91,7 @@ export function createDatabaseActionExecutors(tx: Prisma.TransactionClient): {
 
   return {
     scheduleComplete: scheduleExecutor('completed'),
-    scheduleCancel: scheduleExecutor('cancelled'),
+    scheduleCancel: createSchedulingCommandExecutor(tx, 'cancel', scheduleExecutor('cancelled'), cipher),
 
     lessonUpdateStatus: {
       async execute(_input) {
