@@ -27,6 +27,9 @@ const MAX_TTL_SECONDS = 86_400;
 const MAX_ID_LENGTH = 128;
 const MAX_SUMMARY_LENGTH = 1_000;
 const MAX_PARAMETERS_LENGTH = 16_384;
+// A draft carries up to 100 versioned evidence snapshots, not just scalar edits.
+// Keep a separate bounded budget; other confirmation actions retain the smaller limit.
+const MAX_FEEDBACK_PARAMETERS_LENGTH = 65_536;
 const AGENDA_SOURCE_LIMIT = 500;
 const TARGET_TYPES = new Set<PendingActionTargetType>([
   'Student',
@@ -185,8 +188,10 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
       const inputError = validateInput(input);
       if (inputError) return err(inputError);
       const normalizedParameters = normalizeJson(input.parameters);
-      if (!normalizedParameters || canonicalJson(normalizedParameters).length > MAX_PARAMETERS_LENGTH) {
-        return err(validationError('parameters 不是有效 JSON 或超过长度限制', 'parameters'));
+      const maxLength = input.actionName === 'feedback.draft.create' ? MAX_FEEDBACK_PARAMETERS_LENGTH : MAX_PARAMETERS_LENGTH;
+      if (!normalizedParameters || canonicalJson(normalizedParameters).length > maxLength) {
+        return err(validationError(input.actionName === 'feedback.draft.create'
+          ? '反馈正文与依据内容过长，请缩小依据范围或分次整理' : 'parameters 不是有效 JSON 或超过长度限制', 'parameters'));
       }
 
       const conversation = await options.conversationOwner.getOwnedConversation({

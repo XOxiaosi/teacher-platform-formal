@@ -2,6 +2,7 @@ import { parseRfc3339Instant } from './rfc3339-instant.js';
 import type { EvidenceType, FeedbackEvidenceSnapshotInput } from './types.js';
 
 const VALID_EVIDENCE_TYPES: ReadonlySet<string> = new Set(['assessment', 'record', 'lesson']);
+export const MAX_FEEDBACK_EVIDENCE_ITEMS = 100;
 
 function isEvidenceType(value: unknown): value is EvidenceType {
   return typeof value === 'string' && VALID_EVIDENCE_TYPES.has(value);
@@ -13,8 +14,8 @@ export function validateEvidenceArray(
   if (!Array.isArray(evidence)) {
     return { ok: false, field: 'evidence', message: 'evidence 必须是数组' };
   }
-  if (evidence.length > 100) {
-    return { ok: false, field: 'evidence', message: 'evidence 条目过多' };
+  if (evidence.length > MAX_FEEDBACK_EVIDENCE_ITEMS) {
+    return { ok: false, field: 'evidence', message: `家长反馈最多使用 ${MAX_FEEDBACK_EVIDENCE_ITEMS} 条依据，请缩小课程或记录范围` };
   }
   for (let i = 0; i < evidence.length; i++) {
     const item = evidence[i] as Record<string, unknown>;

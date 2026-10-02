@@ -50,10 +50,6 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
     const now = await createDatabaseTrustedClock(db).now(); if (!now.ok) return now;
     const parsed = parseCreateCandidate(action, args, now.value); if (!parsed.ok) return parsed;
     const { kind, ...candidate } = parsed.value;
-    if (parsed.value.kind === 'student') {
-      const duplicate = await db.student.findFirst({ where: { teacherId, name: parsed.value.name, grade: parsed.value.grade }, select: { id: true } });
-      if (duplicate) return err(notFound('已有同名同年级学生，请先查看并核对现有档案'));
-    }
     const students = kind === 'schedule' ? await db.student.findMany({
       where: { teacherId, id: { in: (parsed.value as { participants: string[] }).participants } },
       orderBy: { id: 'asc' }, select: { id: true, name: true, updatedAtTs: true },
@@ -67,6 +63,13 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
       toolCallId: { startsWith: candidateKey } }, orderBy: { createdAtTs: 'desc' } });
     const reusable = previous.find(row => row.status === 'consumed'
       || row.status === 'executing' || (row.status === 'pending' && row.expiresAtTs > now.value));
+    // Replay a committed proposal before checking for a same-name student:
+    // the successful command itself created that student. New proposals still
+    // require duplicate checking, and confirmation rechecks atomically.
+    if (parsed.value.kind === 'student' && reusable?.status !== 'consumed') {
+      const duplicate = await db.student.findFirst({ where: { teacherId, name: parsed.value.name, grade: parsed.value.grade }, select: { id: true } });
+      if (duplicate) return err(notFound('已有同名同年级学生，请先查看并核对现有档案'));
+    }
     const toolCallId = reusable?.toolCallId ?? `${candidateKey}:${previous.length}`;
     const value = parsed.value;
     const summary = value.kind === 'student' ? `登记学生：${value.name}，${value.grade}${value.stageGoal ? `；阶段目标：${value.stageGoal}` : ''}`
