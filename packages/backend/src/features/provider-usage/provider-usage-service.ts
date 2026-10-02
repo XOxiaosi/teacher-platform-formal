@@ -12,6 +12,8 @@
 import type { PrismaClient } from '@prisma/client';
 import type { ChatMessage } from '../../shared/ai-client/types.js';
 import { estimateTokens } from '../../shared/agent-cost/agent-cost.js';
+import { summarizeUsageRows, type UsageQuality, type UsageSummaryRow } from './usage-summary.js';
+export type { UsageSummaryRow } from './usage-summary.js';
 
 export interface RecordUsageInput {
   teacherId: string;
@@ -31,18 +33,9 @@ export interface RecordUsageInput {
   sessionId?: string | null;
   eventKey?: string | null;
   outcome?: string | null;
-  usageStatus?: 'reported' | 'unknown' | null;
+  usageStatus?: 'reported' | 'estimated' | 'unknown' | null;
   synthetic?: boolean;
   requestAt?: Date;
-}
-
-export interface UsageSummaryRow {
-  providerName: string;
-  model: string;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  requests: number;
 }
 
 export interface UsageSummary {
@@ -50,6 +43,7 @@ export interface UsageSummary {
   to: string;
   totals: { promptTokens: number; completionTokens: number; totalTokens: number; requests: number };
   byProvider: UsageSummaryRow[];
+  quality: UsageQuality;
 }
 
 export interface ProviderUsageService {
@@ -69,6 +63,8 @@ export function createProviderUsageService(options: CreateProviderUsageServiceOp
   async function record(input: RecordUsageInput): Promise<void> {
     let promptTokens = input.promptTokens;
     let completionTokens = input.completionTokens;
+    const hasInputEvidence = promptTokens !== undefined || input.requestMessages !== undefined;
+    const hasOutputEvidence = completionTokens !== undefined || input.responseContent !== undefined;
 
     // 厂商未返回 usage → t48 estimateTokens 兜底估算
     if (promptTokens === undefined) {
@@ -94,7 +90,8 @@ export function createProviderUsageService(options: CreateProviderUsageServiceOp
       sessionId: input.sessionId ?? null,
       eventKey: input.eventKey ?? null,
       outcome: input.outcome ?? null,
-      usageStatus: input.usageStatus ?? null,
+      usageStatus: input.usageStatus ?? (input.promptTokens !== undefined && input.completionTokens !== undefined
+        ? 'reported' : hasInputEvidence && hasOutputEvidence ? 'estimated' : 'unknown'),
       synthetic: input.synthetic ?? false,
       requestAt: input.requestAt ?? new Date(),
     };
@@ -120,40 +117,7 @@ export function createProviderUsageService(options: CreateProviderUsageServiceOp
       orderBy: { requestAt: 'asc' },
     });
 
-    const byProviderMap = new Map<string, UsageSummaryRow>();
-    let totalPrompt = 0;
-    let totalCompletion = 0;
-
-    for (const row of rows) {
-      totalPrompt += row.promptTokens;
-      totalCompletion += row.completionTokens;
-      const key = `${row.providerName}|${row.model}`;
-      const entry = byProviderMap.get(key) ?? {
-        providerName: row.providerName,
-        model: row.model,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        requests: 0,
-      };
-      entry.promptTokens += row.promptTokens;
-      entry.completionTokens += row.completionTokens;
-      entry.totalTokens += row.promptTokens + row.completionTokens;
-      entry.requests += 1;
-      byProviderMap.set(key, entry);
-    }
-
-    return {
-      from: from.toISOString(),
-      to: to.toISOString(),
-      totals: {
-        promptTokens: totalPrompt,
-        completionTokens: totalCompletion,
-        totalTokens: totalPrompt + totalCompletion,
-        requests: rows.length,
-      },
-      byProvider: [...byProviderMap.values()].sort((a, b) => b.totalTokens - a.totalTokens),
-    };
+    return { from: from.toISOString(), to: to.toISOString(), ...summarizeUsageRows(rows) };
   }
 
   return { record, summary };

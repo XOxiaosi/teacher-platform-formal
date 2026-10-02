@@ -429,6 +429,10 @@ export interface UsageSummaryRow {
 
 /** GET /usage/summary?from&to 按教师聚合（owner 隔离）。 */
 export interface UsageSummary {
+  quality?: {
+    reportedRequests: number; estimatedRequests: number; unknownRequests: number; unclassifiedRequests: number;
+    failedRequests: number; cancelledRequests: number; unsettledRequests: number; syntheticRequests: number;
+  };
   from: string;
   to: string;
   totals: {

@@ -234,7 +234,7 @@ describe('connected workspace server-backed writes', () => {
     await waitFor(() => expect(mock.ledger.mock.calls.length).toBeGreaterThan(before));
   });
   it.each([
-    ['available', '教学 AI 已启用'], ['unavailable', '服务暂不可用'], ['test_only', '真实模型未启用'],
+    ['available', '教学 AI 已启用'], ['unavailable', '服务暂不可用'], ['test_only', '教学 AI 暂未启用'],
   ])('shows the server capability %s without exposing provider credentials to teachers', async (runtimeAvailability, label) => {
     mock.availability.mockResolvedValue({ runtimeAvailability });
     location.hash = '#/settings/models';

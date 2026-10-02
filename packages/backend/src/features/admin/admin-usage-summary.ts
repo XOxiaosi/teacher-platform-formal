@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { err, internalError, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { dbNotReadyError, type OverviewError } from './teacher-overview.js';
+import { summarizeUsageRows, type UsageQuality } from '../provider-usage/usage-summary.js';
 
 /**
  * 平台级用量总览（P8 第六批 t28，设计 p7-admin-panel-design.md §6 / 远期「用量费用看板」）。
@@ -38,6 +39,7 @@ export interface AdminUsageSummary {
   teacherId?: string;
   totals: { promptTokens: number; completionTokens: number; totalTokens: number; requests: number };
   byProvider: AdminUsageSummaryRow[];
+  quality: UsageQuality;
 }
 
 export type AdminUsageSummaryResult = Result<AdminUsageSummary, OverviewError>;
@@ -70,40 +72,10 @@ export async function getAdminUsageSummary(
       orderBy: { requestAt: 'asc' },
     });
 
-    const byProviderMap = new Map<string, AdminUsageSummaryRow>();
-    let totalPrompt = 0;
-    let totalCompletion = 0;
-
-    for (const row of rows) {
-      totalPrompt += row.promptTokens;
-      totalCompletion += row.completionTokens;
-      const key = `${row.providerName}|${row.model}`;
-      const entry = byProviderMap.get(key) ?? {
-        providerName: row.providerName,
-        model: row.model,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        requests: 0,
-      };
-      entry.promptTokens += row.promptTokens;
-      entry.completionTokens += row.completionTokens;
-      entry.totalTokens += row.promptTokens + row.completionTokens;
-      entry.requests += 1;
-      byProviderMap.set(key, entry);
-    }
-
     return ok({
-      from: range.value.from.toISOString(),
-      to: range.value.to.toISOString(),
+      from: range.value.from.toISOString(), to: range.value.to.toISOString(),
       ...(input.teacherId !== undefined && input.teacherId !== '' ? { teacherId: input.teacherId } : {}),
-      totals: {
-        promptTokens: totalPrompt,
-        completionTokens: totalCompletion,
-        totalTokens: totalPrompt + totalCompletion,
-        requests: rows.length,
-      },
-      byProvider: [...byProviderMap.values()].sort((a, b) => b.totalTokens - a.totalTokens),
+      ...summarizeUsageRows(rows),
     });
   } catch (error) {
     if (error instanceof Error && /database|connection|ECONNREFUSED|does not exist/i.test(error.message)) {

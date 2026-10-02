@@ -29,6 +29,17 @@ beforeEach(() => {
 });
 
 describe('AdminUsagePage（/admin/usage 平台级用量费用看板）', () => {
+  it('shows unknown zero-token executions as incomplete usage rather than zero cost', async () => {
+    vi.mocked(adminUsageApi.getAdminUsageSummary).mockResolvedValue({
+      ...emptySummary, totals: { ...emptySummary.totals, requests: 1 },
+      quality: { reportedRequests: 0, estimatedRequests: 0, unknownRequests: 1, unclassifiedRequests: 0,
+        failedRequests: 0, cancelledRequests: 0, unsettledRequests: 1, syntheticRequests: 0 },
+    });
+    render(<AdminUsagePage />);
+    expect(await screen.findByText(/未知用量不能视为零成本/)).toBeInTheDocument();
+    expect(screen.getByText(/用量未知 1 次/)).toBeInTheDocument();
+    expect(screen.queryByText('该时段平台暂无用量数据。')).not.toBeInTheDocument();
+  });
   it('渲染 totals 卡片 + byProvider 明细 + 时段按钮（默认全平台 30d）', async () => {
     render(<AdminUsagePage />);
 

@@ -62,7 +62,7 @@ export function AdminUsagePage() {
       <header className="page-hero">
         <p className="eyebrow">后台管理 · 用量</p>
         <h2>用量费用看板</h2>
-        <p>平台级 LLM 用量总览（ProviderUsage 共享库跨教师聚合）：按时间段与单教师钻取，查看 token 消耗与请求量。</p>
+        <p>按时间和教师查看模型用量。未知或估算用量单独说明，失败与取消的请求也可能产生费用。</p>
       </header>
 
       <div className="page-card admin-usage-card">
@@ -119,6 +119,12 @@ export function AdminUsagePage() {
 
         {!loading && !error && summary && (summary.totals.totalTokens > 0 || summary.totals.requests > 0) ? (
           <>
+            <p>以下为已记录用量；费用尚未核算，不能将 Token 数量直接作为账单金额。</p>
+            {summary.quality ? <div className="admin-usage-quality">
+              <p>模型已报告 {summary.quality.reportedRequests} 次 · 估算 {summary.quality.estimatedRequests} 次 · 用量未知 {summary.quality.unknownRequests} 次 · 历史来源未分类 {summary.quality.unclassifiedRequests} 次</p>
+              {summary.quality.unknownRequests + summary.quality.unclassifiedRequests > 0 && <p role="status">部分用量尚未核实，当前总数可能不完整，未知用量不能视为零成本。</p>}
+              <p>失败 {summary.quality.failedRequests} 次 · 取消 {summary.quality.cancelledRequests} 次 · 结果待核对 {summary.quality.unsettledRequests} 次</p>
+            </div> : <p role="status">统计来源尚未分类，当前数字不能直接作为费用依据。</p>}
             <div className="admin-usage-metrics">
               <UsageMetric label="总 Token" value={summary.totals.totalTokens} />
               <UsageMetric label="输入 Token" value={summary.totals.promptTokens} />

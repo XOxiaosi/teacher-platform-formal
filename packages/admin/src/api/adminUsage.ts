@@ -19,6 +19,10 @@ export interface AdminUsageSummaryRow {
 }
 
 export interface AdminUsageSummary {
+  quality?: {
+    reportedRequests: number; estimatedRequests: number; unknownRequests: number; unclassifiedRequests: number;
+    failedRequests: number; cancelledRequests: number; unsettledRequests: number; syntheticRequests: number;
+  };
   from: string;
   to: string;
   /** 单教师过滤回显（缺省 undefined = 全平台） */

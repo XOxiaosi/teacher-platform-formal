@@ -27,6 +27,7 @@
 | 微信连接和渠道一致性 | F05、F06、F13、F16 | `features/wechat/wechat-connection-service.ts`、`wechat-session-runtime.ts`、`app/composition/wechat-assembly.ts`、`app/teaching-runtime/wechat-teaching-task-agent.ts`、教师端 `connected/WechatConnection.tsx` | 登录会话绑定、加密凭据、独立消息连接；同一教学任务与私聊精确确认；拒绝群聊 | 微信 connection/session/repository、确认路由、mount-smoke 及教师端交互测试；真实 iLink 扫码与私聊另行验收 |
 | 管理、用量、帮助和运行保障 | F17、F18、F19、F20 | `packages/admin/`、`packages/ops/`、`deploy/`、`compose.yaml` | 管理接口、健康检查、审计和持久卷 | admin、ops、deployment-config 测试与部署后健康检查 |
 | 桌面安装与设备接续 | F15 | `packages/frontend/build/desktop-assets.mjs`、`build/teacher-worker.js`、`src/app/desktop-app.ts`、`connected/DesktopAppSettings.tsx` | 生产构建 manifest、PNG 图标、网络导航离线提示；`#/settings/desktop` 安装与主动更新；无业务缓存或自动重试 | `scripts/desktop-app.test.mjs`、desktop-app/DesktopAppSettings 测试、生产浏览器检查；Windows 11 原生安装另验收 |
+| 用量事实与统计可信度 | F17 | `features/provider-usage/usage-summary.ts`、`provider-usage-service.ts`、`features/admin/admin-usage-summary.ts`、教师端 `connected/TeacherUsage.tsx`、管理端 `pages/AdminUsagePage.tsx` | 教师/管理员统计复用，保留已报告/估算/未知/未分类与失败结果，合成用量不混入；费用与额度另按配置实现 | provider-usage、admin-usage-summary、TeacherUsage/AdminUsagePage 测试；未知0计数不表示无费用 |
 
 ## BUG-004 第一闭环变更地图
 

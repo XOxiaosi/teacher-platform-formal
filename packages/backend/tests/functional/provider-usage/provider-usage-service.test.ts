@@ -55,6 +55,7 @@ describe('provider-usage 服务：采集落库', () => {
     expect(row.completionTokens).toBe(50);
     expect(row.providerConfigId).toBe('cfg-deleted-later');
     expect(row.estimatedCostUsd).toBeNull(); // 阶段一不估费
+    expect(row.usageStatus).toBe('reported');
   });
 
   it('无厂商 usage → estimateTokens 兜底（请求消息 + 响应 content）', async () => {
@@ -76,6 +77,21 @@ describe('provider-usage 服务：采集落库', () => {
     // join('\n') 分隔符按 other 字符计 ceil(1/4)=1 → 2+1+6=9
     expect(row.promptTokens).toBe(9);
     expect(row.completionTokens).toBe(4);
+    expect(row.usageStatus).toBe('estimated');
+  });
+
+  it('仅有一侧用量证据时保留未知，不把缺失的另一侧估算成零成本', async () => {
+    const teacherId = await createTeacher('usage-partial');
+    for (const input of [{ promptTokens: 9 }, { responseContent: '部分回复' }, {}]) {
+      await service.record({ teacherId, providerName: 'deepseek', model: 'deepseek-chat', ...input });
+    }
+    const rows = await prisma.providerUsage.findMany({ where: { teacherId } });
+    createdUsageIds.push(...rows.map(row => row.id));
+    expect(rows).toHaveLength(3);
+    expect(rows.every(row => row.usageStatus === 'unknown')).toBe(true);
+    const summary = await service.summary(teacherId, new Date(0), new Date('2100-01-01'));
+    expect(summary.quality.unknownRequests).toBe(3);
+    expect(summary.quality.estimatedRequests).toBe(0);
   });
 
   it('providerConfigId 删除后置 null 保留用量（无 FK 不阻塞）', async () => {
