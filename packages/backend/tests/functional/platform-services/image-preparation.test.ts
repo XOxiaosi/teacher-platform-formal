@@ -17,6 +17,29 @@ async function createPatternPng(width: number, height: number): Promise<Buffer> 
 }
 
 describe('OCR image preparation', () => {
+  it('preserves 16-bit pixel depth when yielding PNG tiles', async () => {
+    const width = 3;
+    const height = 2;
+    const sourcePixels = Uint16Array.from([
+      0x1234, 0xabcd, 0x55aa, 0x89ab, 0xcdef, 0x4371,
+      0x9abc, 0x7654, 0xfe12, 0x1023, 0x8877, 0x6543,
+      0xdead, 0xbeef, 0x1357, 0x2468, 0x9876, 0xfedc,
+    ]);
+    const content = await sharp(sourcePixels, {
+      raw: { width, height, channels: 3 },
+    }).toColourspace('rgb16').png().toBuffer();
+    expect((await sharp(content).metadata()).depth).toBe('ushort');
+    const sourcePixels16 = await sharp(content).toColourspace('rgb16').raw({ depth: 'ushort' }).toBuffer();
+
+    const prepared = await prepareOcrImage({ content, mimeType: 'image/png' });
+    const iterator = prepared.tiles();
+    const { value: tile, done } = await iterator.next();
+    expect(done).toBe(false);
+    expect((await sharp(tile!.content).metadata()).depth).toBe('ushort');
+    const decodedTile = await sharp(tile!.content).toColourspace('rgb16').raw({ depth: 'ushort' }).toBuffer();
+    expect(decodedTile).toEqual(sourcePixels16);
+  });
+
   it('lazily yields lossless PNG tiles in row-major order with full overlapping coverage', async () => {
     const content = await createPatternPng(11, 9);
     const original = Buffer.from(content);
@@ -86,9 +109,9 @@ describe('OCR image preparation', () => {
     expect(actual.data).toEqual(expected.data);
   });
 
-  it('rejects unsupported HEIC, mismatched MIME, corrupt bytes, and source pixel limits explicitly', async () => {
+  it('rejects unsupported MIME, mismatched content, corrupt bytes, and source pixel limits explicitly', async () => {
     const png = await createPatternPng(3, 2);
-    await expect(prepareOcrImage({ content: Buffer.from('heic'), mimeType: 'image/heic' }))
+    await expect(prepareOcrImage({ content: Buffer.from('not a supported image'), mimeType: 'image/tiff' }))
       .rejects.toMatchObject({ code: 'unsupported_format' });
     await expect(prepareOcrImage({ content: png, mimeType: 'image/jpeg' }))
       .rejects.toMatchObject({ code: 'mime_type_mismatch' });

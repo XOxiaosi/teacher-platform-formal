@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { decodeHeicToPng, HeicDecodeError } from './heic-decoder.js';
 
 /**
  * Image preparation built on sharp 0.35.5 (Apache-2.0). Its platform libvips
@@ -14,7 +15,7 @@ export const DEFAULT_OCR_MAX_TILE_BYTES = 32 * 1024 * 1024;
 export const DEFAULT_OCR_MAX_INPUT_PIXELS = 268_402_689;
 export const MAX_OCR_TILE_SIDE = 8192;
 
-export type SupportedOcrImageMimeType = 'image/jpeg' | 'image/png';
+export type SupportedOcrImageMimeType = 'image/jpeg' | 'image/png' | 'image/heic' | 'image/heif';
 
 export type ImagePreparationErrorCode =
   | 'invalid_image'
@@ -131,10 +132,11 @@ function axisTileStart(index: number, count: number, length: number, tileExtent:
 }
 
 /**
- * Inspects a single JPEG/PNG and returns a lazy, row-major full-coverage tile plan.
+ * Inspects a single JPEG/PNG/HEIC and returns a lazy, row-major full-coverage tile plan.
  * EXIF orientation is applied before crop coordinates are calculated. Each tile
- * is encoded as lossless PNG and is never resized; unsupported HEIC and resource
- * limit failures are explicit so the caller can preserve and report the original.
+ * is encoded as lossless PNG and is never resized. HEIC/HEIF decoding requires
+ * the pinned local libheif/libde265 runtime; unsupported page/sequence and
+ * resource-limit failures are explicit so the caller can preserve the original.
  */
 export async function prepareOcrImage(
   input: ImagePreparationInput,
@@ -149,20 +151,37 @@ export async function prepareOcrImage(
     throw new ImagePreparationError('invalid_image', '图片 MIME 类型缺失或无效；原件未修改');
   }
   const declaredMime = input.mimeType.trim().toLowerCase();
-  if (declaredMime !== 'image/jpeg' && declaredMime !== 'image/png') {
-    throw new ImagePreparationError('unsupported_format', '图片预处理当前只支持 JPEG/PNG；HEIC 尚未配置安全、可复现的解码器');
+  const isHeic = declaredMime === 'image/heic' || declaredMime === 'image/heif';
+  if (declaredMime !== 'image/jpeg' && declaredMime !== 'image/png' && !isHeic) {
+    throw new ImagePreparationError('unsupported_format', '图片预处理当前只支持 JPEG、PNG 和 HEIC/HEIF');
+  }
+
+  let sourceContent = input.content;
+  let expectedFormat: string;
+  if (isHeic) {
+    try {
+      const decoded = await decodeHeicToPng(input.content, { maxPixels: options.maxInputPixels });
+      sourceContent = decoded.content;
+      expectedFormat = 'png';
+    } catch (error) {
+      if (error instanceof HeicDecodeError) {
+        throw new ImagePreparationError(error.code, error.message, { cause: error });
+      }
+      throw new ImagePreparationError('tile_processing_failed', 'HEIC图片预处理失败；原件未修改', { cause: error });
+    }
+  } else {
+    expectedFormat = declaredMime === 'image/jpeg' ? 'jpeg' : 'png';
   }
 
   let metadata: sharp.Metadata;
   try {
     // Read only container metadata first, then enforce our own pixel limit so the
     // caller receives the stable pixel_limit_exceeded error before decode starts.
-    metadata = await sharp(input.content).metadata();
+    metadata = await sharp(sourceContent).metadata();
   } catch (error) {
     throw new ImagePreparationError('invalid_image', '图片格式或元数据无法读取；原件未修改', { cause: error });
   }
 
-  const expectedFormat = declaredMime === 'image/jpeg' ? 'jpeg' : 'png';
   if (metadata.format !== expectedFormat) {
     throw new ImagePreparationError('mime_type_mismatch', '图片内容格式与声明的 MIME 类型不一致；原件未修改');
   }
@@ -212,9 +231,13 @@ export async function prepareOcrImage(
           const widthOfTile = Math.min(tileWidth, width - left);
           let encoded: { data: Buffer; info: sharp.OutputInfo };
           try {
-            encoded = await sharp(input.content, { limitInputPixels: options.maxInputPixels })
+            const pipeline = sharp(sourceContent, { limitInputPixels: options.maxInputPixels })
               .rotate()
-              .extract({ left, top, width: widthOfTile, height: heightOfTile })
+              .extract({ left, top, width: widthOfTile, height: heightOfTile });
+            // libvips otherwise emits 8-bit PNG by default, silently discarding
+            // precision from 10/12-bit HEIC decoded into 16-bit PNG.
+            if (metadata.depth === 'ushort') pipeline.toColourspace('rgb16');
+            encoded = await pipeline
               .png({ compressionLevel: 6, adaptiveFiltering: false })
               .toBuffer({ resolveWithObject: true });
           } catch (error) {

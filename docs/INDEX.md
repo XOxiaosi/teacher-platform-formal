@@ -77,6 +77,7 @@ A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 - 教师端 `connected/assistant/confirmation-actions.ts` 集中维护已支持确认动作的名称、结果入口与有效期判断，供单卡、会话点击与批量确认共用；原组件测试负责未知动作、过期、取消、目标类型及真实页面入口，业务写入权限仍由后端确认流程核验。
 - `app/composition/platform-services-assembly.ts` 负责正式/本地模式与媒体服务装配；`features/provider-usage/ocr-budget-runner.ts` 复用平台持久额度包住每次图片请求，避免在共享基础适配器中混入业务数据库。验证：`functional/composition/local-safe-platform-services.test.ts`、`functional/provider-usage/ocr-budget-runner.test.ts`；`ocr-tiled-budget-integration.test.ts` 额外贯通实际分片与PG持久预算，验证后续片失败不漏记费用/不交付部分结果，供应商回包为合成。
 - `shared/platform-services/ocr/deepseek.ts` 仅处理官方图片协议与可信用量解析；`functional/platform-services/deepseek-ocr.test.ts` 验证本地拦截、协议、失败与用量证据，不调用真实供应商。
+- `shared/platform-services/ocr/heic-decoder.ts` 负责HEIC单张静态图片的本机预检、受限子进程解码和临时文件清理，再交现有 `image-preparation.ts` 完整分片；`packages/backend/native/heic/` 单独保存原生预检源、依赖版本/哈希/许可说明及Windows/Linux构建脚本，不承载图片管理或新的产品需求。进程异常由 `functional/platform-services/heic-decoder.test.ts` 覆盖；真实原生样本与各平台构建证据在PROJECT_LOG，替代进程不能冒充原生解码验证。
 - `packages/ops/tests/restore-admin-authority.test.mjs` 专门覆盖管理员角色/会话撤销在备份恢复后不复活；媒体与教学资料恢复仍在现有 `restore-privacy.test.mjs`，不另建状态账本。
 - `packages/ops/lib/restore-derived-privacy.mjs` 明确处理草稿、沟通回执和审计副本的当前权威覆盖，并核对历史报告及证据指纹；单独于基础来源删除集合执行，避免恢复独立删除的派生内容。`restore-derived-privacy.test.mjs` 用隔离数据库和加密合成资料验证删除重放、跨教师拒绝、事务回滚、历史证据和中断作业。
 - `shared/platform-services/ocr/image-preparation.ts` 负责 JPEG/PNG 的 EXIF 方向与全覆盖重叠分片，和供应商请求、业务保存分离；Sharp 原生依赖及 HEIC 支持状态以实际实现和 PROJECT_LOG 为准。
@@ -100,6 +101,8 @@ A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 - `evidence/project-history/` 保存带哈希的压缩原文与恢复清单；使用 `scripts/read-project-history.mjs` 读取，不直接编辑压缩内容。
 - 新日志和截图放入已忽略的 `.local/debug/<BUG-ID>/`，一次性脚本放入 `.local/tmp/`。
 - 不新建 status、handoff、fix、final 或 v2 文档副本；同一问题沿用 `PROJECT_LOG.md` 的 BUG 编号。
+
+反馈保存与历史视图的共享类型在 `packages/frontend/src/contracts/feedback-lifecycle.ts`，使正式 HTTP 客户端与独立预览复用同一数据契约，预览无需依赖 API 模块；该文件不引入新业务能力。
 
 ## 验证入口
 

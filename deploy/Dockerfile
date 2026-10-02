@@ -1,21 +1,27 @@
 FROM node:22.19.0-bookworm-slim AS build
 WORKDIR /app
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates openssl \
+    && apt-get install -y --no-install-recommends ca-certificates openssl build-essential cmake ninja-build pkg-config curl zip unzip git python3 \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --global npm@10.9.2
 COPY . .
 RUN npm ci --no-audit --no-fund && npm run build
+RUN HEIC_NATIVE_OUTPUT=/opt/heic bash packages/backend/native/heic/build-linux.sh
 
 FROM node:22.19.0-bookworm-slim AS backend
 WORKDIR /app
 ENV NODE_ENV=production
+ENV HEIC_NATIVE_DIR=/opt/heic
+# Read-only export is restricted to this Compose service and database; destructive
+# ops commands retain their independent local-only connection guard.
+ENV OPS_EXPORT_DATABASE_MODE=compose
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates openssl \
+    && apt-get install -y --no-install-recommends ca-certificates openssl postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/packages ./packages
 COPY --from=build /app/package.json ./package.json
+COPY --from=build /opt/heic /opt/heic
 EXPOSE 3001
 CMD ["node", "packages/backend/dist/index.js"]
 
@@ -46,6 +52,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=dsh-runtime /opt/dsh /opt/dsh
 COPY --from=build /app/scripts/dsh-teaching-host.ts ./scripts/dsh-teaching-host.ts
+COPY --from=build /app/scripts/dsh-host-budget.ts ./scripts/dsh-host-budget.ts
 
 FROM nginx:alpine AS web
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

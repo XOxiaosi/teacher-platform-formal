@@ -73,3 +73,15 @@ test('WeChat deployment opt-in enables authenticated teacher binding without emb
   assert.doesNotMatch(overlay, /(?:BOT_TOKEN|ENCRYPTION_KEY|DATABASE_URL):/);
   assert.match(read('compose.yaml'), /WECHAT_ILINK_ENABLED: "false"/);
 });
+
+test('AI bridge sibling runtime modules are included in the deployment image', () => {
+  const dockerfile = read('deploy/Dockerfile');
+  const bridge = read('scripts/dsh-teaching-host.ts');
+  const siblings = [...bridge.matchAll(/from ['"]\.\/(.+)\.js['"]/g)].map(match => match[1]);
+  assert.ok(siblings.length > 0);
+  for (const sibling of siblings) {
+    assert.ok(read(`scripts/${sibling}.ts`).length > 0);
+    assert.ok(dockerfile.includes(`COPY --from=build /app/scripts/${sibling}.ts ./scripts/${sibling}.ts`),
+      `AI bridge dependency is missing from the image: ${sibling}`);
+  }
+});

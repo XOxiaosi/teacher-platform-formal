@@ -124,7 +124,7 @@ describe('DeepSeek OCR adapter', () => {
     await expect(adapter.ocr(request)).rejects.toThrow('settlement unavailable');
   });
 
-  it('没有 key、额度上下文或受支持的 JPEG/PNG 时不调用预算 hook 或供应商', async () => {
+  it('没有 key、额度上下文或受支持的图片 MIME 时不调用预算 hook 或供应商', async () => {
     const runBudgeted = vi.fn(budgetRunner());
     const fetchImpl = vi.fn(async () => response(successPayload()));
     const adapter = createDeepSeekOcrAdapter({ apiKey: '  ', runBudgeted, fetchImpl });
@@ -135,8 +135,8 @@ describe('DeepSeek OCR adapter', () => {
     const configured = createDeepSeekOcrAdapter({ apiKey: 'key', runBudgeted, fetchImpl });
     await expect(configured.ocr({ ...request, budgetContext: undefined })).rejects.toMatchObject({ kind: 'invalid_request' });
     await expect(configured.ocr({ ...request, mimeType: 'image/jpeg' })).rejects.toMatchObject({ kind: 'invalid_request' });
-    await expect(configured.ocr({ ...request, mimeType: 'image/heic' })).rejects.toMatchObject({
-      kind: 'invalid_request', status: 415, message: expect.stringContaining('HEIC/HEIF 解码尚未启用'),
+    await expect(configured.ocr({ ...request, mimeType: 'image/tiff' })).rejects.toMatchObject({
+      kind: 'invalid_request', status: 415, message: expect.stringContaining('HEIC/HEIF 图片'),
     });
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(runBudgeted).not.toHaveBeenCalled();

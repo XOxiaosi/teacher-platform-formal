@@ -36,14 +36,12 @@ function validateImage(input: OcrRequest): void {
     throw providerError('invalid_request', 400, '图片内容为空或无效', false);
   }
   if (typeof input.mimeType !== 'string') {
-    throw providerError('invalid_request', 415, 'DeepSeek OCR 当前适配仅接受内容与格式相符的 JPEG/PNG 图片', false);
+    throw providerError('invalid_request', 415, 'DeepSeek OCR 当前适配仅接受内容与格式相符的 JPEG、PNG 或 HEIC/HEIF 图片', false);
   }
   const mimeType = input.mimeType.trim().toLowerCase();
-  if (mimeType === 'image/jpeg' || mimeType === 'image/png') return;
-  if (mimeType === 'image/heic' || mimeType === 'image/heif') {
-    throw providerError('invalid_request', 415, 'HEIC/HEIF 解码尚未启用；当前只处理 JPEG/PNG，原件未修改', false);
-  }
-  throw providerError('invalid_request', 415, 'DeepSeek OCR 当前适配仅接受内容与格式相符的 JPEG/PNG 图片', false);
+  if (mimeType === 'image/jpeg' || mimeType === 'image/png'
+    || mimeType === 'image/heic' || mimeType === 'image/heif') return;
+  throw providerError('invalid_request', 415, 'DeepSeek OCR 当前适配仅接受内容与格式相符的 JPEG、PNG 或 HEIC/HEIF 图片', false);
 }
 
 function providerErrorForPreparation(error: ImagePreparationError): ProviderError {
@@ -153,7 +151,7 @@ async function callDeepSeek(
 }
 
 /**
- * JPEG/PNG DeepSeek adapter. It auto-orients and processes row-major overlapping
+ * JPEG/PNG/HEIC DeepSeek adapter. It auto-orients and processes row-major overlapping
  * tiles, each through a distinct invocation of the injected budget runner. Any
  * failed tile rejects the full OCR result; prior physical calls stay settled.
  * This factory is intentionally not registered in the default-off platform facade.
