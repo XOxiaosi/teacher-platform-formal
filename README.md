@@ -29,6 +29,14 @@ npm run test:governance
 
 正式网页需登录；`/preview.html` 是独立合成体验，不代表真实业务保存。运行时接入、可用能力和真实验收见项目日志，不在本文件维护另一份状态。
 
+### 安装到桌面与手机
+
+正式生产构建提供可安装网页应用（PWA），使用现有账号和同一服务器。教师从“设置 → 设备与应用”查看安装、更新和卸载说明；支持的 Edge/Chrome 会提供安装入口，手机可添加到主屏幕。首次安装依赖受信任的 HTTPS（本机回环开发地址除外）；未经设备信任的自签证书不满足正式安装条件，不应绕过浏览器安全提示。应用商店发布与独立原生安装包不包含在此实现中。
+
+应用联网打开时读取最新页面；等待中的更新由教师保存当前编辑后主动重新打开。服务工作线程只为无法连接的首页导航提供无业务资料的离线提示，不缓存教师 API、媒体、账号或聊天，不排队重试业务写入，也不自动刷新其他窗口。关闭应用窗口不代表退出账号；使用账号菜单退出。卸载设备上的应用不删除服务器上的教学资料。
+
+实现复用浏览器标准能力，没有新增运行依赖；安装行为参考 [Microsoft Edge 官方 PWA 文档](https://learn.microsoft.com/en-us/microsoft-edge/progressive-web-apps/ux)，更新生命周期参考 [web.dev 更新说明](https://web.dev/learn/pwa/update)（核对 2026-10-02）。没有复制第三方实现；构建时生成的书本图标由本项目绘制。Windows 11 真实安装、启动、退出、升级和卸载的验收状态以 PROJECT_LOG 为准。
+
 ### 黑苹果 Docker 部署
 
 生产容器配置位于 `compose.yaml` 与 `deploy/`。部署前在源码根目录准备权限受限的 `.env`，至少包含 `WEB_PORT`、`POSTGRES_PASSWORD`、`ACTION_TOKEN_SECRET`、`ENCRYPTION_KEY`、`MEDIA_ENCRYPTION_KEY`、`PROVIDER_KEY_ENCRYPTION_KEY`、`ADMIN_EMAIL` 和 `ADMIN_PASSWORD_HASH`；绝不复制本地 `.env`、`.data`、真实教师数据库或平台模型凭据。首次部署在空白 PostgreSQL 上执行已有迁移，不运行合成账号/学生 seed。Nginx 通过 HTTPS 服务教师端 `/` 和管理端 `/admin/`，证书仅由部署主机保管；自签证书首次访问时浏览器会提示信任。数据库只在 Compose 私有网络开放，数据库和媒体文件均保存于持久卷，模型与微信默认关闭。

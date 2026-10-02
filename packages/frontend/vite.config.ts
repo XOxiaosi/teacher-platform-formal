@@ -2,9 +2,10 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
+import { desktopAssets } from './build/desktop-assets.mjs';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), desktopAssets()],
   resolve: { alias: { '@': resolve(import.meta.dirname, 'src') } },
   build: {
     rollupOptions: {

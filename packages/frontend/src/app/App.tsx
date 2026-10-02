@@ -4,8 +4,9 @@ import { LoginPage } from './LoginPage';
 import { AcceptInvitationPage } from './AcceptInvitationPage';
 import { ConnectedWorkspace } from '../connected/ConnectedWorkspace';
 import './auth-shell.css';
+import { DesktopNetworkNotice } from '../connected/DesktopAppSettings';
 
-export function App() { return <TeacherProvider><AuthGate /></TeacherProvider>; }
+export function App() { return <TeacherProvider><DesktopNetworkNotice /><AuthGate /></TeacherProvider>; }
 
 function AuthGate() {
   const auth = useAuth();

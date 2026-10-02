@@ -26,6 +26,7 @@
 | 正式 AI 助手和确认写入 | F03、F04、F07、F10、F11、F12、F13、F18 | `app/teaching-runtime/`、`app/confirmation/`、`app/composition/real-dsh-config.ts`、教师端 `connected/assistant/` | `/teaching-runtime`、教学任务接口、DSH 工具协议、确认卡；BUG-004 整批提案及 A03 日常数据提案 | teaching-runtime、confirmation、DSH 协议、`teaching-proposals.test.ts` 及 AssistantWorkspace/TurnContent 测试 |
 | 微信连接和渠道一致性 | F05、F06、F13、F16 | `features/wechat/wechat-connection-service.ts`、`wechat-session-runtime.ts`、`app/composition/wechat-assembly.ts`、`app/teaching-runtime/wechat-teaching-task-agent.ts`、教师端 `connected/WechatConnection.tsx` | 登录会话绑定、加密凭据、独立消息连接；同一教学任务与私聊精确确认；拒绝群聊 | 微信 connection/session/repository、确认路由、mount-smoke 及教师端交互测试；真实 iLink 扫码与私聊另行验收 |
 | 管理、用量、帮助和运行保障 | F17、F18、F19、F20 | `packages/admin/`、`packages/ops/`、`deploy/`、`compose.yaml` | 管理接口、健康检查、审计和持久卷 | admin、ops、deployment-config 测试与部署后健康检查 |
+| 桌面安装与设备接续 | F15 | `packages/frontend/build/desktop-assets.mjs`、`build/teacher-worker.js`、`src/app/desktop-app.ts`、`connected/DesktopAppSettings.tsx` | 生产构建 manifest、PNG 图标、网络导航离线提示；`#/settings/desktop` 安装与主动更新；无业务缓存或自动重试 | `scripts/desktop-app.test.mjs`、desktop-app/DesktopAppSettings 测试、生产浏览器检查；Windows 11 原生安装另验收 |
 
 ## BUG-004 第一闭环变更地图
 
