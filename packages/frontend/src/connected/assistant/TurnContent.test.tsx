@@ -119,6 +119,29 @@ describe('assistant turn presentation', () => {
     expect(document.body.textContent).not.toContain('student-private-id');
   });
 
+  it('hides internal read outputs and presents a successful write as an outcome without its raw tool payload', () => {
+    const tool = {
+      id: 'tool-private', conversationId: 'conversation-1', kind: 'tool' as const, toolCallId: 'private-call',
+      toolName: 'students.create', displayName: '工具返回', sideEffect: 'read' as const, status: 'success' as const,
+      inputSummary: { privateId: 'private-input' }, resultSummary: '{"studentId":"private-id","debug":"internal-result"}',
+      references: [{ type: 'Student' as const, id: 'private-id', label: '查看学生', route: '/students/private-id' }],
+      error: null, createdAt: '2026-10-03T00:00:00Z',
+    };
+    const view = render(<TurnContent turn={tool} />);
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+    view.rerender(<TurnContent turn={{ ...tool, sideEffect: 'create' }} />);
+    expect(screen.getByText('操作已完成，请查看相关资料核对结果。')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '查看学生' })).toHaveAttribute('href', '#/students/private-id');
+    expect(document.body.textContent).not.toMatch(/private-|internal-result|工具返回|students.create/);
+    view.rerender(<TurnContent turn={{ ...tool, sideEffect: 'create', status: 'failed' }} />);
+    expect(screen.queryByText(/操作已完成/)).not.toBeInTheDocument();
+    view.rerender(<TurnContent turn={{ ...tool, sideEffect: 'create', toolName: 'students.create.prepare' }} />);
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+    expect(screen.queryByText(/操作已完成/)).not.toBeInTheDocument();
+    view.rerender(<TurnContent turn={{ ...tool, sideEffect: 'create', resultSummary: '[已保存] 学生资料已登记。' }} />);
+    expect(screen.getByText('[已保存] 学生资料已登记。')).toBeInTheDocument();
+  });
+
   it('routes confirmed payment and memo receipts to existing workspace pages', () => {
     render(<TurnContent turn={{
       id: 'confirmation-result', conversationId: 'conversation-1', kind: 'tool', toolCallId: '',

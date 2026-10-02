@@ -23,6 +23,7 @@ export type CompletionRecord = { id: string; scheduleId: string; studentId: stri
 export type ScheduleRevision = { id: string; scheduleId: string; changedAt: string; before: Schedule; after: Schedule };
 export type DemoData = {
   businessDate?: string;
+  refreshedAt?: string;
   students: Student[]; schedules: Schedule[]; recurrenceRules: RecurrenceRule[]; payments: Payment[];
   memos: Memo[]; feedbacks: Feedback[]; wechatFeedbacks?: WechatFeedback[]; completionRecords: CompletionRecord[]; scheduleRevisions?: ScheduleRevision[]; studioName: string;
   settings?: { modelChoice?: string; wechatChannel?: string };

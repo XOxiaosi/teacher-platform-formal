@@ -61,13 +61,13 @@ describe('formal account profile and page feedback entry', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '账号菜单' })).toHaveTextContent('原姓名'));
 
     fireEvent.change(input, { target: { value: '新姓名' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存姓名' }));
-    await screen.findByText('姓名已保存，并已读取保存结果。');
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }));
+    await screen.findByText('账号资料已保存，并已读取保存结果。');
 
     await waitFor(() => expect(screen.getByRole('button', { name: '账号菜单' })).toHaveTextContent('新姓名'));
     expect(document.querySelector('.studio-identity strong')).toHaveTextContent('新姓名');
     expect(screen.getByText('teacher@example.test')).toBeInTheDocument();
-    expect(mocks.updateDisplayName).toHaveBeenCalledWith({ displayName: '新姓名', expectedUpdatedAt: initialProfile.updatedAtTs });
+    expect(mocks.updateDisplayName).toHaveBeenCalledWith({ displayName: '新姓名', teachingSubject: '', expectedUpdatedAt: initialProfile.updatedAtTs });
     // One identity read by TeacherProvider and one by AccountProfile; applying the save receipt does not refresh or unmount the workspace.
     expect(mocks.me).toHaveBeenCalledTimes(2);
   });

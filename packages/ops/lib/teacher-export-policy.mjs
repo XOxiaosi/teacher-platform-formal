@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 
 export const EXPORT_POLICY = {
   TeacherRegistry: { source: 'account',
-    fields: ["id","email","displayName","status","databaseName","createdAtTs","updatedAtTs"],
+    fields: ["id","email","displayName","teachingSubject","status","databaseName","createdAtTs","updatedAtTs"],
     exclude: ["passwordHash"], relations: ["sessions","requirements","providerConfigs","providerUsages","channelIdentities"],
   },
   TeacherInvitation: { source: 'excluded',

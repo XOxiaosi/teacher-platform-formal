@@ -18,6 +18,8 @@ export function cancelPlannedSchedule(data: DemoData, target: Schedule): DemoDat
 }
 
 export function replaceRuleFrom(data: DemoData, ruleId: string, from: string, replacement: RecurrenceRule): DemoData {
+  const old = data.recurrenceRules.find((item) => item.id === ruleId);
+  const added = replacement.participants.filter((id) => old && !old.participants.includes(id));
   return {
     ...data,
     recurrenceRules: [...data.recurrenceRules.map((item) => item.id === ruleId ? truncateRule(item, from) : item), replacement],
@@ -27,7 +29,7 @@ export function replaceRuleFrom(data: DemoData, ruleId: string, from: string, re
       // replacement rule. Later exceptions retain their actual date/time and
       // lifecycle. Reattaching even completed/cancelled exceptions suppresses a
       // replacement projection at their original slot without altering history.
-      if (item.status === '已排期' && (item.recurrenceDay || item.day) === from) return {
+      if (item.status === '已排期' && (item.recurrenceDay || item.day) === from && !(added.length && replacement.startDate === from)) return {
         ...item,
         recurrenceRuleId: replacement.id,
         recurrenceDay: replacement.startDate,
@@ -39,6 +41,10 @@ export function replaceRuleFrom(data: DemoData, ruleId: string, from: string, re
         format: replacement.format,
         note: replacement.note,
       };
+      if (added.length && item.status === '已排期' && (!data.refreshedAt || new Date(`${item.day}T${item.start}:00+08:00`) > new Date(data.refreshedAt))) {
+        const participants = [...new Set([...item.participants, ...added])];
+        return { ...item, recurrenceRuleId: replacement.id, participants, format: participants.length > 1 ? '小班' : item.format };
+      }
       return { ...item, recurrenceRuleId: replacement.id };
     }),
   };

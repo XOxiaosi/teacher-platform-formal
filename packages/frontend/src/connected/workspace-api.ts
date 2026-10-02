@@ -2,8 +2,9 @@ import { apiRequest } from '../api/client';
 import { me } from '../api/auth';
 import type { LessonBalance, ListResult, MemoData, ParentFeedbackData, PaymentData, StudentData, StudentRecordItem } from '../api/types';
 import type { DemoData } from '../preview/data';
+import { isTeacherMemo } from '../shared/memo-visibility';
 
-export type ScheduleState = Pick<DemoData, 'schedules' | 'recurrenceRules' | 'scheduleRevisions' | 'completionRecords'>;
+export type ScheduleState = Pick<DemoData, 'schedules' | 'recurrenceRules' | 'scheduleRevisions' | 'completionRecords' | 'refreshedAt'>;
 type Preferences = { studioName: string; modelChoice: string; wechatChannel: string; updatedAtTs: string };
 export type WorkspaceState = { businessDate: string; preferences: Preferences | null; memos: MemoData[] };
 export type WorkspaceSnapshot = { data: DemoData; studentVersions: Record<string, string>; feedbackVersions: Record<string, string>; memoVersions: Record<string, string>; preferenceVersion: string | null };
@@ -51,7 +52,7 @@ export async function loadWorkspace(expectedTeacherId: string): Promise<Workspac
     data: { ...schedules, students: adapted, businessDate: workspace.businessDate,
       payments: payments.map((item) => ({ id: item.id, studentId: item.studentId, amount: item.amount, lessons: item.lessonCount, date: businessDate(item.paidAt) })),
       feedbacks: feedbacks.map((item) => ({ id: item.id, studentId: item.studentId, title: item.title, content: item.content, updatedAt: businessDate(item.updatedAt), version: item.updatedAt, sentAt: item.sentAt, status: item.status === 'archived' ? '已归档' : item.status === 'sent' ? '已发送' : item.status === 'reviewed' ? '已核对' : '草稿' })),
-      memos: workspace.memos.filter((memo) => memo.status !== 'archived' && memo.source !== 'daily-review').map((memo) => ({ id: memo.id, text: memo.content, done: memo.status === 'done' })),
+      memos: workspace.memos.filter((memo) => memo.status !== 'archived' && isTeacherMemo(memo)).map((memo) => ({ id: memo.id, text: memo.content, done: memo.status === 'done' })),
       studioName: workspace.preferences?.studioName || '教师工作室', settings: { modelChoice: workspace.preferences?.modelChoice || 'default', wechatChannel: workspace.preferences?.wechatChannel || 'personal' },
     },
     studentVersions: Object.fromEntries(students.map((item) => [item.id, item.updatedAt])),

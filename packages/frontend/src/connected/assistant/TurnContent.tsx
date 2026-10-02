@@ -138,6 +138,10 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
 }
 
 export function TurnContent({ turn, confirmation, testOnlyMode = false, demoMode = false }: { turn: AgentTurnDto; confirmation?: ConfirmationActionProps; testOnlyMode?: boolean; demoMode?: boolean }) {
+  if (turn.kind === 'tool' && (turn.status !== 'success' || turn.eventKind === 'task_state' || turn.toolName.endsWith('.prepare')
+    || (!['create', 'update', 'delete'].includes(turn.sideEffect) && turn.eventKind !== 'pending_action_confirmation_result'))) return null;
+  const resultSummary = turn.kind === 'tool' ? turn.resultSummary?.trim() : null;
+  const resultIsInternal = resultSummary && /^(?:\{|\[\s*[\[{"\d\]]|```|工具(?:返回|调用)|tool[_ .-]?(?:result|call)\b)/i.test(resultSummary);
   const presentation = turn.kind === 'assistant' ? turn.presentation : undefined;
   const presentationSummaryIsTurnContent = turn.kind === 'assistant' && presentation
     ? presentation.summary.trim() === turn.content.trim()
@@ -145,8 +149,7 @@ export function TurnContent({ turn, confirmation, testOnlyMode = false, demoMode
   return <article className={`assistant-turn assistant-turn-${turn.kind}`}>
     {(turn.kind === 'user' || turn.kind === 'assistant') && (turn.kind === 'assistant' ? <MarkdownContent content={turn.content} /> : <p>{turn.content}</p>)}
     {turn.kind === 'assistant' && <>{presentation && <><Separator className="assistant-turn-separator" /><Presentation document={presentation} showSummary={!presentationSummaryIsTurnContent} /></>}<References references={turn.references} /></>}
-    {turn.kind === 'tool' && (turn.resultSummary || turn.references.length > 0) && <div className="assistant-tool-result">{turn.resultSummary && <p>{turn.resultSummary}</p>}<References references={turn.references} studentLinkLabel /></div>}
-    {turn.kind === 'tool' && turn.status === 'failed' && !turn.resultSummary && <p className="assistant-turn-note" role="status">这次没有取得结果，可以调整要求后重试。</p>}
+    {turn.kind === 'tool' && (resultSummary || turn.references.length > 0) && <div className="assistant-business-result" aria-label="操作结果">{resultSummary && <p>{resultIsInternal ? '操作已完成，请查看相关资料核对结果。' : resultSummary}</p>}<References references={turn.references} studentLinkLabel /></div>}
     {turn.kind === 'error' && <p className="assistant-turn-note" role="status">{['查询步骤失败', '任务执行失败'].includes(turn.error.message) ? '本次有操作未完成，请核对已有结果后补充信息。' : `本次有操作未完成：${turn.error.message}`}</p>}
     {turn.kind === 'confirmation' && <ConfirmationContent turn={turn} action={confirmation} testOnlyMode={testOnlyMode} demoMode={demoMode} />}
     {['user', 'assistant'].includes(turn.kind) && <time className="assistant-turn-time" dateTime={turn.createdAt}>{formatDateTime(turn.createdAt)}</time>}

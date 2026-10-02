@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { StudentPages } from './Students';
 import { createDemoData } from './data';
@@ -32,5 +32,24 @@ describe('student detail record panel slot', () => {
     expect(screen.getByText('权威课时流水 s1')).toBeInTheDocument();
     expect(screen.queryByText(/完成课时记录/)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '历史完成' })).toBeInTheDocument();
+  });
+
+  it('omits missing location placeholders from completed history and keeps real locations and future summaries', () => {
+    const controls = actions();
+    const schedule = controls.data.schedules[0]!;
+    controls.data.schedules = [
+      { ...schedule, id: 'completed-placeholder', location: '地点待补充' },
+      { ...schedule, id: 'completed-empty', location: '  ' },
+      { ...schedule, id: 'completed-known', location: '工作室 A' },
+      { ...schedule, id: 'future-placeholder', status: '已排期', location: '地点待补充' },
+    ];
+    render(<StudentPages actions={controls} studentId="s1" />);
+    const history = screen.getByRole('heading', { name: '历史完成' }).parentElement!;
+    expect(history).not.toHaveTextContent('地点待补充');
+    expect(within(history).getAllByText(/^地点：/)).toHaveLength(1);
+    expect(within(history).getByText('地点：工作室 A')).toBeInTheDocument();
+    expect(within(history).getAllByRole('button', { name: '查看详情' })).toHaveLength(3);
+    const future = screen.getByRole('heading', { name: '未来排期' }).parentElement!;
+    expect(future).toHaveTextContent('地点：地点待补充');
   });
 });

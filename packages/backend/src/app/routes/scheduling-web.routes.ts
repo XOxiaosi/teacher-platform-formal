@@ -22,6 +22,12 @@ export function createSchedulingWebRouter(service: SchedulingWebService): Router
     const kind = body.kind;
     let result;
     switch (kind) {
+      case 'save-completed-schedule': {
+        const schedule = fields(body.schedule); const attendance = completionAttendance(body.attendance);
+        if (!schedule || !attendance) return sendTeacherError(res, validationError('补录完课必须包含课程、逐人出勤和余额快照', 'attendance'));
+        result = await service.saveCompletedOnce(teacher.value, { ...schedule, attendance, clientRequestId });
+        break;
+      }
       case 'save-schedule': {
         const schedule = fields(body.schedule); if (!schedule) return sendTeacherError(res, validationError('schedule 无效', 'schedule'));
         const before = fields(body.before);

@@ -63,6 +63,7 @@ export interface AuthTeacherData {
   id: string;
   email: string;
   displayName: string;
+  teachingSubject?: string | null;
   status: 'active' | 'disabled';
   createdAtTs: Date;
   updatedAtTs: Date;
@@ -87,6 +88,7 @@ export interface AuthService {
   updateOwnDisplayName(input: {
     teacherId: string;
     displayName: string;
+    teachingSubject?: string;
     expectedUpdatedAt: Date;
   }): Promise<Result<AuthTeacherData, CommonError>>;
   validateToken(token: string): Promise<Result<{ teacherId: string }, CommonError>>;
@@ -106,6 +108,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     email: string;
     passwordHash: string;
     displayName: string;
+    teachingSubject?: string | null;
     status: string;
     createdAtTs: Date;
     updatedAtTs: Date;
@@ -115,6 +118,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       id: record.id,
       email: record.email,
       displayName: record.displayName,
+      teachingSubject: record.teachingSubject ?? null,
       status: record.status === 'disabled' ? 'disabled' : 'active',
       createdAtTs: record.createdAtTs,
       updatedAtTs: record.updatedAtTs,
@@ -261,6 +265,10 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       if (Array.from(displayName).length > MAX_DISPLAY_NAME_LENGTH) {
         return err(validationError(`昵称不能超过 ${MAX_DISPLAY_NAME_LENGTH} 个字符`, 'displayName'));
       }
+      if (input.teachingSubject !== undefined && (typeof input.teachingSubject !== 'string'
+        || Array.from(input.teachingSubject.trim()).length > 80)) {
+        return err(validationError('任教科目必须为不超过 80 个字符的文字', 'teachingSubject'));
+      }
       if (!(input.expectedUpdatedAt instanceof Date) || Number.isNaN(input.expectedUpdatedAt.getTime())) {
         return err(validationError('资料版本无效', 'expectedUpdatedAt'));
       }
@@ -270,7 +278,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         if (!before) return err(notFound('教师不存在'));
         if (before.status !== 'active') return err(permissionDenied('账号未激活或已停用'));
         if (before.updatedAtTs.getTime() !== input.expectedUpdatedAt.getTime()) return err(versionConflict());
-        if (before.displayName === displayName) return ok(toTeacherData(before));
+        const teachingSubject = input.teachingSubject === undefined ? before.teachingSubject : input.teachingSubject.trim() || null;
+        if (before.displayName === displayName && before.teachingSubject === teachingSubject) return ok(toTeacherData(before));
 
         const nowResult = await clock.now();
         if (!nowResult.ok) return err(nowResult.error);
@@ -282,7 +291,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
 
         const updated = await prisma.teacherRegistry.updateMany({
           where: { id: input.teacherId, status: 'active', updatedAtTs: before.updatedAtTs },
-          data: { displayName, updatedAtTs },
+          data: { displayName, teachingSubject, updatedAtTs },
         });
         if (updated.count !== 1) {
           const current = await prisma.teacherRegistry.findUnique({

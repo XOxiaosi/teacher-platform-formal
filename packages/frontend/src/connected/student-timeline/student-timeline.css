@@ -7,13 +7,16 @@
 .student-timeline-caption, .student-timeline-count { margin: 6px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .student-timeline-count { margin: 22px 0 0; }
 .student-timeline-filters { display: grid; gap: 14px; margin-top: 20px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
+.student-timeline-filter-help { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.7; }
 .student-timeline-date-fields { display: flex; flex-wrap: wrap; gap: 12px; }
 .student-timeline-date-fields label { display: grid; gap: 5px; color: var(--foreground); font-size: 12px; font-weight: 600; }
 .student-timeline-date-fields input { min-height: 34px; border: 1px solid var(--border); border-radius: 7px; padding: 0 8px; background: var(--surface); color: var(--foreground); font: inherit; font-weight: 400; }
 .student-timeline-filters fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .student-timeline-filters legend { color: var(--foreground); font-size: 12px; font-weight: 600; }
 .student-timeline-filter-options { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 7px; }
-.student-timeline-filter-options label { display: inline-flex; align-items: center; gap: 6px; color: var(--foreground); font-size: 12px; }
+.student-timeline-filter-options label { display: inline-flex; align-items: center; min-height: 32px; gap: 6px; color: var(--foreground); font-size: 12px; cursor: pointer; }
+.student-timeline-filter-options input { accent-color: var(--primary-active); }
+.student-timeline-filter-options input:focus-visible { outline: 2px solid var(--primary-active); outline-offset: 3px; }
 .student-timeline-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .student-timeline-filter-actions button, .student-timeline-load-more { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--foreground); padding: 8px 12px; font: inherit; cursor: pointer; }
 .student-timeline-filter-actions button:first-child { border-color: var(--primary-active); background: var(--primary-active); color: white; }

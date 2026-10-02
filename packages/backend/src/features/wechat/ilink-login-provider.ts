@@ -39,6 +39,9 @@ export function createIlinkLoginProvider(options: { fetchImpl?: typeof fetch; ti
           'iLink-App-Id': 'bot', 'iLink-App-ClientVersion': String((2 << 16) | (4 << 8) | 9) },
         ...(method === 'POST' ? { body: JSON.stringify({ local_token_list: [] }) } : {}),
       });
+      // QR status is a long poll. A temporary gateway outage must not discard a
+      // still-valid scan; the connection service bounds retries by the QR TTL.
+      if (method === 'GET' && [502, 503, 504].includes(response.status)) return ok({ status: 'wait' });
       if (!response.ok) return err(internalError('微信连接服务暂时不可用，请稍后重试'));
       const body: unknown = await response.json();
       if (!body || typeof body !== 'object' || Array.isArray(body)) return err(internalError('微信连接服务返回异常，请重新连接'));
@@ -48,7 +51,7 @@ export function createIlinkLoginProvider(options: { fetchImpl?: typeof fetch; ti
       }
       return ok(data);
     } catch (error) {
-      if (method === 'GET' && error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) return ok({ status: 'wait' });
+      if (method === 'GET' && error instanceof Error && ['TimeoutError', 'AbortError', 'TypeError'].includes(error.name)) return ok({ status: 'wait' });
       // Never surface provider bodies, tokens, QR secrets or request URLs.
       return err(internalError('暂时无法连接微信，请检查网络后重试'));
     }

@@ -5,6 +5,7 @@ import { createFieldCipherFromEnv, decryptFieldValue, encryptFieldValue, type Fi
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { hasLessonOccurrenceConflict } from '../../shared/lesson-occurrence-conflict/index.js';
 import { replacementHasConflict } from './replacement-rule-conflict.js';
+import { addMembersToFutureOccurrences, memberAdditionBoundary } from './recurrence-membership.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 export type ScheduleFormat = '一对一' | '小班';
@@ -30,6 +31,7 @@ export interface RecurrenceRuleInput extends Omit<ScheduleFields, 'day'> { start
 export interface SchedulingCommandService {
   state(teacherId: string): Promise<Result<SchedulingState, CommonError>>;
   saveOnce(teacherId: string, input: ScheduleFields & { clientRequestId: string }): Promise<Result<SchedulingState, CommonError>>;
+  saveCompletedOnce(teacherId: string, input: ScheduleFields & { clientRequestId: string; attendance: SchedulingCompletionAttendance[] }): Promise<Result<SchedulingState, CommonError>>;
   saveOccurrence(teacherId: string, occurrenceId: string, input: ScheduleFields & { clientRequestId: string; expectedUpdatedAt?: string }): Promise<Result<SchedulingState, CommonError>>;
   createRule(teacherId: string, input: RecurrenceRuleInput & { clientRequestId: string }): Promise<Result<SchedulingState, CommonError>>;
   replaceRuleFrom(teacherId: string, ruleId: string, input: { fromDate: string; clientRequestId: string; rule: RecurrenceRuleInput; expectedUpdatedAt?: string }): Promise<Result<SchedulingState, CommonError>>;
@@ -207,6 +209,22 @@ export function createSchedulingCommandService(options: SchedulingCommandService
         return buildState(tx, teacherId);
       });
     },
+    async saveCompletedOnce(teacherId, input) {
+      return mutate(teacherId, input.clientRequestId, 'save-completed-schedule', input, async (tx) => {
+        const valid = await validateFields(tx, teacherId, input); if (!valid.ok) return valid;
+        const now = await createDatabaseTrustedClock(tx).now(); if (!now.ok) return now;
+        if (instant(input.day, input.end) > now.value) return err(validationError('只能补录已经结束的课程', 'end'));
+        const completedBefore = await tx.schedule.findFirst({ where: { teacherId, type: 'lesson', status: 'completed', scheduledStartTs: { lt: instant(input.day, input.end) }, scheduledEndTs: { gt: instant(input.day, input.start) } }, select: { id: true } });
+        if (completedBefore) return err(validationError('该时段已有已完成课程，请核对原记录，不能重复补录扣课', 'time'));
+        if (await conflictForOccurrence(tx, teacherId, input)) return err(validationError('该时段已有课程，请打开原课程核对完课', 'time'));
+        const completion = completionFor(tx);
+        if (!completion.completeLesson) return err(validationError('正式完课确认服务尚未配置'));
+        const row = await insertSchedule(tx, teacherId, input, { clientRequestId: input.clientRequestId });
+        const completed = await completion.completeLesson({ teacherId, scheduleId: row.id, attendance: input.attendance });
+        if (!completed.ok) return completed;
+        return buildState(tx, teacherId);
+      });
+    },
     async saveOccurrence(teacherId, occurrenceId, input) {
       return mutate(teacherId, input.clientRequestId, 'save-schedule-occurrence', { occurrenceId, input }, async (tx) => {
         const valid = await validateFields(tx, teacherId, input); if (!valid.ok) return valid;
@@ -245,6 +263,7 @@ export function createSchedulingCommandService(options: SchedulingCommandService
         const old = await tx.recurrenceRule.findFirst({ where: { id: ruleId, teacherId }, include: ruleInclude }); if (!old) return err(notFound('重复规则不存在'));
         if (!matchesVersion(old, input.expectedUpdatedAt)) return err(versionConflict());
         const valid = await validateRule(tx, teacherId, input.rule); if (!valid.ok) return valid;
+        const membership = await memberAdditionBoundary(tx, teacherId, old, input); if (!membership.ok) return membership;
         // `fromDate` is the original occurrence O.  A dragged recurring
         // course may land on a later day T, deliberately leaving O..T-1
         // unprojected; moving it backward would rewrite already-defined rule
@@ -268,7 +287,9 @@ export function createSchedulingCommandService(options: SchedulingCommandService
         if (input.rule.startDate !== input.fromDate && boundary?.status === 'cancelled') {
           return err(validationError('已取消课程不能拖动改期', 'fromDate'));
         }
-        const anchor = boundary && (boundary.status === 'planned' || boundary.status === 'extra') ? boundary : undefined;
+        const anchor = boundary && (boundary.status === 'planned' || boundary.status === 'extra')
+          && !(membership.value.added.length && input.rule.startDate === input.fromDate)
+          && (!membership.value.now || boundary.scheduledStartTs > membership.value.now) ? boundary : undefined;
         // Schedule has a (teacher, rule, recurrenceDay) uniqueness constraint.
         // An existing materialization at T cannot be merged safely: it may be
         // completed/cancelled, or have an independent exception payload.  Fail
@@ -301,6 +322,7 @@ export function createSchedulingCommandService(options: SchedulingCommandService
             recurrenceDay: dateOnly(input.rule.startDate),
           }, include: scheduleInclude });
         }
+        if (membership.value.now) await addMembersToFutureOccurrences(tx, teacherId, replacement.id, membership.value.added, membership.value.now);
         return buildState(tx, teacherId);
       });
     },

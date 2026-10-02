@@ -37,7 +37,8 @@ function isRuntimeStateMarker(turn: AgentTurnDto): boolean {
 function isVisibleBusinessOutcome(turn: AgentTurnDto): boolean {
   return turn.kind === 'tool'
     && turn.status === 'success'
-    && ['create', 'update', 'delete'].includes(turn.sideEffect)
+    && !turn.toolName.endsWith('.prepare')
+    && (['create', 'update', 'delete'].includes(turn.sideEffect) || turn.eventKind === 'pending_action_confirmation_result')
     && Boolean(turn.resultSummary?.trim() || turn.references.length > 0);
 }
 
@@ -59,6 +60,7 @@ const WORKSPACE_REFRESH_TERMINAL_STATUSES = new Set(['succeeded', 'partial', 'fa
 export function ConversationPanel({ teacherId, conversationId, transport, presentationMode = 'formal', messageState, send, onWorkspaceRefresh }: Props) {
   const session = useConversation(teacherId, conversationId, transport, messageState?.acceptedRequestId);
   const conversationBodyRef = useRef<HTMLDivElement>(null);
+  const scrollIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepAtBottom = useRef(true);
   const renderedContentRef = useRef('');
   const workspaceRefreshes = useRef(new Set<string>());
@@ -67,6 +69,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   const revisionRequestLock = useRef(false);
   const conversationScope = useRef(`${teacherId}:${conversationId}`);
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
+  const [scrolling, setScrolling] = useState(false);
   const [workspaceRefreshError, setWorkspaceRefreshError] = useState('');
   const [confirmationStatuses, setConfirmationStatuses] = useState<Record<string, ConfirmationStatus>>({});
   const [confirmationBusy, setConfirmationBusy] = useState<Record<string, boolean>>({});
@@ -76,6 +79,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   const [requestChangesErrors, setRequestChangesErrors] = useState<Record<string, string>>({});
   const [revisionBusyBatchId, setRevisionBusyBatchId] = useState<string | null>(null);
   const awaitingReceipt = readDraft(teacherId, conversationId).awaitingReceipt;
+  useEffect(() => () => { if (scrollIdleTimer.current) clearTimeout(scrollIdleTimer.current); }, []);
   useEffect(() => {
     conversationScope.current = `${teacherId}:${conversationId}`;
     workspaceRefreshes.current.clear();
@@ -274,7 +278,10 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     }
   };
   return <section className="assistant-conversation" aria-label="教学助手对话">
-    <div className="assistant-conversation-body" ref={conversationBodyRef} onScroll={event => {
+    <div className={`assistant-conversation-body${scrolling ? ' is-scrolling' : ''}`} ref={conversationBodyRef} tabIndex={0} role="region" aria-label="聊天消息" onScroll={event => {
+      setScrolling(true);
+      if (scrollIdleTimer.current) clearTimeout(scrollIdleTimer.current);
+      scrollIdleTimer.current = setTimeout(() => setScrolling(false), 900);
       const container = event.currentTarget;
       const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= 72;
       keepAtBottom.current = atBottom;
@@ -292,7 +299,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
             } : undefined} /></div>,
         )}</div>
         {liveTail && <div className="assistant-turn assistant-turn-assistant assistant-live-tail" aria-live="polite"><p>{liveTail.content}</p></div>}
-        {latestTask && ['queued', 'running'].includes(latestTask.status) && <p className="assistant-loading" role="status"><LoaderCircle size={16} />AI 正在回复，请稍候…</p>}
+        {latestTask && ['queued', 'running'].includes(latestTask.status) && <p className="assistant-loading" role="status" aria-live="polite"><LoaderCircle size={16} aria-hidden="true" />正在处理，请稍候…</p>}
         {latestTask && !visibleTurns.some(turn => turn.kind === 'error' && turn.taskId === latestTask.id) && ['failed', 'partial', 'unavailable'].includes(latestTask.status) && <Card className="assistant-inline-alert" role="alert"><CardContent><CircleAlert size={18} /><p>{latestTask.status === 'unavailable' ? '这条消息已收到，但当时 AI 服务不可用，尚未处理。恢复服务不会自动执行旧请求，请重新说明现在要处理的工作。' : '本次 AI 回复未完成。请先核对已有回复和保存结果，再说明需要继续处理的内容。'}</p></CardContent></Card>}
         {(session.taskError || session.syncError) && <p role="alert">{session.taskError || session.syncError}</p>}
         {workspaceRefreshError && <Card className="assistant-workspace-refresh-error" role="alert"><CardContent><CircleAlert size={17} /><p>{workspaceRefreshError}</p><Button type="button" size="sm" variant="outline" className="assistant-compact-button" onClick={() => {

@@ -24,6 +24,27 @@ function fixture() {
 }
 
 describe('real provider QR protocol without network', () => {
+  it.each([502, 503, 504])('keeps a QR status poll alive after HTTP %s without hiding QR creation failures', async status => {
+    const fetchImpl = vi.fn(async () => new Response('synthetic upstream body', { status }));
+    const provider = createIlinkLoginProvider({ fetchImpl });
+    expect(await provider.poll({ qrcode: 'qr' })).toEqual(ok({ status: 'pending' }));
+    expect((await provider.create()).ok).toBe(false);
+  });
+  it('resumes polling after a network interruption and still requires provider confirmation', async () => {
+    const fetchImpl = vi.fn().mockRejectedValueOnce(new TypeError('synthetic network failure with qr-secret'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'scaned' })));
+    const provider = createIlinkLoginProvider({ fetchImpl });
+    expect(await provider.poll({ qrcode: 'qr-secret' })).toEqual(ok({ status: 'pending' }));
+    expect(await provider.poll({ qrcode: 'qr-secret' })).toEqual(ok({ status: 'scanned' }));
+  });
+  it.each([
+    { body: 'not authorized', status: 401 },
+    { body: JSON.stringify({ ret: -1 }), status: 200 },
+    { body: 'invalid JSON', status: 200 },
+  ])('does not turn authentication, business or protocol failures into pending', async ({ body, status }) => {
+    const provider = createIlinkLoginProvider({ fetchImpl: vi.fn(async () => new Response(body, { status })) });
+    expect((await provider.poll({ qrcode: 'qr' })).ok).toBe(false);
+  });
   it.each([
     { body: JSON.stringify({ ret: 0, errcode: -14, errmsg: 'synthetic-secret context_token=secret' }), status: 200 },
     { body: 'synthetic-secret', status: 500 },

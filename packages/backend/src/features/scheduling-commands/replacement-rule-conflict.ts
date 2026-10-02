@@ -22,7 +22,7 @@ export async function replacementHasConflict(prisma: Db, teacherId: string, oldR
     return [row.id === anchorId ? replacement.startDate : localDay(row.recurrenceDay)];
   }));
   const targetDay = replacement.startDate;
-  if (anchorId || (replacement.enabled !== false && occurs(replacement, targetDay))) {
+  if (anchorId || (replacement.enabled !== false && occurs(replacement, targetDay) && !replacementExceptionDays.has(targetDay))) {
     if (schedules.some((row) => row.id !== anchorId && localDay(row.scheduledStartTs) === targetDay && overlaps(replacement.start, replacement.end, localTime(row.scheduledStartTs), localTime(row.scheduledEndTs)))) return true;
     if (rules.some((row) => occurs(row, targetDay) && !exceptionKeys.has(`${row.id}:${targetDay}`) && overlaps(replacement.start, replacement.end, row.startTime, row.endTime))) return true;
   }

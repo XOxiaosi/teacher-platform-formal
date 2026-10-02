@@ -38,6 +38,25 @@ function patchAsTeacher(token: string, body: unknown) {
 }
 
 describe('教师本人账号姓名编辑 API', () => {
+  it('科目和姓名共同保存、刷新回读，旧姓名请求保留科目，空字符串清空科目', async () => {
+    const session = await createTeacher('subject');
+    const first = await patchAsTeacher(session.token, { displayName: '任课老师', teachingSubject: ' 数学、英语 ', expectedUpdatedAt: session.teacher.updatedAtTs.toISOString() });
+    expect(first.status).toBe(200);
+    expect(first.body.data.teachingSubject).toBe('数学、英语');
+    const read = await request(app).get('/api/v1/auth/me').set('Cookie', `sessionToken=${session.token}`);
+    expect(read.body.data.teachingSubject).toBe('数学、英语');
+    const legacy = await patchAsTeacher(session.token, { displayName: '改名老师', expectedUpdatedAt: read.body.data.updatedAtTs });
+    expect(legacy.status).toBe(200);
+    expect(legacy.body.data.teachingSubject).toBe('数学、英语');
+    const invalid = await patchAsTeacher(session.token, { displayName: '不写入', teachingSubject: '科'.repeat(81), expectedUpdatedAt: legacy.body.data.updatedAtTs });
+    expect(invalid.status).toBe(400);
+    const invalidType = await patchAsTeacher(session.token, { displayName: '不写入', teachingSubject: null, expectedUpdatedAt: legacy.body.data.updatedAtTs });
+    expect(invalidType.status).toBe(400);
+    const clear = await patchAsTeacher(session.token, { displayName: '改名老师', teachingSubject: '', expectedUpdatedAt: legacy.body.data.updatedAtTs });
+    expect(clear.status).toBe(200);
+    expect(clear.body.data.teachingSubject).toBeNull();
+    expect((await prisma.teacherRegistry.findUniqueOrThrow({ where: { id: session.teacher.id } })).teachingSubject).toBeNull();
+  });
   it('仅通过当前 session 更新显示姓名并返回数据库回读资料', async () => {
     const session = await createTeacher('readback');
     const response = await patchAsTeacher(session.token, {

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { PreviewActions, studentName, type FeedbackEvidenceItem, type FeedbackSaveInput, type FeedbackSnapshot } from './PreviewApp';
 import { Feedback, today } from './data';
 import { FeedbackLifecycle } from './FeedbackLifecycle';
+import { FeedbackTags } from './FeedbackTags';
 import { usePreviewState } from './ui-state';
 import type { FeedbackDraftTask, FeedbackDraftTaskGeneration } from '../contracts/feedback-draft';
 import './feedback.css';
@@ -183,8 +184,15 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
   };
   const taskBlocksSave = Boolean(task && task.status !== 'succeeded');
   const taskAllowsRetry = Boolean(task && task.retryable && task.status !== 'evidence_changed' && actions.retryFeedbackDraftTask);
+  const copyDraft = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(`${draft.title}\n${draft.content}`);
+      actions.toast('已复制反馈初稿');
+    } catch { actions.toast('未能复制，请选中正文手动复制。', 'warn'); }
+  };
   return <form className="feedback-editor" onSubmit={(event) => void save(event)}>
-    {!feedback && <label>学生<select aria-label="选择学生" value={draft.studentId} disabled={Boolean(task)} onChange={(event) => set({ studentId: event.target.value })}><option value="">请选择学生</option>{actions.data.students.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label>}
+    {!feedback && <><label>学生<select aria-label="选择学生" value={draft.studentId} disabled={Boolean(task)} onChange={(event) => set({ studentId: event.target.value, title: '', content: '' })}><option value="">请选择学生</option>{actions.data.students.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label><p className="form-hint">切换学生会清空本次初稿，请先保存或复制需要保留的内容。</p></>}
     {task && <p className="form-hint">此草稿已关联 {studentName(actions.data, task.studentId)}。为保证依据一致，如需换学生请关闭后新建反馈。</p>}
     {!feedback && actions.createFeedbackDraftTask && <div className="button-row"><Button type="button" variant="outline" onClick={() => void prepare()} disabled={generating || Boolean(task) || !draft.studentId}>{generating ? '正在生成…' : '根据教学记录生成反馈'}</Button><span className="form-hint">生成结果只会填入待核对表单，保存仍需你明确确认。</span></div>}
     {!feedback && sourceRecordId && <p className="form-hint">已带入刚刚核对的正式记录，生成时只使用这条记录作为依据。</p>}
@@ -192,8 +200,11 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
     {(task?.status === 'failed' || task?.status === 'uncertain') && <p className="form-hint">当前任务会保留，方便核对或重试。若要完全手工写一份反馈，请关闭后新建反馈，避免丢失这次生成任务的状态。</p>}
     {task?.status === 'evidence_changed' && <p className="form-error" role="alert">生成依据已经变化。请重新新建反馈并核对材料，当前草稿不能继续冒充旧依据。</p>}
     {task?.status === 'uncertain' && <p className="form-error" role="alert">生成结果状态不确定，请重试生成，收到成功结果并重新核对后再保存。</p>}
+    {draft.studentId && <FeedbackTags key={draft.studentId} name={studentName(actions.data, draft.studentId)} content={draft.content} disabled={saving || generating || taskBlocksSave}
+      onDraft={content => set({ content, ...(!draft.title.trim() && content ? { title: `${studentName(actions.data, draft.studentId)}课后反馈` } : {}) })} />}
     <label>标题<Input value={draft.title} onChange={(event) => set({ title: event.target.value })} required /></label><label>正文<Textarea value={draft.content} onChange={(event) => set({ content: event.target.value })} required /></label>
     {task?.generation && <FeedbackGenerationContext generation={task.generation} />}
+    <Button type="button" variant="outline" onClick={() => void copyDraft()} disabled={!draft.content.trim() || taskBlocksSave}>复制当前初稿</Button>
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">{task && dirty && actions.updateFeedbackDraftTask && <Button type="button" variant="outline" onClick={() => void persist()} disabled={saving || generating}>暂存修改</Button>}{taskAllowsRetry && <Button type="button" variant="outline" onClick={() => void retryGeneration()} disabled={generating || saving}>{generating ? '正在重试…' : '重试生成'}</Button>}<Button type="button" variant="outline" onClick={actions.close} disabled={saving}>取消</Button><Button disabled={generating || saving || taskBlocksSave}>{saving ? '正在保存…' : '保存草稿'}</Button></div>
   </form>;

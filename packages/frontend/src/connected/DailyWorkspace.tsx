@@ -5,6 +5,7 @@ import type { DemoData, Schedule } from '../preview/data';
 import { schedulesInRange } from '../preview/recurrence';
 import { formatDateTime } from '../shared/date-format';
 import { Button } from '@/components/ui/button';
+import { isTeacherMemo, MemoText } from '../shared/memo-display';
 import './student-records/communication-panel.css';
 
 const localTime = (value: string | null) => value ? new Date(Date.parse(value) + 8 * 3600_000).toISOString().slice(0, 16) : '';
@@ -29,7 +30,8 @@ function ScopedDailyWorkspace({ teacherId, data, onChanged }: { teacherId: strin
   }, [teacherId, date]);
   useEffect(() => { setState(null); void reload(); }, [reload]);
   const changed = async () => { if (!live.current || selectedDate.current !== date) return; setEditMemo(null); setNotice('已保存，可在以后再次查看。'); await reload(); try { await onChanged(); } catch { if (live.current && selectedDate.current === date) setError('内容已保存，工作台刷新失败，请重新读取。'); } };
-  const schedules = schedulesInRange(data, date, date); const activeMemos = state?.memos.filter(memo => memo.status === 'active') ?? [];
+  const visibleMemos = state?.memos.filter(isTeacherMemo) ?? [];
+  const schedules = schedulesInRange(data, date, date); const activeMemos = visibleMemos.filter(memo => memo.status === 'active');
   return <section className="page preview-page daily-workspace"><header className="page-header"><div><h1>备忘与每日回顾</h1><p>事实来自已保存资料，复盘与下一步行动由你补充。</p></div><Button asChild variant="outline"><a href="#/today">返回今日</a></Button></header>
     <div className="communication-form"><label>回顾日期（北京时间）<input type="date" value={date} onChange={event => { if (event.target.value) { setDate(event.target.value); setNotice(''); } }} /></label><Button variant="outline" disabled={loading} onClick={() => void reload()}>刷新回顾</Button></div>
     {notice && <p role="status">{notice}</p>}{loading && <p role="status">正在读取回顾…</p>}{error && <p role="alert">{error}</p>}
@@ -44,8 +46,8 @@ function ScopedDailyWorkspace({ teacherId, data, onChanged }: { teacherId: strin
       {!!state.savedDates.length && <section><h2>已保存回顾</h2><div className="button-row">{state.savedDates.map(day => <Button key={day} variant="link" onClick={() => setDate(day)}>{day}</Button>)}</div></section>}
       <section className="white-card communication-form"><div className="record-panel-heading"><h2>备忘与待办</h2><Button variant="outline" onClick={() => setEditMemo('new')}>新增备忘</Button></div><label><input type="checkbox" checked={showDone} onChange={event => setShowDone(event.target.checked)} /> 查看已完成</label>
         {editMemo && <LinkedMemoForm key={editMemo === 'new' ? 'new' : editMemo.id} teacherId={teacherId} data={data} memo={editMemo === 'new' ? undefined : editMemo} onCancel={() => setEditMemo(null)} onSaved={changed} />}
-        {state.memos.filter(memo => showDone ? memo.status === 'done' : memo.status === 'active').map(memo => { const tags = tagsOf(memo); const student = data.students.find(item => item.id === tags.studentId); const schedule = data.schedules.find(item => item.id === tags.scheduleId); return <article key={memo.id} className="communication-entry"><strong>{memo.title}</strong><p className="communication-text">{memo.content}</p><p>{memo.status === 'done' ? '已完成' : '未完成'}{memo.dueAt && ` · 跟进时间 ${formatDateTime(memo.dueAt)}`}</p>{student && <p>关联学生：<a href={`#/students/${student.id}`}>{student.name}</a></p>}{schedule && <p>关联课程：{schedule.day} {schedule.start}–{schedule.end} · {audience(schedule, data)}</p>}<Button variant="outline" size="sm" onClick={() => setEditMemo(memo)}>编辑备忘</Button></article>; })}
-        {!state.memos.some(memo => showDone ? memo.status === 'done' : memo.status === 'active') && <p className="empty">{showDone ? '暂无已完成备忘' : '暂无未完成备忘'}</p>}
+        {visibleMemos.filter(memo => showDone ? memo.status === 'done' : memo.status === 'active').map(memo => { const tags = tagsOf(memo); const student = data.students.find(item => item.id === tags.studentId); const schedule = data.schedules.find(item => item.id === tags.scheduleId); return <article key={memo.id} className="communication-entry"><strong>{memo.title}</strong><MemoText text={memo.content} /><p>{memo.status === 'done' ? '已完成' : '未完成'}{memo.dueAt && ` · 跟进时间 ${formatDateTime(memo.dueAt)}`}</p>{student && <p>关联学生：<a href={`#/students/${student.id}`}>{student.name}</a></p>}{schedule && <p>关联课程：{schedule.day} {schedule.start}–{schedule.end} · {audience(schedule, data)}</p>}<Button variant="outline" size="sm" onClick={() => setEditMemo(memo)}>编辑备忘</Button></article>; })}
+        {!visibleMemos.some(memo => showDone ? memo.status === 'done' : memo.status === 'active') && <p className="empty">{showDone ? '暂无已完成备忘' : '暂无未完成备忘'}</p>}
       </section>
     </>}
   </section>;

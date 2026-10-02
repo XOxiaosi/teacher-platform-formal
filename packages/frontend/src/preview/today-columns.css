@@ -16,6 +16,12 @@
 .today-empty { margin-top: 18px; padding: 24px; }
 .today-page .memo-add { display: flex; align-items: center; gap: 8px; }
 .today-page .memo-add input { min-width: 0; }
+.today-page .memo { display: flex; align-items: flex-start; gap: 10px; }
+.today-page .memo > input { margin-top: 5px; flex-shrink: 0; }
+.today-page .memo-content { min-width: 0; }
+.today-page .memo-content p { margin: 0; }
+.memo-history { margin: 12px 0; }
+.memo-history summary { cursor: pointer; padding: 8px 0; }
 @media (max-width: 720px) {
   .today-page .stat-grid > div { min-height: 88px; padding: 14px 16px; }
   .today-page .stat-grid strong { font-size: 28px; }

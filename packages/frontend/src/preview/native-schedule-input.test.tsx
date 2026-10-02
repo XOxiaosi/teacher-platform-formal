@@ -10,7 +10,7 @@ function setup(data: DemoData) {
   let opened: ReactNode = null;
   const open = vi.fn((_title: string, body: ReactNode) => { opened = body; });
   const actions: PreviewActions = {
-    data,
+    data: { businessDate: '2026-09-01', ...data },
     setData: vi.fn(),
     ui: {},
     setUi: vi.fn(),

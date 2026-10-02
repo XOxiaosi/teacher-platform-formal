@@ -4,6 +4,7 @@ export interface MeData {
   id: string;
   email: string;
   displayName: string;
+  teachingSubject?: string | null;
   updatedAtTs: string;
 }
 
@@ -34,9 +35,10 @@ export function logout(): Promise<void> {
   return authRequest<void>('/auth/logout', { method: 'POST' });
 }
 
-/** PATCH /api/v1/auth/me → 更新当前登录教师的显示姓名，并返回数据库回读的资料。 */
+/** PATCH /api/v1/auth/me → 更新当前登录教师的姓名/科目，并返回数据库回读的资料。 */
 export function updateDisplayName(input: {
   displayName: string;
+  teachingSubject?: string;
   expectedUpdatedAt: string;
 }): Promise<MeData> {
   return authRequest<MeData>('/auth/me', { method: 'PATCH', body: input });

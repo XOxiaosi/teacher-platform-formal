@@ -10,6 +10,7 @@ const MAX_DISPLAY_NAME_LENGTH = 80;
 export function AccountProfile({ onSaved }: { onSaved?: (profile: MeData) => void }) {
   const [profile, setProfile] = useState<MeData | null>(null);
   const [displayName, setDisplayName] = useState('');
+  const [teachingSubject, setTeachingSubject] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -28,6 +29,7 @@ export function AccountProfile({ onSaved }: { onSaved?: (profile: MeData) => voi
       }
       setProfile(current);
       setDisplayName(current.displayName);
+      setTeachingSubject(current.teachingSubject ?? '');
     } catch (failure) {
       setError(messageOf(failure));
     } finally {
@@ -45,6 +47,7 @@ export function AccountProfile({ onSaved }: { onSaved?: (profile: MeData) => voi
       }
       setProfile(current);
       setDisplayName(current.displayName);
+      setTeachingSubject(current.teachingSubject ?? '');
     }).catch((failure: unknown) => {
       if (active) setError(messageOf(failure));
     }).finally(() => {
@@ -62,8 +65,8 @@ export function AccountProfile({ onSaved }: { onSaved?: (profile: MeData) => voi
       setNotice('');
       return;
     }
-    if (Array.from(name).length > MAX_DISPLAY_NAME_LENGTH) {
-      setError(`姓名不能超过 ${MAX_DISPLAY_NAME_LENGTH} 个字符。`);
+    if (Array.from(name).length > MAX_DISPLAY_NAME_LENGTH || Array.from(teachingSubject.trim()).length > 80) {
+      setError('姓名和任教科目各不能超过 80 个字符。');
       setNotice('');
       return;
     }
@@ -71,14 +74,15 @@ export function AccountProfile({ onSaved }: { onSaved?: (profile: MeData) => voi
     setError('');
     setNotice('');
     try {
-      const saved = await updateDisplayName({ displayName: name, expectedUpdatedAt: profile.updatedAtTs });
+      const saved = await updateDisplayName({ displayName: name, teachingSubject: teachingSubject.trim(), expectedUpdatedAt: profile.updatedAtTs });
       setProfile(saved);
       setDisplayName(saved.displayName);
-      setNotice('姓名已保存，并已读取保存结果。');
+      setTeachingSubject(saved.teachingSubject ?? '');
+      setNotice('账号资料已保存，并已读取保存结果。');
       try { onSaved?.(saved); } catch { /* 保存回执已确认，页面仍保留回读结果。 */ }
     } catch (failure) {
       if (failure instanceof ApiError && failure.error.code === 'VERSION_CONFLICT') {
-        setError('资料已在其他位置更新。您输入的姓名已保留；重新读取最新资料后再保存。');
+        setError('资料已在其他位置更新。您输入的资料已保留；重新读取最新资料后再保存。');
       } else {
         setError(messageOf(failure));
       }
@@ -98,10 +102,13 @@ export function AccountProfile({ onSaved }: { onSaved?: (profile: MeData) => voi
           <label htmlFor="account-display-name">显示姓名</label>
           <Input id="account-display-name" value={displayName} maxLength={MAX_DISPLAY_NAME_LENGTH}
             autoComplete="name" disabled={saving} onChange={(event) => { setDisplayName(event.target.value); setError(''); setNotice(''); }} />
-          <p>仅修改页面中显示的姓名；登录邮箱和账号身份保持不变。</p>
+          <label htmlFor="account-teaching-subject">任教科目</label>
+          <Input id="account-teaching-subject" value={teachingSubject} maxLength={80} placeholder="例如：数学、英语"
+            disabled={saving} onChange={(event) => { setTeachingSubject(event.target.value); setError(''); setNotice(''); }} />
+          <p>可填写多个科目，方便记录自己的任教信息。</p>
           {error && <p role="alert">{error}</p>}
           {notice && <p role="status">{notice}</p>}
-          <Button type="submit" disabled={saving}>{saving ? '正在保存…' : '保存姓名'}</Button>
+          <Button type="submit" disabled={saving}>{saving ? '正在保存…' : '保存资料'}</Button>
         </form>
       </> : <>
         {error && <p role="alert">{error}</p>}

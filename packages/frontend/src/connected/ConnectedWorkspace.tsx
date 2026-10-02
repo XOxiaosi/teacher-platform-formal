@@ -228,6 +228,7 @@ export function ConnectedWorkspace() {
       keys.current.delete(intent);
       return result.confirmation;
     },
+    saveCompletedSchedule: (schedule, attendance) => command('save-completed-schedule', { schedule, attendance }, true),
     saveSchedule: (schedule) => {
       const current = snapshotRef.current!.data;
       const rule = current.recurrenceRules.find((item) => item.id === schedule.recurrenceRuleId);

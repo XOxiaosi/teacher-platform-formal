@@ -255,6 +255,9 @@ function StudentLedgerReadbackScoped({ teacherId, studentId, refreshToken, onLed
     }
   };
 
+  const draftQuantity = Number(adjustment.quantity);
+  const draftDelta = adjustment.entryType === 'refund' || adjustment.entryType === 'manual_adjustment' && adjustment.manualDirection === 'decrease' ? -draftQuantity : draftQuantity;
+  const draftValid = /^\d+$/.test(adjustment.quantity) && Number.isSafeInteger(draftQuantity) && draftQuantity > 0 && draftQuantity <= 2_147_483_647;
   return (
     <section className="student-ledger-readback" aria-label="学生课时账户">
       <header className="student-ledger-heading">
@@ -326,6 +329,7 @@ function StudentLedgerReadbackScoped({ teacherId, studentId, refreshToken, onLed
                   调整原因
                   <textarea aria-label="调整原因" disabled={preparing || confirming} value={adjustment.reason} onChange={(event) => updateAdjustment({ reason: event.target.value })} rows={3} />
                 </label>
+                {draftValid && <p aria-live="polite">调整前 {balance.remaining} 课时 → 本次 {formatDelta(draftDelta)} → 调整后 {balance.remaining + draftDelta} 课时。确认时会重新核对余额。</p>}
                 {adjustmentError && <p className="student-ledger-adjustment-error" role="alert">{adjustmentError}</p>}
                 <button className="button primary" type="submit" disabled={preparing || confirming}>{confirming ? '正在更新账户…' : preparing ? '正在查看影响…' : '查看影响'}</button>
               </form>

@@ -6,6 +6,7 @@ import { Confirm, type PreviewActions } from './PreviewApp';
 import { changeSummary, isoWeekday, movedOccurrenceWeekdays, recurrenceConflict, scheduleConflict, schedulesInRange } from './recurrence';
 import { replaceRuleFrom as replaceRuleFromMutation } from './schedule-mutations';
 import { formatDate } from '../shared/date-format';
+import { completionAttendance, HistoricalAttendance, isHistoricalSchedule, membershipStartDate, type CompletionChoice } from './schedule-entry';
 
 const weekdays = [[1, '周一'], [2, '周二'], [3, '周三'], [4, '周四'], [5, '周五'], [6, '周六'], [7, '周日']] as const;
 type Scope = 'this' | 'future';
@@ -181,16 +182,18 @@ function WeekdayPicker({ days, setDays, end, setEnd, min, legend = '每周哪几
   return <fieldset className="weekday-picker"><legend>{legend}</legend>{weekdays.map(([day, label]) => <label key={day}><input type="checkbox" checked={days.includes(day)} onChange={() => toggle(day)} />{label}</label>)}<label>可选结束日期<input type="date" value={end} min={min} onInput={(event) => setEnd(event.currentTarget.value)} onChange={(event) => setEnd(event.target.value)} /></label></fieldset>;
 }
 
-export function NewScheduleForm({ actions, initialStudentId, initialDay }: { actions: PreviewActions; initialStudentId?: string; initialDay?: string }) {
+export function NewScheduleForm({ actions, initialStudentId, initialDay, initialStart = '10:00', initialEnd = '12:00' }: { actions: PreviewActions; initialStudentId?: string; initialDay?: string; initialStart?: string; initialEnd?: string }) {
   const today = actions.data.businessDate || fallbackToday;
   const [kind, setKind] = useState<'once' | 'weekly'>('once');
   const [sourceMode, setSourceMode] = useState<'new' | 'existing'>('new');
   const [sourceQuery, setSourceQuery] = useState('');
   const [selectedSourceId, setSelectedSourceId] = useState('');
-  const [freshDraft, setFreshDraft] = useState<Schedule>({ id: `sc-${Date.now()}`, day: initialDay || today, start: '10:00', end: '12:00', location: '', participants: initialStudentId ? [initialStudentId] : [], format: '一对一', note: '', status: '已排期' });
+  const [freshDraft, setFreshDraft] = useState<Schedule>({ id: `sc-${Date.now()}`, day: initialDay || today, start: initialStart, end: initialEnd, location: '', participants: initialStudentId ? [initialStudentId] : [], format: '一对一', note: '', status: '已排期' });
   const [form, setForm] = useState<Schedule>(freshDraft);
   const [repeat, setRepeat] = useState({ weekdays: [] as number[], endDate: '' });
+  const [attendanceChoices, setAttendanceChoices] = useState<Record<string, CompletionChoice>>({});
   const [error, setError] = useState('');
+  const historical = isHistoricalSchedule(actions.data, form, today);
   const set = <K extends keyof Schedule>(key: K, value: Schedule[K]) => setForm((old) => ({ ...old, [key]: value }));
   useEffect(() => { if (sourceMode === 'new') setFreshDraft(form); }, [form, sourceMode]);
   const sources = persistedScheduleSources(actions.data, sourceQuery);
@@ -217,16 +220,26 @@ export function NewScheduleForm({ actions, initialStudentId, initialDay }: { act
     if (fieldsError) return setError(fieldsError);
     if (kind === 'once') {
       if (scheduleConflict(schedulesInRange(actions.data, next.day, next.day), next)) return setError('该时段与现有排期冲突，请调整时间。');
+      if (historical) {
+        const attendance = completionAttendance(actions.data, next, attendanceChoices);
+        if (!attendance) return setError('请核对全部学生的出勤、整数扣课次数和可用余额。');
+        if (actions.connected && !actions.saveCompletedSchedule) return setError('补录完课暂不可用，请刷新后重试。');
+        return commitAction(actions, () => actions.saveCompletedSchedule ? actions.saveCompletedSchedule(next, attendance) : actions.setData((old) => ({
+          ...old, schedules: [...old.schedules, { ...next, status: '已完成' }],
+          students: old.students.map((student) => ({ ...student, balance: student.balance - (attendance.find((item) => item.studentId === student.id)?.deductionUnits ?? 0) })),
+          completionRecords: [...old.completionRecords, ...attendance.map((item) => ({ id: `${next.id}-${item.studentId}`, scheduleId: next.id, studentId: item.studentId, date: next.day, before: item.expectedBalance, after: item.expectedBalance - item.deductionUnits }))],
+        })), () => { actions.close(); actions.toast('补录已保存，完课和课时余额已更新。'); });
+      }
       return commitAction(actions, () => actions.saveSchedule(next), () => { actions.close(); actions.toast('排期已保存'); });
     }
+    if (historical) return setError('补录已发生课程请使用“仅一次”；不会修改周期规则。');
     if (!repeat.weekdays.length) return setError('每周重复请至少选择一个星期。');
     if (repeat.endDate && repeat.endDate < next.day) return setError('结束日期不能早于开始日期。');
     const rule: RecurrenceRule = { id: `rr-${Date.now()}`, startDate: next.day, endDate: repeat.endDate || undefined, weekdays: repeat.weekdays, enabled: true, start: next.start, end: next.end, location: next.location, participants: next.participants, format: next.format, note: next.note };
     if (recurrenceConflict(actions.data, rule)) return setError('该重复规则会与未来排期发生时间冲突；请调整后再保存。');
     commitAction(actions, () => actions.saveRule(rule), () => { actions.close(); actions.toast('每周重复排期已保存。'); });
   };
-  const historical = form.day < today;
-  return <form onSubmit={submit} className="schedule-form"><fieldset className="schedule-source"><legend>课程来源</legend><label><input type="radio" name="schedule-source" checked={sourceMode === 'new'} onChange={() => changeSourceMode('new')} />创建全新课程</label><label><input type="radio" name="schedule-source" checked={sourceMode === 'existing'} onChange={() => changeSourceMode('existing')} />选用已有课程</label></fieldset>{sourceMode === 'existing' && <section className="schedule-source-picker" aria-label="选用已有课程"><label>查找已有课程<input type="search" value={sourceQuery} onChange={(event) => setSourceQuery(event.target.value)} placeholder="日期、时间、对象、地点或形式" /></label>{sources.length ? <label>已有课程<select value={selectedSourceId} onChange={(event) => selectSource(event.target.value)}><option value="">请选择要预填的课程</option>{sources.map((item) => <option key={item.id} value={item.id}>{scheduleSourceLabel(actions.data, item)}</option>)}</select></label> : <p className="schedule-source-empty">没有符合条件的已保存课程；重复规则的虚拟投影不会出现在这里。</p>}<p className="schedule-source-note">选用后只预填时间、地点、参与人、形式和备注；会创建一条新的排期。</p></section>}<fieldset className="recurrence-kind"><legend>排期方式</legend><label><input type="radio" checked={kind === 'once'} onChange={() => setKind('once')} />仅一次</label><label><input type="radio" checked={kind === 'weekly'} disabled={sourceMode === 'existing'} onChange={() => setKind('weekly')} />每周重复</label>{sourceMode === 'existing' && <small>选用已有课程仅保存为单次新排期。</small>}</fieldset><Fields value={form} set={set} actions={actions} />{historical && <p className="schedule-history-note" role="note">历史日期：{formatDate(form.day)} {form.start}–{form.end}（北京时间），仅保存，不自动完课或扣课。</p>}{kind === 'weekly' && <WeekdayPicker days={repeat.weekdays} setDays={(weekdays) => setRepeat((old) => ({ ...old, weekdays }))} end={repeat.endDate} setEnd={(endDate) => setRepeat((old) => ({ ...old, endDate }))} min={form.day} />}<label>备注<textarea value={form.note} onChange={(event) => set('note', event.target.value)} /></label><FormError message={error} /><div className="dialog-actions"><button type="button" className="button secondary" onClick={actions.close}>取消</button><button className="button primary">保存排期</button></div></form>;
+  return <form onSubmit={submit} className="schedule-form"><fieldset className="schedule-source"><legend>课程来源</legend><label><input type="radio" name="schedule-source" checked={sourceMode === 'new'} onChange={() => changeSourceMode('new')} />创建全新课程</label><label><input type="radio" name="schedule-source" checked={sourceMode === 'existing'} onChange={() => changeSourceMode('existing')} />选用已有课程</label></fieldset>{sourceMode === 'existing' && <section className="schedule-source-picker" aria-label="选用已有课程"><label>查找已有课程<input type="search" value={sourceQuery} onChange={(event) => setSourceQuery(event.target.value)} placeholder="日期、时间、对象、地点或形式" /></label>{sources.length ? <label>已有课程<select value={selectedSourceId} onChange={(event) => selectSource(event.target.value)}><option value="">请选择要预填的课程</option>{sources.map((item) => <option key={item.id} value={item.id}>{scheduleSourceLabel(actions.data, item)}</option>)}</select></label> : <p className="schedule-source-empty">没有符合条件的已保存课程；重复规则的虚拟投影不会出现在这里。</p>}<p className="schedule-source-note">选用后只预填时间、地点、参与人、形式和备注；会创建一条新的排期。</p></section>}<fieldset className="recurrence-kind"><legend>排期方式</legend><label><input type="radio" checked={kind === 'once'} onChange={() => setKind('once')} />仅一次</label><label><input type="radio" checked={kind === 'weekly'} disabled={sourceMode === 'existing'} onChange={() => setKind('weekly')} />每周重复</label>{sourceMode === 'existing' && <small>选用已有课程仅保存为单次新排期。</small>}</fieldset><Fields value={form} set={set} actions={actions} />{historical && <p className="schedule-history-note" role="note">补录日期：{formatDate(form.day)} {form.start}–{form.end}（北京时间），保存即确认完课并按下方数量扣课。</p>}{historical && kind === 'once' && <HistoricalAttendance data={actions.data} schedule={form} choices={attendanceChoices} onChange={(id, choice) => setAttendanceChoices((old) => ({ ...old, [id]: choice }))} />}{kind === 'weekly' && <WeekdayPicker days={repeat.weekdays} setDays={(weekdays) => setRepeat((old) => ({ ...old, weekdays }))} end={repeat.endDate} setEnd={(endDate) => setRepeat((old) => ({ ...old, endDate }))} min={form.day} />}<label>备注<textarea value={form.note} onChange={(event) => set('note', event.target.value)} /></label><FormError message={error} /><div className="dialog-actions"><button type="button" className="button secondary" onClick={actions.close}>取消</button><button className="button primary">{historical && kind === 'once' ? '保存补录并扣课' : '保存排期'}</button></div></form>;
 }
 
 function ruleSchedule(rule: RecurrenceRule): Schedule {
@@ -248,18 +261,22 @@ export function RuleEditor({ actions, rule, draft, effectiveDraft }: { actions: 
   const [end, setEnd] = useState(source.endDate || '');
   const [error, setError] = useState('');
   const set = <K extends keyof Schedule>(key: K, value: Schedule[K]) => setForm((old) => ({ ...old, [key]: value }));
+  const addingMembers = form.participants.some((id) => !rule.participants.includes(id));
+  const effectiveCandidate = effectiveDate < today ? today : effectiveDate;
+  const concrete = actions.data.schedules.find((item) => item.recurrenceRuleId === rule.id && (item.recurrenceDay || item.day) === effectiveCandidate);
+  const actualEffective = addingMembers ? membershipStartDate(effectiveCandidate, [rule.start, form.start], actions.data.refreshedAt, concrete) : effectiveDate;
   const save = (event: FormEvent) => {
     event.preventDefault();
     const next = { ...form, location: form.location.trim(), note: form.note.trim() };
     const validation = validateFields(next);
     if (validation) return setError(validation);
     if (!days.length) return setError('每周重复请至少选择一个星期。');
-    if (effectiveDate < today) return setError('生效日期不能早于今天。');
-    if (end && end < effectiveDate) return setError('结束日期不能早于生效日期。');
-    const replacement: RecurrenceRule = { ...rule, id: draft?.id || `rr-${Date.now()}`, startDate: effectiveDate, start: next.start, end: next.end, location: next.location, participants: next.participants, format: next.format, note: next.note, weekdays: days, endDate: end || undefined };
-    const proposed = replaceRuleFromMutation(actions.data, rule.id, effectiveDate, replacement);
+    if (actualEffective < today) return setError('生效日期不能早于今天。');
+    if (end && end < actualEffective) return setError('结束日期不能早于生效日期。');
+    const replacement: RecurrenceRule = { ...rule, id: draft?.id || `rr-${Date.now()}`, startDate: actualEffective, start: next.start, end: next.end, location: next.location, participants: next.participants, format: next.format, note: next.note, weekdays: days, endDate: end || undefined };
+    const proposed = replaceRuleFromMutation(actions.data, rule.id, actualEffective, replacement);
     if (recurrenceConflict(proposed, replacement, replacement.id)) return setError('该重复规则会与未来排期发生时间冲突；请调整后再保存。');
-    actions.open('确认修改重复规则', <RuleChangeConfirm actions={actions} before={rule} after={replacement} effectiveDate={effectiveDate} onBack={() => actions.open('编辑重复规则', <RuleEditor actions={actions} rule={rule} draft={replacement} effectiveDraft={effectiveDate} />)} onConfirm={() => commitAction(actions, () => actions.replaceRuleFrom(rule.id, effectiveDate, replacement), () => { actions.close(); actions.toast('重复规则已更新'); })} />);
+    actions.open('确认修改重复规则', <RuleChangeConfirm actions={actions} before={rule} after={replacement} effectiveDate={actualEffective} onBack={() => actions.open('编辑重复规则', <RuleEditor actions={actions} rule={rule} draft={replacement} effectiveDraft={actualEffective} />)} onConfirm={() => commitAction(actions, () => actions.replaceRuleFrom(rule.id, actualEffective, replacement), () => { actions.close(); actions.toast('重复规则已更新'); })} />);
   };
-  return <form onSubmit={save} className="schedule-form"><label>生效日期<input type="date" value={effectiveDate} min={today} onInput={(event) => setEffectiveDate(event.currentTarget.value)} onChange={(event) => setEffectiveDate(event.target.value)} required /></label><Fields value={form} set={set} actions={actions} includeDay={false} /><WeekdayPicker days={days} setDays={setDays} end={end} setEnd={setEnd} min={effectiveDate} /><label>备注<textarea value={form.note} onChange={(event) => set('note', event.target.value)} /></label><FormError message={error} /><div className="dialog-actions"><button type="button" className="button secondary" onClick={actions.close}>取消</button><button className="button primary">查看更新确认</button></div></form>;
+  return <form onSubmit={save} className="schedule-form"><label>生效日期<input type="date" value={actualEffective} min={today} onInput={(event) => setEffectiveDate(event.currentTarget.value)} onChange={(event) => setEffectiveDate(event.target.value)} required /></label><Fields value={form} set={set} actions={actions} includeDay={false} />{addingMembers && <p role="note">新增成员只加入本周及以后尚未开始的课程；此前课程、已上课及扣课记录不变。</p>}<WeekdayPicker days={days} setDays={setDays} end={end} setEnd={setEnd} min={actualEffective} /><label>备注<textarea value={form.note} onChange={(event) => set('note', event.target.value)} /></label><FormError message={error} /><div className="dialog-actions"><button type="button" className="button secondary" onClick={actions.close}>取消</button><button className="button primary">查看更新确认</button></div></form>;
 }

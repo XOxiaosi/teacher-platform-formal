@@ -31,6 +31,17 @@
 | AI 额度预占、费用上限与核对 | F17 | `features/provider-usage/ai-budget-service.ts`、`ai-budget-policy.ts`、`ai-budget.routes.ts`、`app/teaching-runtime/dsh-budget-bridge.ts`、`scripts/dsh-host-budget.ts` | `AiBudgetSettings/Reservation`共享库事务；每次模型调用前预占，未知保留，管理员配置与凭证结算；`/usage/budget`及管理同名接口 | `ai-budget.test.ts`、`dsh-budget-bridge.test.ts`、TeacherBudget/AdminBudgetPanel与核对UI测试；实际配置与真实模型另验收 |
 | 微信小程序连接入口 | F15、F16 | `clients/wechat-mini-program/` | 原生入口只进获准固定业务域名，复用同账号网页连接；prepare仅生成忽略目录产物 | `clients/wechat-mini-program/tests/connection.test.cjs`；AppID、主体/域名审核和真机另验收 |
 
+## A05 本轮定位
+
+| 需求 | 文件/接口 | 验收 |
+|---|---|---|
+| 账号任教科目 | accounts-channels.prisma、auth/me、AccountProfile.tsx；nullable teachingSubject | account-profile.test.ts、AccountProfile.test.tsx、导出字段策略 |
+| 备忘短文与已完成记录 | Today.tsx/MemoList.tsx、DailyWorkspace.tsx、shared/memo-display.tsx/memo-visibility.ts；不改删除语义 | MemoList/DailyWorkspace 与正式保存回读 |
+| 标签反馈初稿 | FeedbackSettings.tsx/FeedbackTags.tsx；复用既有 saveFeedback | FeedbackTags/FeedbackLifecycle；知识库 S11 页3–4结构，仅教师选择观察 |
+| 助手/时间线/历史摘要 | connected/assistant、student-timeline、Students.tsx | 对应组件测试与桌面/移动宽度、滚动验证 |
+| 日历/补录/周期入班 | SchedulePage/Form、schedule-entry、scheduling-web/commands、recurrence-membership | 排期/完课/账本实际事务及历史保护 |
+| 微信扫码容错 | ilink-login-provider.ts；正式connection路由不变 | connection、integration、repository/mount；真实扫码另验 |
+
 ## BUG-004 第一闭环变更地图
 
 当前状态只在 `PROJECT_LOG.md` 更新。第一闭环的实际实现与回归入口如下；其余正式 Agent 能力仍按计划分批处理。

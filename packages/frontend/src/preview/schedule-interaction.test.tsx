@@ -12,7 +12,7 @@ function setup(data: DemoData = createDemoData()) {
   let opened: ReactNode = null;
   const open = vi.fn((_title: string, body: ReactNode) => { opened = body; });
   const actions: PreviewActions = {
-    data, setData: vi.fn(), ui: {}, setUi: vi.fn(), open, toast: vi.fn(), close: vi.fn(),
+    data: { businessDate: '2026-09-01', ...data }, setData: vi.fn(), ui: {}, setUi: vi.fn(), open, toast: vi.fn(), close: vi.fn(),
     complete: vi.fn(), saveSchedule: vi.fn(), cancelSchedule: vi.fn(), editCompletedSchedule: vi.fn(), saveRule: vi.fn(), replaceRuleFrom: vi.fn(), endRuleBefore: vi.fn(), setRuleEnabled: vi.fn(), addPayment: vi.fn(),
   };
   return { actions, dialog: () => render(<>{opened}</>) };
@@ -181,14 +181,17 @@ describe('日程交互修复', () => {
     expect(actions.saveSchedule).not.toHaveBeenCalled();
   });
 
-  it('历史新排期明确显示北京时间的日期与实际上课时段，且只保存不自动扣课', () => {
+  it('历史补录显示北京时间与默认扣课量，一次保存交给原子完课入口', () => {
     const data = createDemoData();
     const { actions } = setup({ ...data, businessDate: '2026-09-10', schedules: [], recurrenceRules: [] });
+    actions.connected = true; actions.saveCompletedSchedule = vi.fn();
     render(<NewScheduleForm actions={actions} initialDay="2026-09-09" initialStudentId="s1" />);
-    expect(screen.getByRole('note')).toHaveTextContent('历史日期：2026年9月9日 10:00–12:00（北京时间），仅保存，不自动完课或扣课。');
+    expect(screen.getByRole('note')).toHaveTextContent('补录日期：2026年9月9日 10:00–12:00（北京时间），保存即确认完课并按下方数量扣课。');
+    expect(screen.getByLabelText('李雨桐本次扣课次数')).toHaveValue(1);
     fireEvent.change(screen.getByLabelText('地点'), { target: { value: '补录地点' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存排期' }));
-    expect(actions.saveSchedule).toHaveBeenCalledWith(expect.objectContaining({ day: '2026-09-09', start: '10:00', end: '12:00', location: '补录地点', status: '已排期' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存补录并扣课' }));
+    expect(actions.saveCompletedSchedule).toHaveBeenCalledWith(expect.objectContaining({ day: '2026-09-09', start: '10:00', end: '12:00', location: '补录地点' }), [{ studentId: 's1', status: 'attended', deductionUnits: 1, expectedBalance: 6 }]);
+    expect(actions.saveSchedule).not.toHaveBeenCalled();
     expect(actions.complete).not.toHaveBeenCalled();
     expect(actions.addPayment).not.toHaveBeenCalled();
   });
@@ -252,7 +255,7 @@ describe('日程交互修复', () => {
   it('短课周历仍显示地点，状态词以文本呈现', () => {
     const data = createDemoData();
     const short: Schedule = { id: 'short', day: data.schedules[0].day, start: '08:00', end: '08:30', location: '短课地点', participants: ['s1'], format: '一对一', note: '不应显示', status: '已完成' };
-    const { actions } = setup({ ...data, schedules: [short], recurrenceRules: [], completionRecords: [] });
+    const { actions } = setup({ ...data, businessDate: short.day, schedules: [short], recurrenceRules: [], completionRecords: [] });
     actions.ui = { 'schedule.view': 'week' };
     render(<SchedulesPage actions={actions} />);
     const item = screen.getAllByRole('button', { name: /查看 08:00 至 08:30 李雨桐 短课地点 已完成 排期详情/ }).find((button) => button.classList.contains('short-schedule-card'));

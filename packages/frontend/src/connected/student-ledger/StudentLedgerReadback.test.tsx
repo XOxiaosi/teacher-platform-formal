@@ -130,6 +130,7 @@ describe('StudentLedgerReadback', () => {
     await screen.findByText('当前剩余');
     fireEvent.change(screen.getByLabelText('课时数量'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('调整原因'), { target: { value: '续课赠送' } });
+    expect(screen.getByText('调整前 9 课时 → 本次 +2 课时 → 调整后 11 课时。确认时会重新核对余额。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看影响' }));
 
     expect(await screen.findByText('该调整已经确认写入流水，余额和流水已从服务端更新。')).toBeInTheDocument();
@@ -161,6 +162,7 @@ describe('StudentLedgerReadback', () => {
     fireEvent.click(screen.getByRole('button', { name: '返回修改' }));
     fireEvent.click(screen.getByLabelText('人工调整'));
     fireEvent.click(screen.getByLabelText('扣减课时'));
+    expect(screen.getByText('调整前 9 课时 → 本次 -2 课时 → 调整后 7 课时。确认时会重新核对余额。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看影响' }));
     await waitFor(() => expect(mock.prepare).toHaveBeenLastCalledWith('teacher-a', expect.objectContaining({ entryType: 'manual_adjustment', lessonDelta: -2 })));
   });

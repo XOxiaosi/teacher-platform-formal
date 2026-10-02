@@ -75,14 +75,18 @@ describe('persistent assistant chat', () => {
       userTurn('synthetic-user', '这是一条合成的教师消息', 'persistent'),
       { id: 'synthetic-answer', conversationId: 'persistent', kind: 'assistant', content: '这是对应的合成助手回复。', createdAt: '2026-09-15T12:01:00Z', references: [] },
       { id: 'synthetic-tool', conversationId: 'persistent', kind: 'tool', toolCallId: 'call', toolName: 'secret.internal', displayName: '内部工具调用', sideEffect: 'read', status: 'success', inputSummary: {}, resultSummary: '不应展示的内部处理结果', references: [], error: null, createdAt: '2026-09-15T12:02:00Z' },
+      { id: 'synthetic-prepare', conversationId: 'persistent', kind: 'tool', toolCallId: 'prepare-call', toolName: 'students.create.prepare', displayName: '准备登记', sideEffect: 'create', status: 'success', inputSummary: {}, resultSummary: '工具返回：内部待确认载荷', references: [], error: null, createdAt: '2026-09-15T12:02:01Z' },
       { id: 'synthetic-outcome', conversationId: 'persistent', kind: 'tool', toolCallId: 'write-call', toolName: 'students.create', displayName: '新增学生', sideEffect: 'create', status: 'success', inputSummary: {}, resultSummary: '合成资料已保存：1 条学生记录。', references: [], error: null, createdAt: '2026-09-15T12:03:00Z' },
+      { id: 'synthetic-confirmation-outcome', conversationId: 'persistent', kind: 'tool', toolCallId: '', toolName: 'confirmation.result', displayName: '确认操作结果', eventKind: 'pending_action_confirmation_result', sideEffect: 'read', status: 'success', inputSummary: {}, resultSummary: '确认的排期已经保存。', references: [], error: null, createdAt: '2026-09-15T12:04:00Z' },
     ], previousCursor: null });
     const view = render(<AssistantWorkspace teacherId="teacher-a" transport={transport} />);
     expect(await screen.findByText('这是一条合成的教师消息')).toBeInTheDocument();
     expect(await screen.findByText('这是对应的合成助手回复。')).toBeInTheDocument();
     expect(screen.queryByText('不应展示的内部处理结果')).not.toBeInTheDocument();
+    expect(screen.queryByText('工具返回：内部待确认载荷')).not.toBeInTheDocument();
     expect(screen.queryByText('内部工具调用')).not.toBeInTheDocument();
     expect(screen.getByText('合成资料已保存：1 条学生记录。')).toBeInTheDocument();
+    expect(screen.getByText('确认的排期已经保存。')).toBeInTheDocument();
     expect(screen.queryByText('新增学生')).not.toBeInTheDocument();
     expect(screen.queryByText('我', { exact: true })).not.toBeInTheDocument();
     expect(screen.queryByText(/思考|处理过程|已处理|未完成/)).not.toBeInTheDocument();

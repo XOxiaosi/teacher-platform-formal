@@ -1,4 +1,11 @@
 .feedback-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-tags { padding: 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.feedback-tags legend { font-weight: 500; padding: 0 5px; }
+.feedback-tag-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.feedback-tag-options label { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.feedback-tag-options label:has(input:checked) { background: var(--soft); border-color: var(--primary); }
+.feedback-editor .feedback-tags .feedback-tag-options label { display: inline-flex; flex-direction: row; width: auto; min-width: 0; white-space: nowrap; }
+.feedback-editor .feedback-tags .feedback-tag-options input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; padding: 0; margin: 0; flex: 0 0 16px; accent-color: var(--primary); }
 .feedback-empty { padding: 24px; }
 .feedback-empty p { color: var(--text-muted); }
 .feedback-draft-tasks { display: grid; gap: 12px; margin: 0 0 24px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }

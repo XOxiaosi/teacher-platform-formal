@@ -29,8 +29,29 @@ describe('StudentTimelineReadback', () => {
 
   it('converts Beijing date range to a half-open server query and applies source/category filters', async () => {
     render(<StudentTimelineReadback teacherId="teacher-a" studentId="student-a" />); await screen.findByText('暂无学生时间线记录');
-    fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-09-01' } }); fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-09-30' } }); const sourceFieldset = screen.getByText('内容来源').closest('fieldset')!; const categoryFieldset = screen.getByText('正式记录类别').closest('fieldset')!; fireEvent.click(within(sourceFieldset).getByRole('checkbox', { name: '档案记录' })); fireEvent.click(within(categoryFieldset).getByRole('checkbox', { name: '测评' })); fireEvent.click(screen.getByRole('button', { name: '应用筛选' }));
+    fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-09-01' } }); fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-09-30' } }); const sourceFieldset = screen.getByRole('group', { name: '显示内容' }); const categoryFieldset = screen.getByRole('group', { name: '记录类别' }); fireEvent.click(within(sourceFieldset).getByRole('checkbox', { name: '记录' })); fireEvent.click(within(categoryFieldset).getByRole('checkbox', { name: '测评' })); fireEvent.click(screen.getByRole('button', { name: '应用筛选' }));
     await waitFor(() => expect(mock.timeline).toHaveBeenLastCalledWith('teacher-a', 'student-a', { page: 1, pageSize: 50, from: '2026-09-01T00:00:00+08:00', to: '2026-10-01T00:00:00+08:00', types: ['record'], categories: ['assessment'] }));
+  });
+
+  it('explains that short checkbox labels only filter the display after applying, and clearing shows all types again', async () => {
+    render(<StudentTimelineReadback teacherId="teacher-a" studentId="student-a" />);
+    await screen.findByText('暂无学生时间线记录');
+    expect(screen.getByText(/勾选要显示的内容，每组不选表示全部/)).toHaveTextContent('不会审核或分享记录');
+    const types = screen.getByRole('group', { name: '显示内容' });
+    const categories = screen.getByRole('group', { name: '记录类别' });
+    fireEvent.click(within(types).getByRole('checkbox', { name: '测评' }));
+    fireEvent.click(within(categories).getByRole('checkbox', { name: '观察' }));
+    expect(mock.timeline).toHaveBeenCalledTimes(1);
+    expect(within(types).getByRole('checkbox', { name: '测评' })).toBeChecked();
+    expect(within(categories).getByRole('checkbox', { name: '观察' })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: '应用筛选' }));
+    await waitFor(() => expect(mock.timeline).toHaveBeenLastCalledWith('teacher-a', 'student-a', {
+      page: 1, pageSize: 50, types: ['assessment'], categories: ['lesson_observation'],
+    }));
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+    await waitFor(() => expect(mock.timeline).toHaveBeenLastCalledWith('teacher-a', 'student-a', { page: 1, pageSize: 50 }));
+    expect(within(types).getByRole('checkbox', { name: '测评' })).not.toBeChecked();
+    expect(within(categories).getByRole('checkbox', { name: '观察' })).not.toBeChecked();
   });
 
   it('loads another page without replacing the previous items', async () => {

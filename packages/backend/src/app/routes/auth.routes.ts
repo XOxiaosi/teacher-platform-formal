@@ -180,7 +180,7 @@ export function createAuthRouter(authService: AuthService, options: AuthRouterOp
     res.status(200).json({ ok: true, data: result.value });
   });
 
-  // PATCH /api/v1/auth/me → 更新当前 session 对应教师的显示姓名（乐观锁）。
+  // PATCH /api/v1/auth/me → 更新当前 session 对应教师的姓名/科目（乐观锁）。
   router.patch('/auth/me', requireSession, async (req: AuthenticatedRequest, res) => {
     if (!req.teacherId) {
       sendAuthError(res, validationError('缺少身份信息', 'teacherId'));
@@ -193,8 +193,10 @@ export function createAuthRouter(authService: AuthService, options: AuthRouterOp
     const keys = Object.keys(req.body as Record<string, unknown>);
     const displayName = readStringBody(req.body, 'displayName');
     const expectedUpdatedAt = readStringBody(req.body, 'expectedUpdatedAt');
-    const expectedKeys = new Set(['displayName', 'expectedUpdatedAt']);
-    if (keys.length !== expectedKeys.size || keys.some((key) => !expectedKeys.has(key))
+    const expectedKeys = new Set(['displayName', 'expectedUpdatedAt', 'teachingSubject']);
+    const teachingSubject = readStringBody(req.body, 'teachingSubject');
+    if (keys.some((key) => !expectedKeys.has(key))
+      || ('teachingSubject' in req.body && teachingSubject === undefined)
       || displayName === undefined || expectedUpdatedAt === undefined
       || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(expectedUpdatedAt)) {
       sendAuthError(res, validationError('请求体必须只包含有效的 displayName 和 expectedUpdatedAt', 'body'));
@@ -208,6 +210,7 @@ export function createAuthRouter(authService: AuthService, options: AuthRouterOp
     const result = await authService.updateOwnDisplayName({
       teacherId: req.teacherId,
       displayName,
+      ...(teachingSubject !== undefined && { teachingSubject }),
       expectedUpdatedAt: version,
     });
     if (!result.ok) {

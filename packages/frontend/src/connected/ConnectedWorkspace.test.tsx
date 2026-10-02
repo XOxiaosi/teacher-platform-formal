@@ -323,7 +323,7 @@ describe('connected workspace server-backed writes', () => {
   });
   it('does not use local setData to toggle a saved memo', async () => {
     location.hash = '#/today'; render(<ConnectedWorkspace />);
-    const checkbox = await screen.findByRole('checkbox', { name: '确认本周空闲时段' });
+    const checkbox = await screen.findByRole('checkbox', { name: '完成备忘：确认本周空闲时段' });
     fireEvent.click(checkbox);
     await waitFor(() => expect(mock.command).toHaveBeenCalledWith('memo-status', expect.objectContaining({ id: 'm1', done: true, expectedUpdatedAt: 'm1-v1' })));
   });

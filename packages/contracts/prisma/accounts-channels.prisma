@@ -5,6 +5,7 @@ model TeacherRegistry {
   email        String   @unique
   passwordHash String
   displayName  String
+  teachingSubject String? // teacher-authored subjects; null until configured
   status       String   @default("active") // active | disabled
   databaseName String   @default("teacher_platform")
   createdAtTs  DateTime @default(now()) @db.Timestamptz(3)
