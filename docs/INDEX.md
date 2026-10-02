@@ -20,14 +20,16 @@
 | 账号、工作空间和多端身份 | F01、F14、F15、F17、F18 | `packages/backend/src/app/middleware/`、`packages/backend/src/app/policies/`、`packages/frontend/src/connected/` | `packages/api-contracts/`、工作空间作用域与鉴权中间件 | 后端 boundary/e2e、教师端 connected 测试 |
 | 今日工作台、待核对和每日回顾 | F02、F05、F06、F12 | `packages/backend/src/features/teaching-tasks/`、`features/memos/`、`features/daily-review/`、教师端 connected 页面 | `app/routes/teaching-tasks.routes.ts`、`daily-review.routes.ts` | 对应 functional/routes 测试与教师端交互测试 |
 | 学生档案、长期记录和证据 | F03、F07、F08、F09 | `features/students/`、`features/student-records/`、`app/use-cases/student-profile/` | `students.routes.ts`、`student-records.routes.ts`、`student-timeline.routes.ts` | `tests/functional/students/`、`student-records/`、`student-timeline/` 及 e2e 回读 |
-| 排课、出勤、完课和重复安排 | F04、F11 | `features/scheduling-commands/`、`features/scheduling/`、`features/lessons/`、`app/use-cases/schedule-complete/`、`app/teaching-runtime/historical-member-zero-proposal.ts` | 网页与助手共用正式排课命令；`schedules.routes.ts`、课程/日程契约、`Lesson.billingExempt` 与课时账本事务 | `scheduling-command-parity.test.ts`、scheduling/lessons 功能测试、`t017-lesson-ledger-vertical.test.ts`、`historical-member-zero-proposal.test.ts` |
+| 排课、出勤、完课和重复安排 | F04、F11 | `features/scheduling-commands/`、`features/scheduling/`、`features/lessons/`、`app/use-cases/lesson-completion/`、`app/use-cases/lesson-status-fix/`、教师端 `connected/LessonCompletion.tsx` | 网页与助手共用正式排课命令；完课逐人快照与课时账本事务、状态更正复核课次版本和余额快照；Student.ledgerRevision 在余额写事务内串行化并发扣课/购课；`Lesson.billingExempt` 表示零扣课 | `scheduling-command-parity.test.ts`、`lesson-completion.test.ts`、`lesson-status-fix.test.ts`、`lesson-status-correction-api.test.ts`、`lesson-completion-status-roundtrip-review.test.ts`、`lesson-action-proposals.test.ts`、`lesson-status-correction-proposal.test.ts` |
 | 家长反馈生成、编辑与状态 | F10、F13 | `features/feedback/`、`app/use-cases/generate-feedback-draft/`、`assemble-parent-feedback-context/` | `feedback.routes.ts`、反馈确认执行器 | `tests/functional/feedback/`、反馈 e2e 与教师端 feedback 测试 |
-| 缴费、余额、调整和对账 | F11 | `features/payments/`、`app/use-cases/update-payment/`、确认执行器 | `payments.routes.ts`、账本只追加记录；`lesson-ledger-service.ts` 排除明确零扣课出勤 | payments 功能/路由/e2e 与 `payments-ledger.test.ts`、零扣课回归 |
-| 正式 AI 助手和确认写入 | F03、F04、F07、F10、F11、F12、F13、F18 | `app/teaching-runtime/`、`app/confirmation/`、`app/composition/real-dsh-config.ts`、教师端 `connected/assistant/` | `/teaching-runtime`、教学任务接口、DSH 工具协议、确认卡；BUG-004 整批提案及 A03 日常数据提案 | teaching-runtime、confirmation、DSH 协议、`teaching-proposals.test.ts` 及 AssistantWorkspace/TurnContent 测试 |
+| 缴费、余额、调整和对账 | F11 | `features/payments/`、`app/use-cases/update-payment/`、确认执行器 | `payments.routes.ts`、账本只追加记录；`lesson-ledger-service.ts` 排除明确零扣课出勤；Student.ledgerRevision 串行化影响余额的写入 | payments 功能/路由/e2e 与 `payments-ledger.test.ts`、零扣课回归 |
+| 正式 AI 助手和确认写入 | F03、F04、F07、F10、F11、F12、F13、F18 | `app/teaching-runtime/`、`app/confirmation/`、`app/composition/real-dsh-config.ts`、教师端 `connected/assistant/` | `/teaching-runtime`、教学任务接口、DSH 工具协议、确认卡；普通完课与状态更正复用正式业务用例和通用确认事务 | teaching-runtime、confirmation、DSH 协议、`lesson-action-proposals.test.ts`、`lesson-status-correction-proposal.test.ts`、`teaching-proposals.test.ts` 及 AssistantWorkspace/TurnContent 测试 |
 | 微信连接和渠道一致性 | F05、F06、F13、F16 | `features/wechat/wechat-connection-service.ts`、`wechat-session-runtime.ts`、`app/composition/wechat-assembly.ts`、`app/teaching-runtime/wechat-teaching-task-agent.ts`、教师端 `connected/WechatConnection.tsx` | 登录会话绑定、加密凭据、独立消息连接；同一教学任务与私聊精确确认；拒绝群聊 | 微信 connection/session/repository、确认路由、mount-smoke 及教师端交互测试；真实 iLink 扫码与私聊另行验收 |
 | 管理、用量、帮助和运行保障 | F17、F18、F19、F20 | `packages/admin/`、`packages/ops/`、`deploy/`、`compose.yaml` | 管理接口、健康检查、审计和持久卷 | admin、ops、deployment-config 测试与部署后健康检查 |
 | 桌面安装与设备接续 | F15 | `packages/frontend/build/desktop-assets.mjs`、`build/teacher-worker.js`、`src/app/desktop-app.ts`、`connected/DesktopAppSettings.tsx` | 生产构建 manifest、PNG 图标、网络导航离线提示；`#/settings/desktop` 安装与主动更新；无业务缓存或自动重试 | `scripts/desktop-app.test.mjs`、desktop-app/DesktopAppSettings 测试、生产浏览器检查；Windows 11 原生安装另验收 |
 | 用量事实与统计可信度 | F17 | `features/provider-usage/usage-summary.ts`、`provider-usage-service.ts`、`features/admin/admin-usage-summary.ts`、教师端 `connected/TeacherUsage.tsx`、管理端 `pages/AdminUsagePage.tsx` | 教师/管理员统计复用，保留已报告/估算/未知/未分类与失败结果，合成用量不混入；费用与额度另按配置实现 | provider-usage、admin-usage-summary、TeacherUsage/AdminUsagePage 测试；未知0计数不表示无费用 |
+| AI 额度预占、费用上限与核对 | F17 | `features/provider-usage/ai-budget-service.ts`、`ai-budget-policy.ts`、`ai-budget.routes.ts`、`app/teaching-runtime/dsh-budget-bridge.ts`、`scripts/dsh-host-budget.ts` | `AiBudgetSettings/Reservation`共享库事务；每次模型调用前预占，未知保留，管理员配置与凭证结算；`/usage/budget`及管理同名接口 | `ai-budget.test.ts`、`dsh-budget-bridge.test.ts`、TeacherBudget/AdminBudgetPanel与核对UI测试；实际配置与真实模型另验收 |
+| 微信小程序连接入口 | F15、F16 | `clients/wechat-mini-program/` | 原生入口只进获准固定业务域名，复用同账号网页连接；prepare仅生成忽略目录产物 | `clients/wechat-mini-program/tests/connection.test.cjs`；AppID、主体/域名审核和真机另验收 |
 
 ## BUG-004 第一闭环变更地图
 
@@ -68,6 +70,14 @@
 | 微信正式页面与部署 | `packages/frontend/src/api/wechat.ts`、`connected/WechatConnection.tsx`、`deploy/compose.wechat.yaml` | `#/settings/wechat`；连接/确认/验证码/过期/重连/解绑；组件交互、部署配置测试。界面使用真实状态，不出现开发版本措辞 |
 
 ## 目录职责
+
+A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
+
+- `app/composition/platform-services-assembly.ts` 负责正式/本地模式与媒体服务装配；`features/provider-usage/ocr-budget-runner.ts` 复用平台持久额度包住每次图片请求，避免在共享基础适配器中混入业务数据库。验证：`functional/composition/local-safe-platform-services.test.ts`、`functional/provider-usage/ocr-budget-runner.test.ts`。
+- `shared/platform-services/ocr/deepseek.ts` 仅处理官方图片协议与可信用量解析；`functional/platform-services/deepseek-ocr.test.ts` 验证本地拦截、协议、失败与用量证据，不调用真实供应商。
+- `packages/ops/tests/restore-admin-authority.test.mjs` 专门覆盖管理员角色/会话撤销在备份恢复后不复活；媒体与教学资料恢复仍在现有 `restore-privacy.test.mjs`，不另建状态账本。
+- `packages/ops/lib/restore-derived-privacy.mjs` 明确处理草稿、沟通回执和审计副本的当前权威覆盖，并核对历史报告及证据指纹；单独于基础来源删除集合执行，避免恢复独立删除的派生内容。`restore-derived-privacy.test.mjs` 用隔离数据库和加密合成资料验证删除重放、跨教师拒绝、事务回滚、历史证据和中断作业。
+- `shared/platform-services/ocr/image-preparation.ts` 负责 JPEG/PNG 的 EXIF 方向与全覆盖重叠分片，和供应商请求、业务保存分离；Sharp 原生依赖及 HEIC 支持状态以实际实现和 PROJECT_LOG 为准。
 
 | 模块 | 目录 | 职责 |
 |---|---|---|

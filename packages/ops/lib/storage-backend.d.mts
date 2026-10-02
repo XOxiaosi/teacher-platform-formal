@@ -23,6 +23,8 @@ export interface S3StorageOptions {
   forcePathStyle?: boolean;
   /** 签名时间（协议墙钟；测试可注入固定时间）。 */
   now?: () => Date;
+  /** 单次请求含完整响应体的超时；默认 30000，整数 1–300000 毫秒。 */
+  requestTimeoutMs?: number;
 }
 
 export interface StorageBackendConfig {
@@ -35,6 +37,8 @@ export interface StorageBackendConfig {
   region?: string;
   forcePathStyle?: boolean;
   now?: () => Date;
+  /** 单次 S3 请求含完整响应体的超时；默认 30000，整数 1–300000 毫秒。 */
+  requestTimeoutMs?: number;
 }
 
 export function assertStorageKey(key: string): void;

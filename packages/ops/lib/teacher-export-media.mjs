@@ -23,10 +23,33 @@ export function exportMediaKeysFromRows(lines, teacherId) {
   for (const line of lines) {
     let row;
     try { row = JSON.parse(line); } catch { throw new Error('SAFETY_BLOCK: invalid media export row'); }
-    if (!row || row.teacherId !== teacherId) throw new Error('SAFETY_BLOCK: media row owner mismatch');
-    keys.add(assertOwnedMediaKey(row.originalPath, teacherId));
+    for (const key of mediaSourceKeys(row, teacherId)) keys.add(key);
   }
   return [...keys].sort();
+}
+/** Preserve chunk order: each object is independently encrypted, but its digest
+ * and byte count describe the complete original. Validate all paths before IO. */
+export function mediaSourceKeys(row, teacherId) {
+  if (!row || row.teacherId !== teacherId) throw new Error('SAFETY_BLOCK: media row owner mismatch');
+  if (redactedMediaEntry(row, teacherId)) return [];
+  assertOwnedMediaKey(row.originalPath, teacherId);
+  const chunks = row.chunkPaths ?? [];
+  if (!Array.isArray(chunks)) throw new Error('SAFETY_BLOCK: invalid media chunk paths');
+  const keys = chunks.length ? chunks : [row.originalPath];
+  for (const key of keys) assertOwnedMediaKey(key, teacherId);
+  if (new Set(keys).size !== keys.length) throw new Error('SAFETY_BLOCK: duplicate media chunk paths');
+  return keys;
+}
+export function redactedMediaEntry(row, teacherId) {
+  if (!row || row.teacherId !== teacherId) throw new Error('SAFETY_BLOCK: media row owner mismatch');
+  const originalState = row.originalRetentionStatus ?? 'available';
+  if (row.orphanStatus !== 'redacted' && !['deleting', 'deleted'].includes(originalState)) {
+    if (originalState !== 'available') throw new Error('SAFETY_BLOCK: 原件仍在处理或状态无法核验，导出未完成');
+    return null;
+  }
+  assertExportTeacherId(row.id);
+  return { assetId: row.id, teacherId, status: 'deleted', sizeBytes: 0,
+    note: originalState === 'deleting' ? '原件正在删除，导出不包含原件。' : '原件已删除，导出不包含原件。' };
 }
 export async function prepareExportDirectory(outDir, zip) {
   // Reject rather than remove/reuse prior material. Parent directories may be
@@ -134,7 +157,14 @@ export async function collectExportZipEntries(outDir, expectedManifest) {
     if (!allowedFiles.has(item.file) || (item.table !== undefined && item.table !== allowedFiles.get(item.file)) || declared.has(item.file) || typeof item.sha256 !== 'string') throw new Error('SAFETY_BLOCK: invalid manifest table');
     declared.set(item.file, item.sha256);
   }
+  const deletedAssets = new Set();
   for (const item of manifest.media) {
+    if (item.status === 'deleted') {
+      assertExportTeacherId(item.assetId);
+      if (item.teacherId !== manifest.teacherId || item.path !== undefined || item.sizeBytes !== 0 || deletedAssets.has(item.assetId)) throw new Error('SAFETY_BLOCK: invalid deleted media entry');
+      deletedAssets.add(item.assetId);
+      continue;
+    }
     assertOwnedMediaKey(item.path, manifest.teacherId);
     if (item.status === 'missing') continue;
     if (declared.has(item.path) || typeof item.sha256 !== 'string') throw new Error('SAFETY_BLOCK: invalid manifest media');

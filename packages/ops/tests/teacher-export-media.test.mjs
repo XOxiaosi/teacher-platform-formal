@@ -19,6 +19,32 @@ test('media rows: deduplicate owned paths, fail closed on damaged rows and cross
   }
 });
 
+test('original-only tombstones exclude retained files without deleting recognized content', () => {
+  const original = { id: 'a1', teacherId: 't1', originalPath: 'media/t1/a1/original', orphanStatus: 'active', ocrText: 'retained teaching fact' };
+  for (const originalRetentionStatus of ['deleting', 'deleted']) {
+    const row = { ...original, originalRetentionStatus };
+    assert.deepEqual(exportMediaKeysFromRows([JSON.stringify(row)], 't1'), []);
+    assert.equal(row.ocrText, original.ocrText);
+  }
+  for (const originalRetentionStatus of ['staging', 'unrecognized']) {
+    assert.throws(() => exportMediaKeysFromRows([JSON.stringify({ ...original, originalRetentionStatus })], 't1'), /SAFETY_BLOCK/);
+  }
+});
+
+test('stored media exports include every chunk and reject invalid chunk metadata before reading', () => {
+  const row = { teacherId: 't1', originalPath: 'media/t1/a/chunk-0', chunkPaths: ['media/t1/a/chunk-0', 'media/t1/a/chunk-1'] };
+  assert.deepEqual(exportMediaKeysFromRows([JSON.stringify(row)], 't1'), row.chunkPaths);
+  for (const chunkPaths of ['invalid', ['media/t1/a/chunk-0', 'media/t2/a/chunk-1'], ['media/t1/a/chunk-0', 'media/t1/a/chunk-0']]) {
+    assert.throws(() => exportMediaKeysFromRows([JSON.stringify({ ...row, chunkPaths })], 't1'), /SAFETY_BLOCK/);
+  }
+});
+
+test('redacted media keeps a deletion marker and no storage keys, including during pending physical cleanup', () => {
+  for (const originalPath of ['', 'media/t1/a/original']) {
+    assert.deepEqual(exportMediaKeysFromRows([JSON.stringify({ id: 'a', teacherId: 't1', orphanStatus: 'redacted', originalPath, chunkPaths: ['media/t1/a/chunk-0'] })], 't1'), []);
+  }
+});
+
 test('P13 t2 单测：exportTeacherMedia（local）——跨平台文件身份校验通过，副本与 manifest 均与源一致', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ops-export-media-'));
   try {
@@ -192,7 +218,7 @@ test('output preparation preserves and rejects nonempty directories, symlinks an
 });
 
 test('manifest packaging rejects stale files, changed bytes, missing entries, foreign media and symlinks', async () => {
-  for (const mode of ['stale', 'digest', 'missing', 'foreign', 'symlink', 'manifest', 'unknown']) {
+  for (const mode of ['stale', 'digest', 'missing', 'foreign', 'deleted_foreign', 'deleted_path', 'symlink', 'manifest', 'unknown']) {
     const root = await mkdtemp(join(tmpdir(), 'ops-export-manifest-'));
     try {
       const manifest = { teacherId: 't1', accountSha256: hash('{}'), tables: [], media: [] };
@@ -203,6 +229,11 @@ test('manifest packaging rejects stale files, changed bytes, missing entries, fo
       if (mode === 'missing') await rm(join(root, 'account.json'));
       if (mode === 'foreign') {
         manifest.media.push({ path: 'media/t2/asset/original', status: 'missing' });
+        await writeFile(join(root, 'manifest.json'), JSON.stringify(manifest));
+      }
+      if (mode === 'deleted_foreign' || mode === 'deleted_path') {
+        manifest.media.push({ assetId: 'deleted_asset', teacherId: mode === 'deleted_foreign' ? 't2' : 't1', status: 'deleted', sizeBytes: 0,
+          ...(mode === 'deleted_path' ? { path: 'media/t1/asset/original' } : {}) });
         await writeFile(join(root, 'manifest.json'), JSON.stringify(manifest));
       }
       if (mode === 'symlink') await symlink(root, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');

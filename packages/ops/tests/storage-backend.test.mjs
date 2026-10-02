@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { createLocalDirStorage, createS3Storage, createStorageBackendFromEnv } from '../lib/storage-backend.mjs';
 import { startMockS3Server } from '../lib/testing/s3-mock-server.mjs';
 
@@ -100,7 +102,10 @@ function createS3(server, extra = {}) {
 test('s3: put/get 往返（SigV4 签名被 mock 校验）+ 对象入桶', async () => {
   await withMockS3(async (server) => {
     const storage = createS3(server);
-    const content = Buffer.from('s3-binary-content-\u4e2d\u6587-\u00e9\u00e8');
+    const content = Buffer.concat([
+      Buffer.from('s3-binary-content-\u4e2d\u6587-\u00e9\u00e8'),
+      Buffer.from(Array.from({ length: 256 }, (_, index) => index)),
+    ]);
     await storage.put('media/t1/a1/original', content);
     const got = await storage.get('media/t1/a1/original');
     assert.deepEqual(got, content);
@@ -212,6 +217,117 @@ test('s3: 配置缺失 → SAFETY_BLOCK 快速失败（不静默回退本地）'
   assert.throws(() => createS3Storage({ endpoint: 'http://127.0.0.1:9', bucket: '', ...CREDS }), /SAFETY_BLOCK/);
   assert.throws(() => createS3Storage({ endpoint: 'http://127.0.0.1:9', bucket: 'b' }), /SAFETY_BLOCK/);
 });
+
+for (const totalPages of [100, 101]) {
+  test(`s3: 分页 ${totalPages} 页${totalPages === 100 ? '完整返回' : '明确失败而非返回部分清单'}`, { timeout: 5_000 }, async () => {
+    const tokens = [];
+    const server = createServer((req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      tokens.push(url.searchParams.get('continuation-token'));
+      const page = tokens.length;
+      const next = page < totalPages ? `<NextContinuationToken>page+${page}/next=</NextContinuationToken>` : '';
+      res.writeHead(200, { 'Content-Type': 'application/xml' });
+      res.end(`<ListBucketResult><Contents><Key>media/page-${page}.bin</Key></Contents>${next}</ListBucketResult>`);
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const storage = createS3({ url: `http://127.0.0.1:${server.address().port}`, bucket: 'test' });
+      if (totalPages === 100) {
+        assert.deepEqual(await storage.list('media/'), Array.from({ length: 100 }, (_, i) => `media/page-${i + 1}.bin`));
+      } else {
+        await assert.rejects(() => storage.list('media/'), error => {
+          assert.equal(error.code, 'S3_LIST_PAGE_LIMIT');
+          assert.match(error.message, /未取得完整对象清单/);
+          return true;
+        });
+      }
+      assert.equal(tokens.length, 100, '达到上限后不得继续请求或重试');
+      assert.deepEqual(tokens, Array.from({ length: 100 }, (_, i) => i === 0 ? null : `page+${i}/next=`));
+    } finally {
+      const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      server.closeAllConnections();
+      await closed;
+    }
+  });
+}
+
+test('s3: 请求超时配置只接受 1–300000 毫秒整数', () => {
+  const server = { url: 'http://127.0.0.1:9', bucket: 'test' };
+  for (const requestTimeoutMs of [0, -1, 1.5, 300_001, NaN, Infinity, -Infinity, null, '100', false]) {
+    assert.throws(() => createS3(server, { requestTimeoutMs }), /SAFETY_BLOCK.*requestTimeoutMs/);
+  }
+  for (const requestTimeoutMs of [1, 30_000, 300_000]) {
+    assert.equal(createS3(server, { requestTimeoutMs }).kind, 's3');
+  }
+});
+
+async function withStallingS3(mode, fn) {
+  const requests = [];
+  const server = createServer((req, res) => {
+    const request = { method: req.method, body: [], closed: once(req.socket, 'close') };
+    requests.push(request);
+    req.on('data', chunk => request.body.push(chunk));
+    req.on('end', () => {
+      request.body = Buffer.concat(request.body);
+      if (mode === 'body') {
+        // Headers and a binary prefix arrive, but the promised response body never completes.
+        res.writeHead(200, { 'Content-Length': 10 });
+        res.write(Buffer.from([0, 255]));
+      }
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    await fn({ url: `http://127.0.0.1:${server.address().port}`, bucket: 'test', requests });
+  } finally {
+    const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    server.closeAllConnections();
+    await closed;
+  }
+}
+
+const timeoutOperations = {
+  put: storage => storage.put('media/original', Buffer.from([0, 128, 255])),
+  get: storage => storage.get('media/original'),
+  list: storage => storage.list('media/'),
+  delete: storage => storage.delete('media/original'),
+};
+
+for (const mode of ['headers', 'body']) {
+  for (const [operation, run] of Object.entries(timeoutOperations)) {
+    test(`s3: ${operation} ${mode} 挂起时超时拒绝并关闭真实连接，不重试`, { timeout: 5_000 }, async () => {
+      await withStallingS3(mode, async server => {
+        const storage = createS3(server, { requestTimeoutMs: 200 });
+        await assert.rejects(() => run(storage), error => {
+          assert.equal(error.name, 'TimeoutError');
+          assert.equal(error.code, 'ETIMEDOUT');
+          assert.match(error.message, /远端操作结果未确认/);
+          return true;
+        });
+        assert.equal(server.requests.length, 1, '失败不得自动重试');
+        const request = server.requests[0];
+        assert.equal(request.method, operation === 'list' ? 'GET' : operation.toUpperCase());
+        if (operation === 'put') {
+          // The server has received the entire upload: timeout cannot imply that nothing was written.
+          assert.deepEqual(request.body, Buffer.from([0, 128, 255]));
+        }
+        let deadline;
+        try {
+          await Promise.race([
+            request.closed,
+            new Promise((_, reject) => {
+              deadline = setTimeout(() => reject(new Error('超时后连接未被关闭')), 1_500);
+            }),
+          ]);
+        } finally {
+          clearTimeout(deadline);
+        }
+      });
+    });
+  }
+}
 
 // ── P11 t2：env 存储选择（STORAGE_BACKEND=local|s3，缺省 local 零破坏）──────────────────────
 

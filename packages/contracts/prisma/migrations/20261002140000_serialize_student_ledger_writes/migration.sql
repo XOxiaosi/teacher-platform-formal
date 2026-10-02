@@ -1,0 +1,2 @@
+ALTER TABLE "Student"
+  ADD COLUMN "ledgerRevision" INTEGER NOT NULL DEFAULT 0;

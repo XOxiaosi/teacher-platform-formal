@@ -1,0 +1,15 @@
+// Explicit teacher support submissions reuse UserRequirement; replies remain append-only.
+model UserRequirementReply {
+  id            String   @id @default(cuid())
+  requirementId String
+  teacherId     String
+  requestKey    String
+  actorEmail    String
+  body          String
+  createdAtTs   DateTime @default(now()) @db.Timestamptz(3)
+
+  requirement UserRequirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+
+  @@unique([requirementId, requestKey])
+  @@index([requirementId, createdAtTs])
+}

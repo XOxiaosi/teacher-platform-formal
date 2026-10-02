@@ -139,6 +139,7 @@ function encodeKeyPath(key) {
  * @param {string} [options.region='us-east-1']
  * @param {boolean} [options.forcePathStyle=true] 路径风格（MinIO/自建必 true；AWS 虚拟主机风格可 false）
  * @param {() => Date} [options.now]     签名时间（协议墙钟；测试可注入固定时间）
+ * @param {number} [options.requestTimeoutMs=30000] 单次请求含完整响应体的超时，整数 1–300000 毫秒
  */
 export function createS3Storage(options) {
   const {
@@ -149,6 +150,7 @@ export function createS3Storage(options) {
     region = 'us-east-1',
     forcePathStyle = true,
     now,
+    requestTimeoutMs = 30_000,
   } = options;
   if (!endpoint || !/^https?:\/\//.test(endpoint)) {
     throw new Error('SAFETY_BLOCK: STORAGE_S3_ENDPOINT 必须是 http(s):// 端点（缺省 local 不校验）');
@@ -156,6 +158,9 @@ export function createS3Storage(options) {
   if (!bucket) throw new Error('SAFETY_BLOCK: STORAGE_S3_BUCKET 未配置');
   if (!accessKeyId || !secretAccessKey) {
     throw new Error('SAFETY_BLOCK: STORAGE_S3_ACCESS_KEY_ID / STORAGE_S3_SECRET_ACCESS_KEY 未配置');
+  }
+  if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1 || requestTimeoutMs > 300_000) {
+    throw new Error('SAFETY_BLOCK: S3 requestTimeoutMs 必须是 1–300000 毫秒的整数');
   }
   const baseUrl = endpoint.replace(/\/+$/, '');
   const signNow = now ?? (() => new Date());
@@ -171,14 +176,28 @@ export function createS3Storage(options) {
       region,
       now: signNow(),
     });
-    const response = await fetch(url, {
-      method,
-      headers,
-      body: body === undefined ? undefined : body,
-    });
-    // arrayBuffer 读体：二进制内容（加密媒体/备份文件）不得经 UTF-8 文本往返（text() 会损坏二进制）
-    const bodyBuffer = Buffer.from(await response.arrayBuffer());
-    return { status: response.status, body: bodyBuffer };
+    const controller = new AbortController();
+    const timeoutError = new Error(`S3 请求超时（${method}，${requestTimeoutMs} ms）；远端操作结果未确认`);
+    timeoutError.name = 'TimeoutError';
+    timeoutError.code = 'ETIMEDOUT';
+    const timeout = setTimeout(() => controller.abort(timeoutError), requestTimeoutMs);
+    try {
+      const response = await fetch(url, {
+        method,
+        headers,
+        body: body === undefined ? undefined : body,
+        signal: controller.signal,
+      });
+      // arrayBuffer 读体：二进制内容不得经 UTF-8 往返；完整读体前保留同一个超时。
+      const bodyBuffer = Buffer.from(await response.arrayBuffer());
+      return { status: response.status, body: bodyBuffer };
+    } catch (error) {
+      // 读体中止可能抛 AbortError；统一保留超时原因，不重试或推断远端未写入。
+      if (controller.signal.aborted) throw controller.signal.reason;
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   return {
@@ -211,10 +230,12 @@ export function createS3Storage(options) {
         if (status !== 200) throw s3Error(status, body, `S3 列表失败: ${prefix}`);
         const parsed = parseListXml(body.toString('utf8'));
         keys.push(...parsed.keys);
-        if (!parsed.nextToken) break;
+        if (!parsed.nextToken) return keys;
         token = parsed.nextToken;
       }
-      return keys;
+      const error = new Error(`S3 列表超过 100 页上限，未取得完整对象清单: ${prefix}`);
+      error.code = 'S3_LIST_PAGE_LIMIT';
+      throw error;
     },
     async delete(key) {
       assertStorageKey(key);

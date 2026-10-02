@@ -117,6 +117,7 @@ model StudentRecord {
   visibility     String    @default("needs_review") // internal_only | parent_shareable | needs_review
   importance     String    @default("normal") // normal | important | critical
   supersedesId   String?
+  redactedAtTs   DateTime? @db.Timestamptz(3)
   createdAtTs    DateTime  @default(now()) @db.Timestamptz(3)
   updatedAtTs    DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -126,9 +127,27 @@ model StudentRecord {
   supersededBy StudentRecord[]          @relation("StudentRecordSupersede")
   assessment   AssessmentDetail?
   communicationDetail CommunicationDetail?
+  deletionReceipts StudentRecordDeletionReceipt[]
 
   @@index([studentId, occurredAtTs])
   @@index([sourceRecordId])
+}
+
+// Body-free idempotency receipt for formal student-record deletion.
+model StudentRecordDeletionReceipt {
+  id                  String   @id @default(cuid())
+  teacherId           String
+  studentId           String
+  recordId            String
+  idempotencyKey      String
+  expectedUpdatedAtTs DateTime @db.Timestamptz(3)
+  redactedAtTs        DateTime @db.Timestamptz(3)
+  createdAtTs         DateTime @default(now()) @db.Timestamptz(3)
+
+  record StudentRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+
+  @@unique([teacherId, idempotencyKey])
+  @@index([teacherId, studentId, recordId])
 }
 
 // D40 学生长期资料库：成绩结构

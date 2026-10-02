@@ -1,0 +1,48 @@
+// Shared database. No defaults invent commercial limits or provider prices.
+model AiBudgetSettings {
+  id                       String   @id
+  model                    String
+  teacherDailyTokens       Float
+  platformDailyTokens      Float
+  teacherDailyCostMicroCny  Float
+  platformDailyCostMicroCny Float
+  maxInputTokens           Int
+  maxOutputTokens          Int
+  inputMicroCnyPerMillion   Float
+  outputMicroCnyPerMillion  Float
+  version                  Int      @default(1)
+  updatedAtTs              DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// One provider attempt, reserved BEFORE network access. Unknown attempts keep
+// their full hold across process crashes; no automatic expiry releases money.
+model AiBudgetReservation {
+  id                         String   @id
+  teacherId                  String
+  dayKey                     String
+  model                      String
+  settingsVersion            Int
+  state                      String   @default("reserved")
+  maxInputTokens             Int
+  maxOutputTokens            Int
+  inputMicroCnyPerMillion     Float
+  outputMicroCnyPerMillion    Float
+  reservedTokens             Float
+  reservedCostMicroCny        Float
+  heldTokens                 Float
+  heldCostMicroCny            Float
+  promptTokens               Float?
+  completionTokens           Float?
+  // Trusted platform metadata only. Never store teacher messages or model prompts here.
+  taskId                     String?
+  executionId                String?
+  channel                    String?
+  functionCategory           String?
+  createdAtTs                DateTime @default(now()) @db.Timestamptz(3)
+  settledAtTs                DateTime? @db.Timestamptz(3)
+
+  @@index([dayKey, teacherId])
+  @@index([teacherId, createdAtTs])
+  @@index([createdAtTs, channel, functionCategory])
+  @@index([taskId, executionId])
+}

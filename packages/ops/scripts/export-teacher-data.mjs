@@ -7,17 +7,17 @@
  * claim or lease tokens; no unfiltered database or directory exports.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdir, writeFile, unlink } from 'node:fs/promises';
+import { resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertSafeBaseUrl, assertSafeTeacherDatabaseName, SHARED_DB_NAME } from '../lib/db-safety.mjs';
+import { assertSafeExportBaseUrl, assertSafeTeacherDatabaseName, SHARED_DB_NAME } from '../lib/db-safety.mjs';
 import { createStoreOnlyZip } from '../lib/zip-writer.mjs';
 import { databaseNameFromUrl, loadDatabaseUrl, projectRoot, psqlEnvironment,
   psqlQuery, quoteIdentifier, quoteLiteral, run, withPostgresBinPath } from '../lib/pg-utils.mjs';
 import { EXPORT_POLICY, BUSINESS_TABLES, SHARED_DB_TABLES, validateExportPolicy,
   assertExportTeacherId, exportModelPolicy } from '../lib/teacher-export-policy.mjs';
 import { chmodPrivate, collectExportZipEntries, exportMediaKeysFromRows,
-  exportTeacherMedia, prepareExportDirectory, createTeacherExportStorage } from '../lib/teacher-export-media.mjs';
+  exportTeacherMedia, prepareExportDirectory, createTeacherExportStorage, redactedMediaEntry, mediaSourceKeys } from '../lib/teacher-export-media.mjs';
 export { BUSINESS_TABLES, TEACHER_DB_TABLES, SHARED_DB_TABLES } from '../lib/teacher-export-policy.mjs';
 export { chmodPrivate, collectExportZipEntries, exportMediaKeysFromRows, exportTeacherMedia } from '../lib/teacher-export-media.mjs';
 const SHARED_DB = SHARED_DB_NAME;
@@ -80,10 +80,42 @@ export function resolveMediaRoot() {
   return process.env.MEDIA_STORAGE_ROOT ? resolve(process.env.MEDIA_STORAGE_ROOT) : resolve(projectRoot, '.data');
 }
 
+/** Check live tombstones around media IO and before reporting completion. */
+export function assertCurrentMedia(sourceUrl, databaseName, teacherId, assetIds) {
+  const ids = [...new Set(assetIds)];
+  if (!ids.length) return;
+  assertExportTeacherId(teacherId);
+  for (const id of ids) assertExportTeacherId(id);
+  const sql = `SELECT count(*) FROM "MediaAsset" WHERE "teacherId"=${quoteLiteral(teacherId)} AND "orphanStatus" <> 'redacted' AND "id" IN (SELECT jsonb_array_elements_text(${quoteLiteral(JSON.stringify(ids))}::jsonb));`;
+  const result = run('psql', ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
+    env: withPostgresBinPath({ ...psqlEnvironment(sourceUrl, databaseName), PGCLIENTENCODING: 'UTF8' }), spawn: { input: sql },
+  });
+  if (result.error || result.status !== 0 || Number(result.stdout.trim()) !== ids.length) throw new Error('媒体已删除或当前状态无法核对，导出未完成');
+}
+
+/** Remove only enumerated files created by this export if validation fails. */
+export async function guardMediaExport(check, work, { outDir, paths, getZipPath = () => null }) {
+  const root = resolve(outDir);
+  const targets = [...new Set(paths)].map(path => {
+    const target = resolve(root, path); const rel = relative(root, target);
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) throw new Error('SAFETY_BLOCK: invalid staged export path');
+    return target;
+  });
+  try { await check(); const result = await work(); await check(); return result; }
+  catch (error) {
+    const zip = getZipPath();
+    if (zip && resolve(zip) !== `${root}.zip`) throw new Error('SAFETY_BLOCK: invalid staged export zip');
+    for (const target of [...targets, ...(zip ? [zip] : [])]) {
+      try { await unlink(target); } catch (cleanupError) { if (cleanupError.code !== 'ENOENT') throw cleanupError; }
+    }
+    throw error;
+  }
+}
+
 export async function main(argv = process.argv.slice(2)) {
   validateExportPolicy();
   const args = parseArgs(argv);
-  const { url: sourceUrl } = assertSafeBaseUrl(loadDatabaseUrl());
+  const { url: sourceUrl } = assertSafeExportBaseUrl(loadDatabaseUrl());
   const sourceDatabaseName = databaseNameFromUrl(sourceUrl);
   let account;
   if (args.databaseName) {
@@ -107,21 +139,40 @@ export async function main(argv = process.argv.slice(2)) {
   const manifest = {
     version: '1.1', exportedAt: new Date().toISOString(), teacherId, email: account.email, databaseName,
     representation: 'stored_encoding',
-    note: '全部已分类教师业务表及媒体副本；业务密文保留原格式，本包不提供解密。认证资料、凭据、claim/lease token 已排除。',
+    note: '全部已分类教师业务表及未删除媒体副本；已删除原件仅保留删除标记。业务密文保留原格式，本包不提供解密。认证资料、凭据、claim/lease token 已排除。',
     tables: [], media: [],
   };
   let mediaKeys = [];
+  let deletedMedia = [];
+  let activeMedia = [];
   for (const table of BUSINESS_TABLES) {
     const shared = SHARED_TABLE_SET.has(table);
     const lines = exportTable(sourceUrl, shared ? SHARED_DB : databaseName, table, teacherId);
-    if (table === 'MediaAsset') mediaKeys = exportMediaKeysFromRows(lines, teacherId);
+    if (table === 'MediaAsset') {
+      mediaKeys = exportMediaKeysFromRows(lines, teacherId);
+      deletedMedia = lines.map(line => redactedMediaEntry(JSON.parse(line), teacherId)).filter(Boolean);
+      activeMedia = lines.map(line => JSON.parse(line)).filter(row => row.orphanStatus !== 'redacted');
+    }
     const file = `tables/${table.toLowerCase()}.jsonl`;
     const content = lines.length ? `${lines.join('\n')}\n` : '';
     await writePrivate(resolve(outDir, file), content);
     manifest.tables.push({ table, source: shared ? 'shared_db' : 'teacher_db', file, rows: lines.length, sha256: digest(content) });
   }
-  if (mediaKeys.length) manifest.media = await exportTeacherMedia(
-    createTeacherExportStorage(process.env, resolveMediaRoot(), teacherId), mediaKeys, outDir, teacherId);
+  const check = () => assertCurrentMedia(sourceUrl, databaseName, teacherId, activeMedia.map(row => row.id));
+  let ownedZip = null;
+  const result = await guardMediaExport(check, async () => {
+  if (mediaKeys.length) {
+    const storage = createTeacherExportStorage(process.env, resolveMediaRoot(), teacherId);
+    const ownersByKey = new Map();
+    for (const row of activeMedia) for (const key of mediaSourceKeys(row, teacherId)) {
+      ownersByKey.set(key, [...(ownersByKey.get(key) ?? []), row.id]);
+    }
+    manifest.media = await exportTeacherMedia({ async get(key) {
+      const current = () => assertCurrentMedia(sourceUrl, databaseName, teacherId, ownersByKey.get(key));
+      current(); const bytes = await storage.get(key); current(); return bytes;
+    } }, mediaKeys, outDir, teacherId);
+  }
+  manifest.media.push(...deletedMedia);
   const accountContent = jsonText(account);
   manifest.accountSha256 = digest(accountContent);
   await writePrivate(resolve(outDir, 'account.json'), accountContent);
@@ -131,15 +182,19 @@ export async function main(argv = process.argv.slice(2)) {
   let zipBytes = 0;
   if (args.zip) {
     zipPath = `${outDir}.zip`;
-    const result = await createStoreOnlyZip({ outputPath: zipPath, entries, exclusive: true });
+    const result = await createStoreOnlyZip({ outputPath: zipPath, entries, exclusive: true, onCreated: () => { ownedZip = zipPath; } });
     zipBytes = result.sizeBytes;
     await chmodPrivate(zipPath);
   }
-  process.stdout.write(JSON.stringify({ tool: 'export-teacher-data', teacherId, email: account.email,
+  return { tool: 'export-teacher-data', teacherId, email: account.email,
     databaseName, out: outDir, zip: zipPath, zipBytes, tables: manifest.tables.length,
     totalRows: manifest.tables.reduce((sum, item) => sum + item.rows, 0),
-    mediaFiles: manifest.media.length, mediaBytes: manifest.media.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0),
-    accountSha256: manifest.accountSha256, exportedAt: manifest.exportedAt }) + '\n');
+    mediaFiles: manifest.media.filter(item => item.status !== 'deleted').length, deletedMedia: deletedMedia.length,
+    mediaBytes: manifest.media.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0),
+    accountSha256: manifest.accountSha256, exportedAt: manifest.exportedAt };
+  }, { outDir, paths: [...manifest.tables.map(item => item.file), ...mediaKeys, 'account.json', 'manifest.json'], getZipPath: () => ownedZip });
+  process.stdout.write(`${JSON.stringify(result)}\n`);
+  return result;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(error => { process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`); process.exitCode = 1; });

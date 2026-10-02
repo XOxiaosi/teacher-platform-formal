@@ -2,10 +2,28 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   assertSafeBaseUrl,
+  assertSafeExportBaseUrl,
   assertSafeTeacherDatabaseName,
   assertSafeRestoreDatabaseName,
   isRestoreDatabaseName,
 } from '../lib/db-safety.mjs';
+
+test('teacher export explicitly permits only the known Compose endpoint', () => {
+  const env = { OPS_EXPORT_DATABASE_MODE: 'compose' };
+  const url = 'postgresql://u:p@db:5432/teacher_platform?schema=public';
+  assert.equal(assertSafeExportBaseUrl(url, env).url.hostname, 'db');
+  assert.throws(() => assertSafeExportBaseUrl(url, {}), /SAFETY_BLOCK/);
+  assert.throws(() => assertSafeBaseUrl(url), /SAFETY_BLOCK/);
+  for (const invalid of [
+    'postgresql://u:p@remote.example.com/teacher_platform',
+    'postgresql://u:p@db.evil/teacher_platform',
+    'postgresql://u:p@db:5433/teacher_platform',
+    'postgresql://u:p@db/teacher_db_other',
+    'https://u:p@db/teacher_platform',
+    'postgresql://u:p@db/teacher_platform?host=remote.example.com',
+  ]) assert.throws(() => assertSafeExportBaseUrl(invalid, env), /SAFETY_BLOCK/);
+  assert.equal(assertSafeExportBaseUrl('postgresql://u:p@127.0.0.1:55499/teacher_platform', {}).url.hostname, '127.0.0.1');
+});
 
 test('assertSafeBaseUrl：接受本机 postgres URL', () => {
   const { url, databaseName } = assertSafeBaseUrl('postgresql://user:pass@127.0.0.1:5432/teacher_platform');

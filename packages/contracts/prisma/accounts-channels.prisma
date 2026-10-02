@@ -56,6 +56,9 @@ model SessionStore {
 // verbatimQuote 不可修改（原话留证）；其余可编辑（PATCH 乐观锁 expectedUpdatedAt 复用 edit 模式）。
 model UserRequirement {
   id             String   @id @default(cuid())
+  submissionKey String?
+  submissionFingerprint String?
+  attachmentExcerpt String?
   teacherId      String? // 提出需求的教师（可空：平台级需求）
   verbatimQuote  String // 原话（不可修改，追溯留证）
   sourceType     String? // agent_conversation | wechat | manual | import | ...
@@ -76,7 +79,9 @@ model UserRequirement {
   updatedAtTs    DateTime @updatedAt @db.Timestamptz(3)
 
   teacher TeacherRegistry? @relation(fields: [teacherId], references: [id])
+  replies UserRequirementReply[]
 
+  @@unique([teacherId, submissionKey])
   @@index([teacherId])
   @@index([status])
   @@index([category])
@@ -164,6 +169,7 @@ model ChannelIdentity {
 model ChannelMessage {
   id                 String    @id @default(cuid())
   teacherId          String? // 未绑定挂起为 null；绑定解析后填充
+  channelIdentityId  String? // 接收时的绑定身份；解绑后保留审计，不建立会级联删除的外键
   channel            String // 渠道平台：wechat
   externalMessageId  String // 供应商消息 ID（幂等键）
   fromExternalUserId String // 发送方微信用户标识（ilink_user_id / wxid）
@@ -171,8 +177,10 @@ model ChannelMessage {
   direction          String    @default("inbound") // inbound（S2 仅入站）
   contentType        String    @default("text") // text（S2 仅文本；voice 等 S6）
   contentText        String // 消息文本（展示层/Agent 输入源）
-  status             String    @default("new") // new | queued | processed | failed
+  status             String    @default("new") // inbound: new | queued | processing | processed | failed; outbound: sending | sent | failed
   errorMsg           String? // 处理失败原因（Agent/出站失败记录；可重试依据）
+  processingStartedAtTs DateTime? @db.Timestamptz(3) // 本次入站处理租约代次；状态完成前保持
+  processingLeaseUntilTs DateTime? @db.Timestamptz(3) // 活跃 worker 心跳租约，过期后仍须核对教学任务状态
   processedAtTs      DateTime? @db.Timestamptz(3) // TrustedClock 写入（处理完成时刻）
   createdAtTs        DateTime  @default(now()) @db.Timestamptz(3)
 
@@ -201,15 +209,34 @@ model ChannelConversation {
   @@index([teacherId, status])
 }
 
-// P7 渠道线：后台管理员账号（t72 A6 阶段二，设计 §3.3）。共享库表（多管理员共存）。
-// 阶段一认证仍走 env（ADMIN_EMAIL/ADMIN_PASSWORD_HASH），本表为阶段二账号管理落位（additive，不替换现状）。
+// P7 渠道线：共享库平台管理员账号。环境凭据只用于无负责人时显式引导首位负责人；后续登录按持久身份与角色校验。
 model AdminAccount {
   id           String   @id @default(cuid())
   email        String   @unique
   passwordHash String // scrypt$salt$derived（与教师同算法/格式）
   status       String   @default("active") // active | disabled
+  role         String? // platform_owner | operations_admin；旧记录保持未分配，需明确引导
+  tokenVersion Int      @default(0) // 角色或状态变化时递增，旧会话立即失效
   createdAtTs  DateTime @default(now()) @db.Timestamptz(3)
   updatedAtTs  DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// 管理员身份邀请：只存令牌摘要，原始令牌仅在创建响应中返回一次。
+model AdminInvitation {
+  id             String   @id @default(cuid())
+  email          String
+  tokenHash      String   @unique
+  role           String // platform_owner | operations_admin
+  status         String   @default("pending") // pending | accepted | revoked
+  createdByEmail String
+  expiresAtTs    DateTime @db.Timestamptz(3)
+  acceptedAtTs   DateTime? @db.Timestamptz(3)
+  revokedAtTs    DateTime? @db.Timestamptz(3)
+  createdAtTs    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAtTs    DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([email, status])
+  @@index([status, expiresAtTs])
 }
 
 // P7 渠道线：管理员操作审计（t72 A6，设计 §5）。共享库表；只 append 不 update/delete（应用层纪律）。

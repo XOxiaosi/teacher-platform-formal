@@ -10,10 +10,10 @@ const ORDER = [
   'TaskRuntime', 'AgentExecution', 'ConversationTurn', 'StepReceipt', 'PendingAction',
   'RecurrenceRule', 'RecurrenceRuleParticipant', 'Schedule', 'ScheduleParticipant', 'ScheduleRevision',
   'Lesson', 'Payment', 'LessonLedgerAdjustmentConfirmation', 'LessonStatusCorrectionConfirmation', 'LessonLedgerEntry', 'ScheduleCompletionSnapshot',
-  'StudentSourceRecord', 'StudentRecord', 'AssessmentDetail', 'CommunicationDetail',
+  'StudentSourceRecord', 'StudentRecord', 'StudentRecordDeletionReceipt', 'AssessmentDetail', 'CommunicationDetail',
   'ParentFeedback', 'FeedbackDraftTask', 'FeedbackDraftAttempt', 'FeedbackContextSnapshot', 'FeedbackEvidence',
 ];
-const SECRET = new Set(['passwordHash', 'tokenHash', 'apiKeyEnc', 'claimToken', 'leaseToken']);
+const SECRET = new Set(['passwordHash', 'tokenHash', 'apiKeyEnc', 'claimToken', 'leaseToken', 'submissionKey', 'submissionFingerprint', 'requestKey', 'actorEmail']);
 export function syntheticRow(modelName, teacher) {
   const model = models.find(item => item.name === modelName);
   const row = {};
@@ -21,6 +21,7 @@ export function syntheticRow(modelName, teacher) {
     if (field.name === 'id') row.id = modelId(modelName, teacher);
     else if (field.name === 'teacherId') row.teacherId = teacher;
     else if (SECRET.has(field.name)) row[field.name] = `SECRET_${teacher}_${field.name}`;
+    else if (field.isList) row[field.name] = [`${teacher}_${modelName}_${field.name}`];
     else if (field.type === 'DateTime') row[field.name] = new Date('2026-01-05T00:00:00Z');
     else if (field.type === 'Int') row[field.name] = 1;
     else if (field.type === 'Float') row[field.name] = 1.5;
@@ -33,7 +34,12 @@ export function syntheticRow(modelName, teacher) {
       row[field] = relation.type === 'TeacherRegistry' ? teacher : relation.type === modelName ? null : modelId(relation.type, teacher);
     }
   }
-  if (modelName === 'MediaAsset') row.originalPath = `media/${teacher}/synthetic/original`;
+  if (modelName === 'MediaAsset') {
+    row.originalPath = `media/${teacher}/synthetic/original`;
+    row.chunkPaths = [];
+    row.originalRetentionStatus = 'available';
+    row.originalDeletedAtTs = null;
+  }
   if (modelName === 'ProviderConfig') row.baseUrl = 'https://synthetic.invalid/v1';
   if (modelName === 'CaptureCandidate') row.confirmedRecordId = modelId('StudentRecord', teacher);
   return row;
@@ -50,7 +56,7 @@ export async function seedBusiness(prisma, teachers, source) {
 }
 export async function seedExcluded(prisma, teachers) {
   for (const teacher of teachers) {
-    for (const name of ['SessionStore', 'TeacherInvitation', 'AdminAccount', 'AdminAuditLog']) {
+    for (const name of ['SessionStore', 'TeacherInvitation', 'AdminAccount', 'AdminInvitation', 'AdminAuditLog', 'AiBudgetSettings']) {
       await prisma[name[0].toLowerCase() + name.slice(1)].create({ data: syntheticRow(name, teacher) });
     }
   }
@@ -58,7 +64,7 @@ export async function seedExcluded(prisma, teachers) {
 export async function removeSyntheticRows(prisma, teachers) {
   const names = [...ORDER, ...BUSINESS_TABLES.filter(name => !ORDER.includes(name))].reverse();
   for (const name of names) await prisma[name[0].toLowerCase() + name.slice(1)].deleteMany({ where: { teacherId: { in: teachers } } });
-  for (const name of ['SessionStore', 'TeacherInvitation', 'AdminAccount', 'AdminAuditLog']) {
+  for (const name of ['SessionStore', 'TeacherInvitation', 'AdminAccount', 'AdminAuditLog', 'AiBudgetSettings']) {
     await prisma[name[0].toLowerCase() + name.slice(1)].deleteMany({ where: { id: { in: teachers.map(teacher => modelId(name, teacher)) } } });
   }
   await prisma.teacherRegistry.deleteMany({ where: { id: { in: teachers } } });

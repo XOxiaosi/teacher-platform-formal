@@ -1,20 +1,12 @@
 #!/usr/bin/env node
 /**
- * db-restore：备份恢复（P7 B3，t12 设计 §4）。
- *
- * 用法：
- *   npm -w @teacher-platform/ops run db-restore -- --database <dbName> --from <dump 文件或清单项> [--target <恢复专用库名>] [--cleanup-on-failure]
- *
- * 分支：
- * 1. 演练分支（推荐）：--target teacher_db_*_restore_* / teacher_platform_restore_*
- *    → CREATE DATABASE <target> → pg_restore → 行数冒烟 → 结束（成功或失败均默认保留供检查/取证；
- *      仅显式 --cleanup-on-failure 才在失败时清理）。
- * 2. 真实覆盖分支（生产事故）：无 --target + --force 显式确认 → 先 dump 当前库留证
- *    → DROP → CREATE 重建 → pg_restore → 冒烟。
- *
- * 安全：--database 过教师库/共享库白名单；--from 路径必须在 BACKUP_ROOT 内
- * （normalize + 前缀断言，防 .. 穿越）；--target 必须过 assertSafeRestoreDatabaseName；
- * 覆盖分支必须 --force 且先留证；本地 host 红线。
+ * Restore only into a new, quarantined database. No direct overwrite/cutover.
+ * --database <original> --from <dump> --target <restore database>
+ * RESTORE_PRIVACY_AUTHORITY_URL must identify the CURRENT online source;
+ * dedicated teacher DBs also require RESTORE_PRIVACY_REGISTRY_URL.
+ * Backup row evidence is independent of the live source. Restore uses a single
+ * transaction, privacy replay is fail-closed, and ALL outcomes disable target
+ * connections. --cleanup-on-failure opts into removing a failed target.
  */
 
 import { createHash } from 'node:crypto';
@@ -39,7 +31,8 @@ import {
   withDatabase,
   withPostgresBinPath,
 } from '../lib/pg-utils.mjs';
-import { buildDumpFileName } from './db-backup.mjs';
+import { assertDifferentDatabases, readDumpRowCounts, databaseRowCounts, compareRowCounts } from '../lib/restore-verification.mjs';
+import { loadPrivacyAuthority, replayPrivacyAuthority, verifyAdminAuthorityUnchanged } from '../lib/restore-privacy.mjs';
 
 const DEFAULT_BACKUP_ROOT = process.env.BACKUP_ROOT
   ?? (process.platform === 'win32'
@@ -135,6 +128,7 @@ export function assertFileSha256(absolute, expectedSha) {
 
 /** 行数冒烟：关键表 students/payments count 一致（对比源库与恢复库）。 */
 export function smokeRows(sourceUrl, sourceDatabaseName, restoredUrl, restoredName) {
+  assertDifferentDatabases(sourceUrl, sourceDatabaseName, restoredUrl, restoredName);
   const tables = ['Student', 'Payment'];
   const report = [];
   for (const table of tables) {
@@ -181,97 +175,74 @@ export function cleanupFailedDrill({
 }
 
 function createDatabase(maintenanceUrl, databaseName) {
-  psqlMaintenance(maintenanceUrl, `CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+  psqlMaintenance(maintenanceUrl, `CREATE DATABASE ${quoteIdentifier(databaseName)} TEMPLATE template0 CONNECTION LIMIT 0`);
+}
+
+function quarantineDatabase(maintenanceUrl, databaseName) {
+  psqlMaintenance(maintenanceUrl, `ALTER DATABASE ${quoteIdentifier(databaseName)} ALLOW_CONNECTIONS false`);
+  psqlMaintenance(maintenanceUrl, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+    WHERE datname=${quoteLiteral(databaseName)} AND pid<>pg_backend_pid()`);
 }
 
 function pgRestore(dumpPath, restoredUrl, restoredName) {
   const env = withPostgresBinPath(psqlEnvironment(restoredUrl, restoredName));
-  // pg_restore 不接受 URL 查询参数（如 ?schema=public），去掉 query/hash 再传。
-  const cleanUrl = new URL(restoredUrl.toString());
-  cleanUrl.search = '';
-  cleanUrl.hash = '';
-  const result = run('pg_restore', ['-Fc', '-d', cleanUrl.toString(), dumpPath], { env });
+  // Credentials stay in the client environment, not the process argument list.
+  const result = run('pg_restore', ['-Fc', '--single-transaction', '--exit-on-error', '--no-owner', '--no-privileges', '-d', restoredName, dumpPath], { env });
   if (result.error || result.status !== 0) {
-    throw new Error(`pg_restore failed: ${result.error?.message ?? result.stderr?.trim() ?? 'unknown'}`);
+    // COPY diagnostics can include the original business row. Do not echo it.
+    throw new Error(`pg_restore failed (exit ${result.status ?? 'unavailable'}): 目标恢复未完成，未批准接入`);
   }
 }
 
-async function main() {
+export async function main() {
   const { database, from, target, force, cleanupOnFailure } = parseArgs(process.argv.slice(2));
-  const baseUrl = loadDatabaseUrl();
-  const { url: sourceUrl } = assertSafeBaseUrl(baseUrl);
+  if (!target || force) {
+    throw new Error('SAFETY_BLOCK: 禁止直接 --force 覆盖；必须使用新建 --target 隔离恢复，生产切换尚未支持');
+  }
+  const { url: sourceUrl } = assertSafeBaseUrl(loadDatabaseUrl());
   const sourceDatabaseName = databaseNameFromUrl(sourceUrl);
   const maintenanceUrl = withDatabase(sourceUrl, 'postgres');
   const root = resolve(DEFAULT_BACKUP_ROOT);
-
-  // 目标库名安全校验（教师库或共享库）
-  if (database === SHARED_DB_NAME) {
-    // 共享库允许
-  } else {
-    assertSafeTeacherDatabaseName(database, sourceDatabaseName);
-  }
-
+  if (database !== SHARED_DB_NAME) assertSafeTeacherDatabaseName(database, sourceDatabaseName);
+  assertSafeRestoreDatabaseName(target);
+  assertDifferentDatabases(sourceUrl, database, sourceUrl, target);
+  if (databaseExists(maintenanceUrl, target)) throw new Error(`SAFETY_BLOCK: 演练目标库已存在: ${target}`);
+  const restoredUrl = withDatabase(sourceUrl, target);
+  // Before creating any database, prove the explicit current authority is reachable.
+  loadPrivacyAuthority({ database, restoredUrl, target });
   const { absolute: dumpPath, fileName } = resolveDumpSource(root, from);
-  const expectedSha = lookupManifestSha(root, database, fileName);
-  assertFileSha256(dumpPath, expectedSha);
-
-  const restoredUrl = target ? withDatabase(sourceUrl, target) : withDatabase(sourceUrl, database);
-
-  if (target) {
-    // 演练分支：目标必须是恢复专用库形态
-    assertSafeRestoreDatabaseName(target);
-    if (databaseExists(maintenanceUrl, target)) {
-      throw new Error(`SAFETY_BLOCK: 演练目标库已存在: ${target}（先清理再演练）`);
-    }
-    process.stdout.write(`drill restore: ${database} → ${target}\n`);
-    createDatabase(maintenanceUrl, target);
-    try {
-      pgRestore(dumpPath, restoredUrl, target);
-      const { report, allMatch } = smokeRows(sourceUrl, database, restoredUrl, target);
-      for (const row of report) {
-        process.stdout.write(`row check ${row.table}: source=${row.source} restored=${row.restored} ${row.match ? 'MATCH' : 'MISMATCH'}\n`);
-      }
-      if (!allMatch) process.exitCode = 1;
-      process.stdout.write(JSON.stringify({ tool: 'db-restore', mode: 'drill', database, target, rowMatch: allMatch }) + '\n');
-    } catch (error) {
-      const cleanup = cleanupFailedDrill({ cleanupOnFailure, maintenanceUrl, target });
-      if (cleanup.cleaned) {
-        process.stderr.write(`drill restore failed; opt-in cleanup removed target database: ${target}\n`);
-      } else {
-        process.stderr.write(`drill restore failed; target database retained for inspection: ${target}\n`);
-      }
-      throw error;
-    }
-    return;
-  }
-
-  // 真实覆盖分支：必须 --force
-  if (!force) {
-    throw new Error('SAFETY_BLOCK: 真实覆盖源库必须 --force 显式确认');
-  }
-  process.stdout.write(`force restore: ${database} ← ${fileName}\n`);
-  // 先 dump 当前库留证（pg_dump 不接受 URL 查询参数，如 ?schema=public——与 db-backup 同处理）
-  const evidencePath = resolve(DEFAULT_BACKUP_ROOT, 'daily', buildDumpFileName(`${database}_pre_restore`, new Date()));
-  const env = withPostgresBinPath(psqlEnvironment(sourceUrl, database));
-  const evidenceUrl = new URL(sourceUrl.toString());
-  evidenceUrl.search = '';
-  evidenceUrl.hash = '';
-  const evidence = run('pg_dump', ['-Fc', '-Z', '9', '-f', evidencePath, '-d', evidenceUrl.toString()], { env });
-  if (evidence.error || evidence.status !== 0) {
-    throw new Error(`留证 dump 失败，中止覆盖: ${evidence.error?.message ?? evidence.stderr}`);
-  }
-  process.stdout.write(`evidence dump: ${evidencePath}\n`);
-
-  terminateAndDrop(maintenanceUrl, database);
-  createDatabase(maintenanceUrl, database);
+  assertFileSha256(dumpPath, lookupManifestSha(root, database, fileName));
+  // Read the actual hashed archive, also supporting older manifests lacking counts.
+  const expectedRows = await readDumpRowCounts(dumpPath);
+  process.stdout.write(`quarantined restore: ${database} → ${target}\n`);
+  let created = false;
   try {
-    pgRestore(dumpPath, restoredUrl, database);
-    const { report, allMatch } = smokeRows(sourceUrl, database, restoredUrl, database);
-    for (const row of report) {
-      process.stdout.write(`row check ${row.table}: source=${row.source} restored=${row.restored} ${row.match ? 'MATCH' : 'MISMATCH'}\n`);
+    createDatabase(maintenanceUrl, target);
+    created = true;
+    psqlMaintenance(maintenanceUrl, `REVOKE CONNECT ON DATABASE ${quoteIdentifier(target)} FROM PUBLIC`);
+    pgRestore(dumpPath, restoredUrl, target);
+    const { report, allMatch } = compareRowCounts(expectedRows, databaseRowCounts(restoredUrl, target));
+    if (!allMatch) {
+      const failedTables = report.filter(row => !row.match).map(row => row.table).join(',');
+      throw new Error(`SAFETY_BLOCK: 独立备份行数校验失败 (${failedTables})`);
     }
-    process.stdout.write(JSON.stringify({ tool: 'db-restore', mode: 'force', database, rowMatch: allMatch }) + '\n');
+    // Re-read AFTER restore; never apply a snapshot captured before a long restore.
+    const authority = loadPrivacyAuthority({ database, restoredUrl, target });
+    const privacy = replayPrivacyAuthority(restoredUrl, target, authority);
+    verifyAdminAuthorityUnchanged(authority, loadPrivacyAuthority({ database, restoredUrl, target }));
+    quarantineDatabase(maintenanceUrl, target);
+    process.stdout.write(JSON.stringify({ tool: 'db-restore', mode: 'quarantined', database, target,
+      rowMatch: true, verification: 'hashed-dump-row-counts-before-privacy', ...privacy,
+      connectionsAllowed: false, readyForCutover: false,
+      limitation: '仅完成隔离恢复；上线需独立完整删除账本、最新重放和受控切换。未恢复媒体文件/DSH会话文件。',
+    }) + '\n');
   } catch (error) {
+    // Even a failed/partially restored database must never become an app source.
+    if (created) {
+      quarantineDatabase(maintenanceUrl, target);
+      const cleanup = cleanupFailedDrill({ cleanupOnFailure, maintenanceUrl, target });
+      process.stderr.write(cleanup.cleaned ? `failed target removed: ${target}\n` : `failed target quarantined (connections disabled): ${target}\n`);
+    }
     throw error;
   }
 }

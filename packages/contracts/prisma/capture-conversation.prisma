@@ -21,7 +21,8 @@ model CaptureEvent {
   id              String   @id @default(cuid())
   teacherId       String
   clientRequestId String
-  sourceType      String   // text；image/audio 在真实识别能力验收前拒绝
+  sourceType      String   // text | image | audio；未启用识别时保留原件供人工核对
+  mediaAssetIds   String[] @default([])
   sourceChannel   String   @default("web")
   rawText         String?
   occurredAtTs    DateTime @db.Timestamptz(3)
@@ -139,6 +140,7 @@ model ConversationTurn {
   toolCalls      Json?
   toolResults    Json?
   audioFileRef   String?
+  mediaAssetIds   String[] @default([])
   taskId         String?
   executionId    String?
   seq            Int?

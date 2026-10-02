@@ -6,14 +6,15 @@
  *   npm -w @teacher-platform/ops run deactivate-teacher -- --teacher-id <id> [--dry-run] [--confirm] [--cleanup-media]
  *
  * 流程（t37 §3，事务边界：先 DROP 独立库、后删 TeacherRegistry，防「可登录无数据」态）：
- * 1. 前置检查（只读）：active 会话数、pending/executing PendingAction、running AgentExecution；
- *    存在未决 PendingAction / running 执行 → 阻止并明确提示（须先处理）；
+ * 1. 前置检查（只读）：会话、未决动作、运行任务及未结算/未知/超额 AI 调用；
+ *    任一未决业务或非 reported/reconciled AI 调用 → 阻止；
  * 2. 备份留证：dump 该教师独立库（若非共享库）+ 共享库到 BACKUP_ROOT/deactivated/（复用 db-backup 双校验）；
- * 3. [--cleanup-media] 媒体清理（P8 t8，缺口2修复）：先备份留证 .data/media/<teacherId>/ 打包为
+ * 3. 留证成功后持有 AI 预算同一事务锁复查调用，冻结账号并删除会话；随后可选媒体清理：先备份留证 .data/media/<teacherId>/ 打包为
  *    media-<teacherId>-<ts>.tar（sha256）到 deactivated/ 并登记 registry.log，成功后才物理删除
  *    .data/media/<teacherId>/——与 DROP DATABASE 同一 --confirm 门禁；
  * 4. DROP 教师独立库（assertSafeTeacherDatabaseName + pg_terminate_backend；共享库/开发库 teacher_platform 禁删）；
- * 5. 删除 TeacherRegistry 记录 + 其 SessionStore（无 onDelete 级联，先删会话再删记录）；
+ * 5. 同一预算锁内事务删除账号及其共享反馈/配置/用量/渠道/会话、精确邮箱匹配的邀请；reported/reconciled 预算去标识化保留平台累计；
+ *    此步骤不清理共享库全部教学业务资料，不代表完整共享业务资料删除闭环；
  * 6. 注销登记簿：追加 BACKUP_ROOT/deactivated/registry.log（谁/何时/哪个教师/备份引用）——t37 §4 备份残留合规缓解。
  *
  * 安全：
@@ -147,12 +148,16 @@ export function parseArgs(argv) {
   return args;
 }
 
-/** 前置检查（只读）：返回 { activeSessions, pendingActions, runningExecutions }。 */
+/** 前置检查只读；预算表不可用时失败关闭，不把未知调用当成零。 */
 export function preflight(sourceUrl, databaseName, teacherId) {
   const activeSessions = Number(psqlQuery(
     sourceUrl,
     SHARED_DB,
     `SELECT COUNT(*) FROM "SessionStore" WHERE "teacherId" = ${quoteLiteral(teacherId)} AND "expiresAtTs" > now()`,
+  )[0] ?? 0);
+  const unresolvedBudgetReservations = Number(psqlQuery(
+    sourceUrl, SHARED_DB,
+    `SELECT COUNT(*) FROM "AiBudgetReservation" WHERE "teacherId" = ${quoteLiteral(teacherId)} AND ("state" IS NULL OR "state" NOT IN ('reported', 'reconciled'))`,
   )[0] ?? 0);
 
   // 独立库里的业务前置检查（共享库模式跳过——业务表在共享库但按教师过滤查询同样可行）
@@ -171,7 +176,7 @@ export function preflight(sourceUrl, databaseName, teacherId) {
     // 库不存在（未建库/已删）：业务前置检查无意义，视为 0
   }
 
-  return { activeSessions, pendingActions, runningExecutions };
+  return { activeSessions, pendingActions, runningExecutions, unresolvedBudgetReservations };
 }
 
 /** 备份留证：dump 教师独立库（非共享库）+ 共享库 → BACKUP_ROOT/deactivated/。返回 { teacherDump, sharedDump }。 */
@@ -218,19 +223,47 @@ export function dropTeacherDatabase(maintenanceUrl, databaseName, sourceDatabase
   psqlMaintenance(maintenanceUrl, `DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)}`);
 }
 
-/** 删除 TeacherRegistry 记录（先删 SessionStore，无级联）。 */
+/** Same lock as ai-budget-service reserve/settle; check constraints abort the whole transaction. */
+function budgetDeletionGuardSql(teacherId) {
+  return `SET LOCAL lock_timeout = '10s';
+    SELECT pg_advisory_xact_lock(20261002, 17);
+    CREATE TEMP TABLE "_deactivate_budget_guard" (
+      "unresolvedCalls" BIGINT CONSTRAINT "SAFETY_BLOCK_unsettled_AI_budget" CHECK ("unresolvedCalls" = 0)
+    ) ON COMMIT DROP;
+    INSERT INTO "_deactivate_budget_guard" SELECT COUNT(*) FROM "AiBudgetReservation"
+      WHERE "teacherId" = ${quoteLiteral(teacherId)} AND ("state" IS NULL OR "state" NOT IN ('reported', 'reconciled'));`;
+}
+
+/** Persistent deactivating status survives failures/retries and is not a routine admin disable. */
+export function freezeTeacherForDeactivation(sourceUrl, teacherId) {
+  const result = psqlQuery(sourceUrl, SHARED_DB, `BEGIN;
+    ${budgetDeletionGuardSql(teacherId)}
+    UPDATE "TeacherRegistry" SET "status" = 'deactivating', "updatedAtTs" = clock_timestamp()
+      WHERE "id" = ${quoteLiteral(teacherId)} RETURNING 'teacher-frozen';
+    DELETE FROM "SessionStore" WHERE "teacherId" = ${quoteLiteral(teacherId)};
+    COMMIT;`);
+  return result.includes('teacher-frozen');
+}
+
+/** Scoped account cleanup. Settled (reported/reconciled) holds remain in platform sums with fresh, unlinked identifiers. */
 export function deleteTeacherRecord(sourceUrl, teacherId) {
-  psqlQuery(
-    sourceUrl,
-    SHARED_DB,
-    `DELETE FROM "SessionStore" WHERE "teacherId" = ${quoteLiteral(teacherId)}`,
-  );
-  const affected = Number(psqlQuery(
-    sourceUrl,
-    SHARED_DB,
-    `DELETE FROM "TeacherRegistry" WHERE "id" = ${quoteLiteral(teacherId)} RETURNING 1`,
-  ).length ?? 0);
-  return affected > 0;
+  const owner = quoteLiteral(teacherId);
+  const result = psqlQuery(sourceUrl, SHARED_DB, `BEGIN;
+    ${budgetDeletionGuardSql(teacherId)}
+    DELETE FROM "UserRequirement" WHERE "teacherId" = ${owner};
+    DELETE FROM "ProviderUsage" WHERE "teacherId" = ${owner};
+    DELETE FROM "ProviderConfig" WHERE "teacherId" = ${owner};
+    DELETE FROM "ChannelMessage" WHERE "teacherId" = ${owner};
+    DELETE FROM "ChannelConversation" WHERE "teacherId" = ${owner};
+    DELETE FROM "ChannelIdentity" WHERE "teacherId" = ${owner};
+    DELETE FROM "SessionStore" WHERE "teacherId" = ${owner};
+    DELETE FROM "TeacherInvitation" WHERE "email" = (SELECT "email" FROM "TeacherRegistry" WHERE "id" = ${owner});
+    UPDATE "AiBudgetReservation" SET "teacherId" = 'privacy_erased', "id" = 'privacy_erased_' || gen_random_uuid()::text,
+      "taskId" = NULL, "executionId" = NULL
+      WHERE "teacherId" = ${owner} AND "state" IN ('reported', 'reconciled');
+    DELETE FROM "TeacherRegistry" WHERE "id" = ${owner} RETURNING 'teacher-deleted';
+    COMMIT;`);
+  return result.includes('teacher-deleted');
 }
 
 export async function main() {
@@ -258,21 +291,22 @@ export async function main() {
 
   // 1. 前置检查
   const pre = preflight(sourceUrl, databaseName, args.teacherId);
-  process.stdout.write(`preflight: activeSessions=${pre.activeSessions} pendingActions=${pre.pendingActions} runningExecutions=${pre.runningExecutions}\n`);
-  if (pre.pendingActions > 0 || pre.runningExecutions > 0) {
-    throw new Error(`SAFETY_BLOCK: 存在未决 PendingAction(${pre.pendingActions}) 或 running AgentExecution(${pre.runningExecutions})——须先处理再注销`);
+  process.stdout.write(`preflight: activeSessions=${pre.activeSessions} pendingActions=${pre.pendingActions} runningExecutions=${pre.runningExecutions} unresolvedBudgetReservations=${pre.unresolvedBudgetReservations}\n`);
+  if (pre.pendingActions > 0 || pre.runningExecutions > 0 || pre.unresolvedBudgetReservations > 0) {
+    throw new Error(`SAFETY_BLOCK: 存在未决 PendingAction(${pre.pendingActions})、running AgentExecution(${pre.runningExecutions}) 或未结算/未知/超额 AI 调用(${pre.unresolvedBudgetReservations})——须先处理再注销`);
   }
 
   const actions = [
     `备份留证 → ${rootDir}/（教师库${databaseName !== SHARED_DB ? ' + ' + databaseName : ''} + 共享库）`,
+    '预算锁内复查 AI 调用 → 账号标记 deactivating 并删除会话',
     ...(args.cleanupMedia
       ? [`媒体留证+删除 → ${rootDir}/media-${args.teacherId}-<ts>.tar + .data/media/${args.teacherId}/（先留证后删）`]
       : []),
-    databaseName !== SHARED_DB ? `DROP DATABASE ${databaseName}` : '（共享库模式：不删库，仅删注册记录）',
-    `DELETE TeacherRegistry ${args.teacherId}（含 ${pre.activeSessions} 个会话）`,
+    databaseName !== SHARED_DB ? `DROP DATABASE ${databaseName}` : '（共享库模式：不删库；不清理全部教学业务资料）',
+    `事务删除 TeacherRegistry ${args.teacherId} 及本教师共享反馈/配置/用量/渠道/会话、精确邮箱邀请；已结算预算去标识化保留平台累计`,
     `追加注销登记簿 ${rootDir}/registry.log`,
   ];
-  process.stdout.write(`[${args.dryRun ? 'DRY-RUN' : 'EXECUTE'}] 注销教师 ${args.teacherId} (${account.email})\n`);
+  process.stdout.write(`[${args.dryRun ? 'DRY-RUN' : 'EXECUTE'}] 注销教师 ${args.teacherId} (${account.email}; status=${account.status})\n`);
   for (const action of actions) process.stdout.write(`  - ${action}\n`);
 
   if (args.dryRun) {
@@ -283,6 +317,10 @@ export async function main() {
   // 2. 备份留证
   const { teacherDump, sharedDump } = await backupEvidence(sourceUrl, databaseName, rootDir);
   process.stdout.write(`backup evidence: teacher=${teacherDump ?? '(skipped)'} shared=${sharedDump}\n`);
+
+  // Serialize with reserve: an earlier hold blocks freezing; later reserves see deactivating.
+  if (!freezeTeacherForDeactivation(sourceUrl, args.teacherId)) throw new Error('冻结账号失败（记录不存在）——未开始媒体清理或删库');
+  process.stdout.write('account deactivating: sessions revoked; AI reservations rechecked\n');
 
   // 2.5 [--cleanup-media] 媒体清理：先留证后删（与备份留证纪律一致；失败即中止，不继续注销）
   let mediaCleanup = null;

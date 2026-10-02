@@ -6,6 +6,7 @@ model Student {
   source        String?
   currentStatus String   @default("active") // active | paused | finished
   stageGoal     String?
+  ledgerRevision Int     @default(0)
   createdAtTs   DateTime @default(now()) @db.Timestamptz(3)
   updatedAtTs   DateTime @updatedAt @db.Timestamptz(3)
 
@@ -151,6 +152,8 @@ model ScheduleCompletionSnapshot {
 // Preferences are teacher-local and never turn on real provider/WeChat use.
 model TeacherWorkspacePreference {
   teacherId     String   @id
+  teachingPreferences Json? // encrypted teacher-authored background/expression; never student facts
+  teachingRevision Int @default(0)
   studioName    String   @default("教师工作室")
   modelChoice   String   @default("default")
   wechatChannel String   @default("personal")

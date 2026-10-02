@@ -42,6 +42,27 @@ export function assertSafeBaseUrl(databaseUrl) {
   return { url, databaseName };
 }
 
+/** Read-only teacher exports may opt into the repository's exact Compose
+ * topology. This exception is deliberately unavailable to restore, provisioning
+ * and deletion tools; they keep the local-only boundary above. */
+export function assertSafeExportBaseUrl(databaseUrl, env = process.env) {
+  const url = new URL(databaseUrl);
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  if (LOCAL_HOSTS.has(hostname)) return assertSafeBaseUrl(databaseUrl);
+  const databaseName = decodeURIComponent(url.pathname.replace(/^\//, ''));
+  if (env.OPS_EXPORT_DATABASE_MODE !== 'compose'
+    || !['postgresql:', 'postgres:'].includes(url.protocol)
+    || hostname !== 'db' || (url.port || '5432') !== '5432'
+    || databaseName !== SHARED_DB_NAME) {
+    throw new Error('SAFETY_BLOCK: export requires local PostgreSQL or explicitly configured Compose db:5432/teacher_platform');
+  }
+  // libpq URL parameters must not redirect the checked connection endpoint.
+  for (const key of url.searchParams.keys()) {
+    if (key !== 'schema') throw new Error('SAFETY_BLOCK: export database URL contains unsupported connection parameters');
+  }
+  return { url, databaseName };
+}
+
 /**
  * 教师库名安全校验。
  * @param {string} databaseName 待校验库名

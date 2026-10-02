@@ -1,6 +1,9 @@
 /** P6-READABLE: strict, fail-closed conversion of stored export rows. */
 import { createDecipheriv } from 'node:crypto';
 import { createHash } from 'node:crypto';
+import { mkdir, open, unlink } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { mediaSourceKeys, redactedMediaEntry } from './teacher-export-media.mjs';
 
 export const FIELD_CIPHER_PREFIX = 'enc:v1';
 export const LEGACY_CIPHER_PREFIX = 'v1';
@@ -28,6 +31,7 @@ export const READABLE_JSON_FIELDS = Object.freeze({
   FeedbackEvidence: ['parentConcerns', 'followUps'], TaskRuntime: ['dshCheckpoint', 'lastError'], StepReceipt: ['resultRef', 'error'],
   ScheduleRevision: ['beforeCiphertext', 'afterCiphertext'], WebMutationReceipt: ['ciphertext'],
   ParentFeedback: ['creationReceiptCiphertext'],
+  TeacherWorkspacePreference: ['teachingPreferences'],
 });
 
 function safety(message) { throw new Error(`SAFETY_BLOCK: ${message}`); }
@@ -116,23 +120,69 @@ function mediaDecrypt(data, key) {
   } catch { safety('媒体文件解密失败'); }
 }
 
-export function decryptReadableMedia(data, row, keys) {
+function decryptReadableMediaPart(data, row, keys) {
   if (!row || typeof row !== 'object') safety('媒体元数据无效');
+  if (!Buffer.isBuffer(data)) safety('媒体内容类型无效');
+  if (row.encryptionVersion != null && row.encryptionVersion !== 'aes-256-gcm') safety('不支持的媒体加密版本');
   const encrypted = data.subarray(0, MEDIA_MAGIC.length).equals(MEDIA_MAGIC);
   if (!encrypted && row.encryptionVersion !== null && row.encryptionVersion !== undefined) {
     safety('媒体加密版本与原件格式不一致');
   }
-  const plain = mediaDecrypt(data, keys.media);
+  return mediaDecrypt(data, keys.media);
+}
+
+export function decryptReadableMedia(data, row, keys) {
+  const plain = decryptReadableMediaPart(data, row, keys);
   const digest = createHash('sha256').update(plain).digest('hex');
   if (digest !== row.sha256 || plain.length !== Number(row.sizeBytes)) safety('媒体 sha256 或大小校验失败');
   return plain;
+}
+
+/** Bounded-memory reconstruction of one original; no manifest is emitted until
+ * every authenticated chunk and the complete digest/length have passed. */
+export async function writeReadableMediaAsset(storage, row, teacherId, outDir, keys, assertCurrent = () => {}) {
+  const deleted = redactedMediaEntry(row, teacherId);
+  if (deleted) return deleted;
+  const sourcePaths = mediaSourceKeys(row, teacherId);
+  if (!Number.isSafeInteger(Number(row.sizeBytes)) || Number(row.sizeBytes) < 0) safety('媒体大小元数据无效');
+  if (row.chunkPaths?.length && row.encryptionVersion !== 'aes-256-gcm') safety('分块媒体必须加密');
+  const target = resolve(outDir, row.originalPath);
+  await mkdir(dirname(target), { recursive: true });
+  const file = await open(target, 'wx', 0o600);
+  let complete = false;
+  try {
+    const hash = createHash('sha256');
+    let sizeBytes = 0;
+    for (const path of sourcePaths) {
+      await assertCurrent();
+      let stored;
+      try { stored = await storage.get(path); }
+      catch (error) {
+        if (['ENOENT', 'NoSuchKey'].includes(error?.code)) safety('媒体原件缺失，导出未完成');
+        throw error;
+      }
+      const plain = decryptReadableMediaPart(stored, row, keys);
+      sizeBytes += plain.length;
+      if (sizeBytes > Number(row.sizeBytes)) safety('媒体大小校验失败');
+      hash.update(plain);
+      await file.writeFile(plain);
+      await assertCurrent();
+    }
+    const sha256 = hash.digest('hex');
+    if (sha256 !== row.sha256 || sizeBytes !== Number(row.sizeBytes)) safety('媒体 sha256 或大小校验失败');
+    complete = true;
+    return { path: row.originalPath, sha256, sizeBytes, representation: 'readable', sourcePaths };
+  } finally {
+    await file.close();
+    if (!complete) await unlink(target);
+  }
 }
 
 export function readableManifest({ teacherId, account, databaseName, tables, media, exportedAt = new Date().toISOString() }) {
   return {
     version: '1.2', exportedAt, teacherId, email: account?.email ?? null, databaseName,
     representation: 'readable', scope: 'records_and_media', complete: true,
-    note: '教师业务记录和媒体原件已严格校验并解密；认证资料、凭据、claim/lease token 已排除。',
+    note: '教师业务记录和未删除的媒体原件已严格校验并解密；已删除原件仅保留删除标记。认证资料、凭据、claim/lease token 已排除。',
     tables, media,
   };
 }

@@ -135,8 +135,7 @@ test('smokeRows：真实 dump→恢复专用库→行数对比（演练分支核
   }
 });
 
-// ─── --force 留证分支（端到端，隔离教师库模拟源库） ───
-// 真实覆盖分支会 DROP/CREATE 源库——只对隔离教师库做，不碰共享库/开发库。
+// 旧直接覆盖入口的安全回归：即使 --force 也不能修改源库。
 let forceDb;
 let forceTempRoot;
 let forceDumpPath;
@@ -192,30 +191,24 @@ after(async () => {
   if (forceTempRoot) await rm(forceTempRoot, { recursive: true, force: true });
 });
 
-test('真实覆盖分支：无 --force 拒绝；有 --force 先留证 dump 再重建恢复，行数回到 dump 时刻', async () => {
-  const { run, runRequired, withDatabase: _withDb } = await import('../lib/pg-utils.mjs');
-  const restoreScript = resolve(process.cwd(), 'scripts/db-restore.mjs');
+test('直接覆盖始终被拒绝：--force 不得绕过隔离恢复和权威删除证据', async () => {
+  const { run } = await import('../lib/pg-utils.mjs');
+  const restoreScript = new URL('../scripts/db-restore.mjs', import.meta.url);
+  const { fileURLToPath } = await import('node:url');
   const env = { ...process.env, BACKUP_ROOT: forceTempRoot };
+  for (const flags of [[], ['--force']]) {
+    const result = run(process.execPath, [fileURLToPath(restoreScript), '--database', forceDb,
+      '--from', `${forceDb}_20260830-020000.dump`, ...flags], { env });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /SAFETY_BLOCK.*--force/);
+    assert.doesNotMatch(result.stdout, /"rowMatch":true/);
+    assert.equal(psqlQuery(sourceUrl, forceDb, 'SELECT COUNT(*) FROM "Student"')[0], '3');
+  }
+  assert.equal((await readdir(join(forceTempRoot, 'daily'))).some(name => name.includes('_pre_restore_')), false);
+});
 
-  // 无 --force → 拒绝且源库未动
-  const noForce = run(process.execPath, [restoreScript, '--database', forceDb, '--from', `${forceDb}_20260830-020000.dump`], { env });
-  assert.notEqual(noForce.status, 0);
-  assert.match(`${noForce.stderr ?? ''}`, /SAFETY_BLOCK.*--force/);
-
-  // 源库未动：仍有 3 行
-  const beforeForce = psqlQuery(sourceUrl, forceDb, 'SELECT COUNT(*) FROM "Student"')[0];
-  assert.equal(beforeForce, '3');
-
-  // 有 --force：留证 dump 生成 + 重建恢复 → 行数回到 2（dump 时刻）
-  const forceRun = run(process.execPath, [restoreScript, '--database', forceDb, '--from', `${forceDb}_20260830-020000.dump`, '--force'], { env });
-  assert.equal(forceRun.status, 0, forceRun.stderr);
-
-  // 恢复后行数 = dump 时刻的 2 行（第 3 行被回滚掉）
-  const afterForce = psqlQuery(sourceUrl, forceDb, 'SELECT COUNT(*) FROM "Student"')[0];
-  assert.equal(afterForce, '2');
-
-  // 留证 dump 已生成（<db>_pre_restore_<ts>.dump）
-  const dailyFiles = await readdir(join(forceTempRoot, 'daily'));
-  const evidence = dailyFiles.find((name) => name.includes('_pre_restore_'));
-  assert.ok(evidence, `expected pre_restore evidence dump, got: ${dailyFiles.join(', ')}`);
+test('smokeRows 拒绝同库自比较，回环主机别名也不能绕过', () => {
+  assert.throws(() => smokeRows(sourceUrl, createdDb, sourceUrl, createdDb), /SAFETY_BLOCK.*自身/);
+  const alias = new URL(sourceUrl); alias.hostname = 'localhost';
+  assert.throws(() => smokeRows(sourceUrl, createdDb, alias, createdDb), /SAFETY_BLOCK.*自身/);
 });

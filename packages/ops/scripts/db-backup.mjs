@@ -37,6 +37,7 @@ import {
 } from '../lib/pg-utils.mjs';
 import { createLocalDirStorage } from '../lib/storage-backend.mjs';
 import { applyRetention } from '../lib/retention.mjs';
+import { readDumpRowCounts } from '../lib/restore-verification.mjs';
 
 const DEFAULT_BACKUP_ROOT = process.env.BACKUP_ROOT
   ?? (process.platform === 'win32'
@@ -220,12 +221,21 @@ async function dumpOneDatabaseOnce(sourceUrl, databaseName, runId, fileName) {
   const listOutput = listResult.stdout?.trim() ?? '';
   pgRestoreListOk = listOutput.length > 0;
 
+  let verification;
+  try {
+    verification = { version: 1, method: 'dump-copy-row-counts', rows: await readDumpRowCounts(fileName) };
+  } catch {
+    return { name: databaseName, file: fileName, bytes: fileStat.size, sha256,
+      pgRestoreListOk, status: 'failed', error: 'dump 独立行数证据生成失败' };
+  }
+
   return {
     name: databaseName,
     file: fileName,
     bytes: fileStat.size,
     sha256,
     pgRestoreListOk,
+    verification,
     status: pgRestoreListOk ? 'ok' : 'failed',
     error: pgRestoreListOk ? undefined : 'pg_restore -l 输出为空（dump 损坏）',
   };

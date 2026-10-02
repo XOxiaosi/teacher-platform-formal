@@ -58,10 +58,12 @@ model LessonStatusCorrectionConfirmation {
   studentId                 String
   fromStatus                String   // attended | absent
   toStatus                  String   // attended | absent
+  deductionUnits            Int?
   reasonCiphertext          String
   clientRequestId           String
   status                    String   @default("pending") // pending | confirmed | expired
   expectedLessonUpdatedAtTs DateTime @db.Timestamptz(3)
+  expectedBalanceBefore     Int?
   confirmedAtTs             DateTime? @db.Timestamptz(3)
   createdAtTs               DateTime @default(now()) @db.Timestamptz(3)
   updatedAtTs               DateTime @updatedAt @db.Timestamptz(3)
