@@ -14,6 +14,8 @@
  */
 
 // 错误归一：直接复用 llm-provider-compat 的 ProviderError（kind/status/message/retryable，设计 §3.1）
+import { ProviderError } from '../llm-provider-compat/types.js';
+import type { ProviderErrorFields } from '../llm-provider-compat/types.js';
 export { ProviderError, providerError } from '../llm-provider-compat/types.js';
 export type { ProviderError as PlatformServiceError } from '../llm-provider-compat/types.js';
 
@@ -63,6 +65,49 @@ export interface OcrRequest {
   content: Buffer;
   /** image/png | image/jpeg | image/webp（上传白名单嗅探结果）。 */
   mimeType: string;
+  /**
+   * Required by metered remote OCR adapters. The caller supplies trusted tenant/task
+   * context; the adapter rejects a missing context before making a provider request.
+   */
+  budgetContext?: OcrBudgetContext;
+}
+
+/** Trusted caller context consumed by the injected, existing AI-budget runner. */
+export interface OcrBudgetContext {
+  teacherId: string;
+  taskId?: string;
+  executionId?: string;
+  channel?: string;
+}
+
+/**
+ * Runs one physical provider call inside the existing AiBudgetService reservation.
+ * The runner supplies the reserved output cap, and must settle provider usage or null.
+ */
+export type OcrBudgetRunner = (
+  context: OcrBudgetContext,
+  providerCall: (limits: { maxOutputTokens: number }) => Promise<OcrResponse>,
+) => Promise<OcrResponse>;
+
+/** Provider usage parsed and validated from a successful provider response. */
+export interface OcrProviderUsage {
+  promptTokens: number;
+  completionTokens: number;
+}
+
+/**
+ * A provider response contained billable usage but could not produce a valid OCR
+ * result. Budget runners may settle this exact usage, then must rethrow the error.
+ * Responses without parseable usage remain ordinary ProviderError failures.
+ */
+export class OcrProviderUsageError extends ProviderError {
+  readonly usage: OcrProviderUsage;
+
+  constructor(fields: ProviderErrorFields & { message: string; usage: OcrProviderUsage }) {
+    super(fields);
+    this.name = 'OcrProviderUsageError';
+    this.usage = fields.usage;
+  }
 }
 
 /** OCR 版面块（MediaAnalysis.layoutBlocks 输入；bbox=null 表示无位置信息）。 */
@@ -79,6 +124,8 @@ export interface OcrResponse {
   blocks?: OcrLayoutBlock[];
   /** 置信度（0..1；占位 adapter 返回 0）。 */
   confidence?: number;
+  /** Exact provider token usage when supplied; absence must remain unknown, never synthetic zero. */
+  usage?: OcrProviderUsage;
 }
 
 /** OCR adapter（每供应商一个实现；A2 只有占位实现，真实供应商待用户确认后启用）。 */

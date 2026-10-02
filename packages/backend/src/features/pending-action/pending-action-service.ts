@@ -38,6 +38,7 @@ const TARGET_TYPES = new Set<PendingActionTargetType>([
   'Payment',
   'Memo',
   'ParentFeedback',
+  'RecurrenceRule',
 ]);
 
 function nonEmptyString(value: unknown, maxLength = MAX_ID_LENGTH): value is string {

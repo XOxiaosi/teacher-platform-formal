@@ -13,6 +13,7 @@ import {
 } from '../../../src/shared/field-encryption/index.js';
 import type { AiClient } from '../../../src/shared/ai-client/index.js';
 import type { StorageService } from '../../../src/shared/storage/index.js';
+import { createTrackedDailyReviewClient } from './daily-review-tracked-client.js';
 
 const prisma = new PrismaClient();
 const cipher = createFieldCipher(loadEncryptionKey().key);
@@ -73,6 +74,7 @@ async function cleanup() {
   await prisma.dailyReview.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.lesson.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.schedule.deleteMany({ where: { teacherId: { in: teacherIds } } });
+  await prisma.payment.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.student.deleteMany({ where: { teacherId: { in: teacherIds } } });
 }
 
@@ -80,6 +82,13 @@ async function createLessonFixture(teacherId = TEACHER_ID) {
   const student = await prisma.student.create({
     data: { teacherId, name: '回顾审计学生', grade: '高三' },
   });
+  await prisma.payment.create({ data: {
+    teacherId,
+    studentId: student.id,
+    amount: 100,
+    lessonCount: 1,
+    paidAtTs: new Date('2032-04-01T00:00:00Z'),
+  } });
   const schedule = await prisma.schedule.create({
     data: {
       teacherId,
@@ -162,34 +171,6 @@ function failingAuditAt(failureAt: number, executed: string[] = []): ChangelogFa
   };
 }
 
-function trackingBusinessClient(executed: string[]): PrismaClient {
-  return prisma.$extends({
-    query: {
-      lesson: {
-        async update({ args, query }) {
-          const result = await query(args);
-          executed.push('lesson');
-          return result;
-        },
-      },
-      dailyReview: {
-        async update({ args, query }) {
-          const result = await query(args);
-          executed.push('review');
-          return result;
-        },
-      },
-      aINote: {
-        async create({ args, query }) {
-          const result = await query(args);
-          executed.push('ai-note');
-          return result;
-        },
-      },
-    },
-  }) as unknown as PrismaClient;
-}
-
 function trackingAuditFactory(executed: string[]): ChangelogFactory {
   return (client) => {
     const real = createChangelogService(client, cipher);
@@ -203,33 +184,6 @@ function trackingAuditFactory(executed: string[]): ChangelogFactory {
       },
     };
   };
-}
-
-function faultingAiNoteClient(executed: string[]): PrismaClient {
-  return prisma.$extends({
-    query: {
-      lesson: {
-        async update({ args, query }) {
-          const result = await query(args);
-          executed.push('lesson');
-          return result;
-        },
-      },
-      dailyReview: {
-        async update({ args, query }) {
-          const result = await query(args);
-          executed.push('review');
-          return result;
-        },
-      },
-      aINote: {
-        async create() {
-          executed.push('ai-note');
-          throw new Error(NOTE_DB_SECRET);
-        },
-      },
-    },
-  }) as unknown as PrismaClient;
 }
 
 async function captureRejectedError(promise: Promise<unknown>) {
@@ -389,7 +343,7 @@ describe('daily-review-interact explicit audit atomicity', () => {
   ])('第 $failureAt 条审计失败时回滚全部业务写与此前日志', async ({ failureAt, expected }) => {
     const fixture = await createFixture();
     const executed: string[] = [];
-    const tracking = trackingBusinessClient(executed);
+    const tracking = createTrackedDailyReviewClient(prisma, executed);
     const useCase = createDailyReviewInteractUseCase(useCaseOptions(tracking, fixture.lesson.id, {
       changelogFactory: failingAuditAt(failureAt, executed),
     }));
@@ -405,7 +359,7 @@ describe('daily-review-interact explicit audit atomicity', () => {
   it('AINote 数据库阶段失败时回滚已执行的两项业务写与两条审计', async () => {
     const fixture = await createFixture();
     const executed: string[] = [];
-    const faulting = faultingAiNoteClient(executed);
+    const faulting = createTrackedDailyReviewClient(prisma, executed, NOTE_DB_SECRET);
     const useCase = createDailyReviewInteractUseCase(useCaseOptions(faulting, fixture.lesson.id, {
       changelogFactory: trackingAuditFactory(executed),
     }));
@@ -461,7 +415,7 @@ describe('daily-review-interact explicit audit atomicity', () => {
   it('借用 outer TransactionClient 时 AINote Result.Err 也必须 reject 固定安全 sentinel', async () => {
     const fixture = await createFixture();
     const executed: string[] = [];
-    const faulting = faultingAiNoteClient(executed);
+    const faulting = createTrackedDailyReviewClient(prisma, executed, NOTE_DB_SECRET);
     const outer = faulting.$transaction(async (tx) => {
       const useCase = createDailyReviewInteractUseCase(useCaseOptions(faulting, fixture.lesson.id, {
         getClient: async () => tx,

@@ -15,7 +15,8 @@
     "@prisma/client": "^6.19.3",
     "@teacher-platform/contracts": "*",
     "express": "^5.2.1",
-    "formidable": "^3.5.4"
+    "formidable": "^3.5.4",
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
