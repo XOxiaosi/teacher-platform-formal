@@ -8,8 +8,11 @@ import { createAuthRouter } from '../../../src/app/routes/auth.routes.js';
 import { createAuthService } from '../../../src/features/auth/index.js';
 import { createDatabaseTrustedClock } from '../../../src/shared/trusted-clock/index.js';
 import type { DatabaseClientPool } from '../../../src/shared/database-pool/index.js';
+import { createSupportFeedbackService } from '../../../src/features/requirements/support-feedback-service.js';
+import { createRequirementService } from '../../../src/features/requirements/index.js';
 
 const prisma = new PrismaClient();
+const supportFeedbackService = createSupportFeedbackService(async () => prisma);
 const admin = createAdminAuthService({ email: 't014-admin@example.com', passwordHash: hashAdminPassword('admin-secret-123') });
 const app = express();
 app.use(express.json());
@@ -17,11 +20,13 @@ app.use('/api/v1/admin', createAdminRouter({
   authService: admin,
   registryPrisma: prisma,
   pool: {} as DatabaseClientPool,
+  supportFeedbackService,
 }));
 app.use('/api/v1', createAuthRouter(createAuthService({ prisma, clock: createDatabaseTrustedClock(prisma) })));
 const teacherIds: string[] = [];
 
 afterAll(async () => {
+  await prisma.userRequirement.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.sessionStore.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.teacherRegistry.deleteMany({ where: { id: { in: teacherIds } } });
   await prisma.teacherInvitation.deleteMany({ where: { email: { startsWith: 't014-' } } });
@@ -119,10 +124,22 @@ describe('管理员邀请与默认最小可见性', () => {
 
   it('管理员默认不能进入教师业务详情、互动或备份恢复；显式问题反馈可见', async () => {
     const agent = await adminAgent();
+    const teacher = await prisma.teacherRegistry.create({ data: {
+      email: email('t014-feedback'), passwordHash: 'synthetic', displayName: '合成反馈老师',
+    } });
+    teacherIds.push(teacher.id);
+    const submitted = await supportFeedbackService.submit(teacher.id, { submissionKey: randomBytes(16).toString('hex'),
+      title: '合成反馈标题', description: '主动提交给平台的合成问题', category: 'bug_report' });
+    const privateRecord = await createRequirementService(prisma).createRequirement({ teacherId: teacher.id,
+      verbatimQuote: '自动捕获的私有教学内容', category: 'other', sourceType: 'agent_conversation' });
+    if (!submitted.ok || !privateRecord.ok) throw new Error('feedback fixtures failed');
     for (const path of ['/api/v1/admin/teachers/any-id', '/api/v1/admin/interactions', '/api/v1/admin/backup/status']) {
       expect((await agent.get(path)).status).toBe(404);
     }
-    expect((await agent.get('/api/v1/admin/feedback')).status).toBe(200);
+    const feedback = await agent.get('/api/v1/admin/feedback').expect(200);
+    expect(feedback.body.data.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: submitted.value.id })]));
+    expect(JSON.stringify(feedback.body)).not.toContain(privateRecord.value.verbatimQuote);
+    expect((await agent.get(`/api/v1/admin/feedback/${privateRecord.value.id}`)).status).toBe(404);
     expect((await agent.get('/api/v1/admin/feedback/summary')).status).toBe(200);
     expect((await agent.post('/api/v1/admin/backup?confirm=1')).status).toBe(404);
     expect((await agent.post('/api/v1/admin/restore?confirm=1')).status).toBe(404);

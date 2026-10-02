@@ -11,6 +11,7 @@ import { createSlidingWindowLimiter } from '../../../src/app/middleware/rate-lim
 import { createAuthRouter } from '../../../src/app/routes/auth.routes.js';
 import type { AuthService } from '../../../src/features/auth/index.js';
 import { permissionDenied } from '@teacher-platform/contracts';
+import { createAdminUsageCostReportRouter, createUsageCostReportService } from '../../../src/features/usage-reporting/index.js';
 
 /**
  * 后台管理员认证（P7 渠道线 A2）单测：
@@ -55,6 +56,10 @@ function createAdminApp(options: {
       acquire: async () => { throw new Error('not used in auth tests'); },
       release: () => undefined,
     } as never,
+    createUsageCostReportRouter: requireAdmin => createAdminUsageCostReportRouter(createUsageCostReportService({
+      aiBudgetReservation: { findMany: async () => [] },
+      providerUsage: { findMany: async () => [] },
+    } as never), requireAdmin),
   });
 
   // 教师路由（stub：任何 sessionToken 校验失败 → 非生产无 x-teacher-id → 401）
@@ -254,6 +259,12 @@ describe('admin usage cost report route mount', () => {
       .get('/api/v1/admin/usage/cost-report')
       .query({ from: '2026-10-01T00:00:00.000Z', to: '2026-10-02T00:00:00.000Z' });
     expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('PERMISSION_DENIED');
+    const agent = request.agent(app);
+    await agent.post('/api/v1/admin/auth/login').send({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }).expect(200);
+    const authenticated = await agent.get('/api/v1/admin/usage/cost-report')
+      .query({ from: '2026-10-01T00:00:00.000Z', to: '2026-10-02T00:00:00.000Z' }).expect(200);
+    expect(authenticated.body.data.totals.calls).toBe(0);
   });
 });
 

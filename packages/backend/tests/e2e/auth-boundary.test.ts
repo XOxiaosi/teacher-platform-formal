@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
+import express from 'express';
 import request from 'supertest';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { createApp } from '../../src/index.js';
+import { createRequireAuth, type AuthenticatedRequest } from '../../src/shared/http-auth/index.js';
 import { seedInvitation } from '../helpers/invitations.js';
 
 /**
@@ -17,6 +19,15 @@ import { seedInvitation } from '../helpers/invitations.js';
  */
 const prisma = new PrismaClient();
 const app = createApp(prisma);
+// 普通受保护路由保留开发身份回退；账号资料 /auth/me 使用更严格的 session 契约。
+const fallbackProbe = express();
+fallbackProbe.get('/protected', createRequireAuth({
+  async validateToken() {
+    return { ok: false, error: { code: 'PERMISSION_DENIED', message: '合成无效会话' } };
+  },
+}), (req: AuthenticatedRequest, res) => {
+  res.status(200).json({ teacherId: req.teacherId });
+});
 
 const createdTeacherIds: string[] = [];
 
@@ -180,18 +191,19 @@ describe('认证边界（HTTP 层）', () => {
   });
 });
 
-describe('生产模式红线（NODE_ENV=production）', () => {
+describe('账号会话与开发鉴权边界', () => {
   const PREV_NODE_ENV = process.env.NODE_ENV;
 
   afterEach(() => {
-    process.env.NODE_ENV = PREV_NODE_ENV;
+    if (PREV_NODE_ENV === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = PREV_NODE_ENV;
   });
 
   it('A10 生产模式：仅带 x-teacher-id（无 cookie）→ 401，dev fallback 被禁止', async () => {
     process.env.NODE_ENV = 'production';
 
-    const res = await request(app)
-      .get('/api/v1/auth/me')
+    const res = await request(fallbackProbe)
+      .get('/protected')
       .set('x-teacher-id', 'demo-teacher');
 
     expect(res.status).toBe(401);
@@ -226,15 +238,32 @@ describe('生产模式红线（NODE_ENV=production）', () => {
     expect(me.body.data.email).toBe(email);
   });
 
-  it('A10 对照：恢复非生产后 x-teacher-id dev fallback 回归', async () => {
-    // afterEach 已把 NODE_ENV 恢复为测试环境值（'test'/undefined）
-    const res = await request(app)
-      .get('/api/v1/auth/me')
-      .set('x-teacher-id', 'demo-teacher');
+  it.each(['development', 'test'])('A10 对照：%s 普通鉴权路由保留 x-teacher-id 回退', async (nodeEnv) => {
+    process.env.NODE_ENV = nodeEnv;
+    const res = await request(fallbackProbe)
+      .get('/protected')
+      .set('x-teacher-id', 'synthetic-fallback-teacher');
 
-    // 非生产 dev fallback：demo-teacher 存在则 200；不存在则 getMe NOT_FOUND→404。
-    // 关键断言是「不再被生产 401 拦截」——只要不是 401 即证明 fallback 恢复。
-    expect(res.status).not.toBe(401);
-    expect([200, 404]).toContain(res.status);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ teacherId: 'synthetic-fallback-teacher' });
+  });
+
+  it.each(['development', 'test', 'production'])('%s 的 /auth/me 读取和修改均拒绝请求头替代 session', async (nodeEnv) => {
+    process.env.NODE_ENV = nodeEnv;
+    for (const cookie of [undefined, 'sessionToken=synthetic-invalid-session']) {
+      for (const method of ['get', 'patch'] as const) {
+        const pending = request(app)[method]('/api/v1/auth/me')
+          .set('x-teacher-id', 'synthetic-fallback-teacher');
+        if (cookie) pending.set('Cookie', cookie);
+        if (method === 'patch') pending.send({ displayName: '不应保存', expectedUpdatedAt: '2026-10-03T00:00:00.000Z' });
+        const res = await pending;
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          ok: false,
+          error: { code: 'PERMISSION_DENIED', message: '未登录或会话已过期' },
+        });
+      }
+    }
   });
 });

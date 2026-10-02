@@ -28,6 +28,24 @@ export interface D48HistoricalTimeSourceEntry {
 }
 
 export const D48_HISTORICAL_TIME_SOURCE_MATRIX: readonly D48HistoricalTimeSourceEntry[] = [
+  // A04 fields were introduced by 20261002 migrations, after the frozen D48
+  // historical snapshot. No historical value exists to convert for these fields.
+  { key: 'ChannelMessage.processingStartedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'ChannelMessage.processingLeaseUntilTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AdminInvitation.expiresAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AdminInvitation.acceptedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AdminInvitation.revokedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AdminInvitation.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AdminInvitation.updatedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AiBudgetSettings.updatedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AiBudgetReservation.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AiBudgetReservation.settledAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'MediaAsset.originalDeletedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'StudentRecord.redactedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'StudentRecordDeletionReceipt.expectedUpdatedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'StudentRecordDeletionReceipt.redactedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'StudentRecordDeletionReceipt.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'UserRequirementReply.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
   { key: 'Student.createdAtTs', rowCount: 19, source: 'UTC_WALL', invariant: 'PASS', anomaly: null, migrationConversion: 'AT_TIME_ZONE_UTC' },
   { key: 'Student.updatedAtTs', rowCount: 19, source: 'UTC_WALL', invariant: 'PASS', anomaly: null, migrationConversion: 'AT_TIME_ZONE_UTC' },
   { key: 'Schedule.scheduledStartTs', rowCount: 12, source: 'SHANGHAI_WALL', invariant: 'PASS', anomaly: null, migrationConversion: 'DIRECT_COPY' },
