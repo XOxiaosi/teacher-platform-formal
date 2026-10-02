@@ -20,6 +20,10 @@ PACKAGES_ROOT="$WORK_ROOT/pkgs"
 DOWNLOADS_ROOT="$WORK_ROOT/dl"
 BUILD_ROOT="$WORK_ROOT/build-linux"
 OUTPUT_DIR="${HEIC_NATIVE_OUTPUT:-$WORK_ROOT/out/linux-x64}"
+# The staged RUNPATH is intentionally relative. During linking, resolve
+# libheif's indirect dependencies from our pinned build instead of an older
+# system library with the same SONAME. rpath-link is not stored in the binaries.
+PRIVATE_LINK_FLAGS="-Wl,-rpath-link,\"$INSTALLED_ROOT/$TRIPLET/lib\""
 
 ensure_archive() {
   local archive="$1" url="$2" expected="$3"
@@ -70,6 +74,7 @@ cmake -S "$LIBHEIF_SOURCE" -B "$BUILD_ROOT/libheif" -G Ninja \
   -DVCPKG_OVERLAY_TRIPLETS="$SCRIPT_DIR/triplets" \
   -DVCPKG_INSTALLED_DIR="$INSTALLED_ROOT" \
   -DVCPKG_MANIFEST_MODE=OFF \
+  -DCMAKE_EXE_LINKER_FLAGS="$PRIVATE_LINK_FLAGS" \
   -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
   -DBUILD_SHARED_LIBS=ON \
   -DWITH_LIBDE265=ON -DWITH_LIBDE265_PLUGIN=OFF \
@@ -92,6 +97,7 @@ cmake -S "$SCRIPT_DIR" -B "$BUILD_ROOT/probe" -G Ninja \
   -DVCPKG_OVERLAY_TRIPLETS="$SCRIPT_DIR/triplets" \
   -DVCPKG_INSTALLED_DIR="$INSTALLED_ROOT" \
   -DVCPKG_MANIFEST_MODE=OFF \
+  -DCMAKE_EXE_LINKER_FLAGS="$PRIVATE_LINK_FLAGS" \
   -DLIBHEIF_INCLUDE_DIR="$LIBHEIF_SOURCE/libheif/api" \
   -DLIBHEIF_GENERATED_INCLUDE_DIR="$BUILD_ROOT/libheif" \
   -DLIBHEIF_RUNTIME_LIBRARY="$LIBHEIF_RUNTIME_LIBRARY" \
