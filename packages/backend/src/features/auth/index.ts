@@ -9,7 +9,7 @@
  *   当前 token 是随机不透明串，本任务不强制 HMAC。
  */
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { err, internalError, notFound, ok, permissionDenied, validationError } from '@teacher-platform/contracts';
+import { err, internalError, notFound, ok, permissionDenied, validationError, versionConflict } from '@teacher-platform/contracts';
 import type { CommonError, Result } from '@teacher-platform/contracts';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import type { TrustedClock } from '../../shared/trusted-clock/index.js';
@@ -17,6 +17,7 @@ import type { TrustedClock } from '../../shared/trusted-clock/index.js';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 天
 const DEFAULT_DATABASE_NAME = 'teacher_platform';
 const MIN_PASSWORD_LENGTH = 8;
+const MAX_DISPLAY_NAME_LENGTH = 80;
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_SALT_BYTES = 16;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -83,6 +84,11 @@ export interface AuthService {
   login(input: { email: string; password: string }): Promise<Result<AuthSessionData, CommonError>>;
   logout(token: string): Promise<Result<{ ok: true }, CommonError>>;
   getMe(teacherId: string): Promise<Result<AuthTeacherData, CommonError>>;
+  updateOwnDisplayName(input: {
+    teacherId: string;
+    displayName: string;
+    expectedUpdatedAt: Date;
+  }): Promise<Result<AuthTeacherData, CommonError>>;
   validateToken(token: string): Promise<Result<{ teacherId: string }, CommonError>>;
   /** P8 隐私自助化（t29）：校验教师邮箱+密码（不签发会话），供注销等高风险操作二次验证。 */
   verifyCredentials(input: {
@@ -241,6 +247,59 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       if (!teacher) return err(notFound('教师不存在'));
       if (teacher.status !== 'active') return err(permissionDenied('账号未激活或已停用'));
       return ok(toTeacherData(teacher));
+    },
+
+    async updateOwnDisplayName(input) {
+      if (typeof input.teacherId !== 'string' || input.teacherId.trim() === '') {
+        return err(validationError('缺少身份信息', 'teacherId'));
+      }
+      if (typeof input.displayName !== 'string') {
+        return err(validationError('昵称必须是字符串', 'displayName'));
+      }
+      const displayName = input.displayName.trim();
+      if (!displayName) return err(validationError('昵称不能为空', 'displayName'));
+      if (Array.from(displayName).length > MAX_DISPLAY_NAME_LENGTH) {
+        return err(validationError(`昵称不能超过 ${MAX_DISPLAY_NAME_LENGTH} 个字符`, 'displayName'));
+      }
+      if (!(input.expectedUpdatedAt instanceof Date) || Number.isNaN(input.expectedUpdatedAt.getTime())) {
+        return err(validationError('资料版本无效', 'expectedUpdatedAt'));
+      }
+
+      try {
+        const before = await prisma.teacherRegistry.findUnique({ where: { id: input.teacherId } });
+        if (!before) return err(notFound('教师不存在'));
+        if (before.status !== 'active') return err(permissionDenied('账号未激活或已停用'));
+        if (before.updatedAtTs.getTime() !== input.expectedUpdatedAt.getTime()) return err(versionConflict());
+        if (before.displayName === displayName) return ok(toTeacherData(before));
+
+        const nowResult = await clock.now();
+        if (!nowResult.ok) return err(nowResult.error);
+        const updatedAtTs = nowResult.value;
+        if (!(updatedAtTs instanceof Date) || Number.isNaN(updatedAtTs.getTime())
+          || updatedAtTs.getTime() === before.updatedAtTs.getTime()) {
+          return err(internalError('数据库可信版本token不可用'));
+        }
+
+        const updated = await prisma.teacherRegistry.updateMany({
+          where: { id: input.teacherId, status: 'active', updatedAtTs: before.updatedAtTs },
+          data: { displayName, updatedAtTs },
+        });
+        if (updated.count !== 1) {
+          const current = await prisma.teacherRegistry.findUnique({
+            where: { id: input.teacherId },
+            select: { id: true, status: true },
+          });
+          if (!current) return err(notFound('教师不存在'));
+          if (current.status !== 'active') return err(permissionDenied('账号未激活或已停用'));
+          return err(versionConflict());
+        }
+
+        const after = await prisma.teacherRegistry.findUnique({ where: { id: input.teacherId } });
+        if (!after) return err(internalError('资料更新后不可读取'));
+        return ok(toTeacherData(after));
+      } catch {
+        return err(internalError('更新教师资料失败'));
+      }
     },
 
     async validateToken(token) {

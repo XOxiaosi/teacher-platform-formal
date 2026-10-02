@@ -1,9 +1,8 @@
 import { Router } from 'express';
-import type { Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { validationError, type CommonError } from '@teacher-platform/contracts';
 import type { AuthService } from '../../features/auth/index.js';
 import {
-  createRequireAuth,
   parseSessionToken,
   type AuthenticatedRequest,
 } from '../middleware/require-auth.js';
@@ -46,11 +45,28 @@ function statusFromAuthError(error: CommonError): number {
   if (error.code === 'PERMISSION_DENIED') return 401;
   if (error.code === 'VALIDATION_ERROR') return 400;
   if (error.code === 'NOT_FOUND') return 404;
+  if (error.code === 'VERSION_CONFLICT') return 409;
   return 500;
 }
 
 function sendAuthError(res: Response, error: CommonError): void {
   res.status(statusFromAuthError(error)).json({ ok: false, error });
+}
+
+function createSessionOnlyRequireAuth(authService: AuthService) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const token = parseSessionToken(req.headers.cookie);
+    if (token) {
+      const identity = await authService.validateToken(token);
+      if (identity.ok) {
+        (req as AuthenticatedRequest).teacherId = identity.value.teacherId;
+        next();
+        return;
+      }
+    }
+    // 账号资料始终要求有效 session；不能用开发环境 x-teacher-id 回退来切换账号身份。
+    res.status(401).json({ ok: false, error: { code: 'PERMISSION_DENIED', message: '未登录或会话已过期' } });
+  };
 }
 
 function readStringBody(body: unknown, key: string): string | undefined {
@@ -70,7 +86,7 @@ export interface AuthRouterOptions {
 
 export function createAuthRouter(authService: AuthService, options: AuthRouterOptions = {}): Router {
   const router = Router();
-  const requireAuth = createRequireAuth(authService);
+  const requireSession = createSessionOnlyRequireAuth(authService);
   const loginLockout = options.loginLimiter
     ? createLoginLockoutMiddleware({ limiter: options.loginLimiter })
     : null;
@@ -150,13 +166,50 @@ export function createAuthRouter(authService: AuthService, options: AuthRouterOp
     res.status(200).json({ ok: true, data: { ok: true } });
   });
 
-  // GET /api/v1/auth/me → 200 公开信息 | 401（requireAuth 兜底）
-  router.get('/auth/me', requireAuth, async (req: AuthenticatedRequest, res) => {
+  // GET /api/v1/auth/me → 200 当前 session 的公开信息 | 401（必须提供有效 session cookie）
+  router.get('/auth/me', requireSession, async (req: AuthenticatedRequest, res) => {
     if (!req.teacherId) {
       sendAuthError(res, validationError('缺少身份信息', 'teacherId'));
       return;
     }
     const result = await authService.getMe(req.teacherId);
+    if (!result.ok) {
+      sendAuthError(res, result.error);
+      return;
+    }
+    res.status(200).json({ ok: true, data: result.value });
+  });
+
+  // PATCH /api/v1/auth/me → 更新当前 session 对应教师的显示姓名（乐观锁）。
+  router.patch('/auth/me', requireSession, async (req: AuthenticatedRequest, res) => {
+    if (!req.teacherId) {
+      sendAuthError(res, validationError('缺少身份信息', 'teacherId'));
+      return;
+    }
+    if (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body)) {
+      sendAuthError(res, validationError('请求体必须包含 displayName 和 expectedUpdatedAt', 'body'));
+      return;
+    }
+    const keys = Object.keys(req.body as Record<string, unknown>);
+    const displayName = readStringBody(req.body, 'displayName');
+    const expectedUpdatedAt = readStringBody(req.body, 'expectedUpdatedAt');
+    const expectedKeys = new Set(['displayName', 'expectedUpdatedAt']);
+    if (keys.length !== expectedKeys.size || keys.some((key) => !expectedKeys.has(key))
+      || displayName === undefined || expectedUpdatedAt === undefined
+      || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(expectedUpdatedAt)) {
+      sendAuthError(res, validationError('请求体必须只包含有效的 displayName 和 expectedUpdatedAt', 'body'));
+      return;
+    }
+    const version = new Date(expectedUpdatedAt);
+    if (Number.isNaN(version.getTime())) {
+      sendAuthError(res, validationError('资料版本无效', 'expectedUpdatedAt'));
+      return;
+    }
+    const result = await authService.updateOwnDisplayName({
+      teacherId: req.teacherId,
+      displayName,
+      expectedUpdatedAt: version,
+    });
     if (!result.ok) {
       sendAuthError(res, result.error);
       return;

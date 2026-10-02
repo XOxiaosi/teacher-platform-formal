@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, authRequest, apiRequest, onSessionExpired } from './client';
-import { acceptInvitation, login, logout, me } from './auth';
+import { acceptInvitation, login, logout, me, updateDisplayName } from './auth';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -57,10 +57,24 @@ describe('auth api', () => {
   it('me 200 返回身份', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
       ok: true,
-      data: { id: 'teacher-1', email: 'a@b.com', displayName: '张三' },
+      data: { id: 'teacher-1', email: 'a@b.com', displayName: '张三', updatedAtTs: '2026-10-03T01:02:03.000Z' },
     }));
 
-    await expect(me()).resolves.toEqual({ id: 'teacher-1', email: 'a@b.com', displayName: '张三' });
+    await expect(me()).resolves.toEqual({ id: 'teacher-1', email: 'a@b.com', displayName: '张三', updatedAtTs: '2026-10-03T01:02:03.000Z' });
+  });
+
+  it('updateDisplayName PATCH 当前会话资料并携带乐观锁版本', async () => {
+    const profile = { id: 'teacher-1', email: 'a@b.com', displayName: '新姓名', updatedAtTs: '2026-10-03T01:02:04.000Z' };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ ok: true, data: profile }));
+
+    await expect(updateDisplayName({ displayName: '新姓名', expectedUpdatedAt: '2026-10-03T01:02:03.000Z' })).resolves.toEqual(profile);
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/me', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ displayName: '新姓名', expectedUpdatedAt: '2026-10-03T01:02:03.000Z' }),
+    });
   });
 
   it('me 401 返回 null（不抛错）', async () => {
