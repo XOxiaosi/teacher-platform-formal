@@ -35,7 +35,9 @@ if (!mutexSkipped) {
 const args = process.argv.slice(2);
 const child = spawn(
   process.execPath,
-  ['--test', 'tests/**/*.test.mjs', ...args],
+  // Restore suites snapshot the shared authority tables. Other files must not
+  // mutate accounts or deletion authority while a snapshot is being checked.
+  ['--test', '--test-concurrency=1', 'tests/**/*.test.mjs', ...args],
   {
     cwd: opsRoot,
     stdio: 'inherit',

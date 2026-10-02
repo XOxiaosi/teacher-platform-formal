@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { assertSafeBaseUrl, assertSafeTeacherDatabaseName } from '../lib/db-safety.mjs';
 import {
   databaseNameFromUrl,
@@ -18,6 +19,13 @@ import { parseArgs as parseMigrateArgs } from '../scripts/db-migrate-all.mjs';
 const { url: sourceUrl } = assertSafeBaseUrl(loadDatabaseUrl());
 const sourceDatabaseName = databaseNameFromUrl(sourceUrl);
 const maintenanceUrl = withDatabase(sourceUrl, 'postgres');
+const schemaRoot = new URL('../../contracts/prisma/', import.meta.url);
+const schemaFiles = readdirSync(schemaRoot).filter(name => name.endsWith('.prisma'));
+const schemaSource = schemaFiles.map(name => readFileSync(new URL(name, schemaRoot), 'utf8')).join('\n');
+const modelTables = [...schemaSource.matchAll(/^model\s+(\w+)\s*\{/gm)].map(match => match[1]);
+const migrationRoot = new URL('migrations/', schemaRoot);
+const expectedMigrations = readdirSync(migrationRoot)
+  .filter(name => existsSync(new URL(`${name}/migration.sql`, migrationRoot))).sort();
 
 function randomTeacherDbName() {
   return `teacher_db_test_${randomBytes(6).toString('hex')}`;
@@ -67,23 +75,26 @@ test('db-health-check parseArgs：--limit / --auto-migrate', () => {
   assert.throws(() => parseHealthArgs(['--limit', 'abc']), /正整数/);
 });
 
-test('迁移部署到新库后：52 表 / 45 迁移（冒烟口径）', () => {
+test('新库实际表及已应用迁移与当前schema、迁移目录逐项一致', () => {
   const targetUrl = withDatabase(sourceUrl, createdDb);
   runMigrateDeploy(targetUrl);
-  const tables = psqlQuery(targetUrl, createdDb, "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public'");
+  assert.doesNotMatch(schemaSource, /@@map\s*\(/, '出现映射表时须扩充schema名称解析，不得静默忽略');
+  const tables = psqlQuery(targetUrl, createdDb, "SELECT tablename FROM pg_tables WHERE schemaname='public'");
   const migrations = psqlQuery(
     targetUrl,
     createdDb,
-    'SELECT COUNT(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
+    'SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
   );
-  assert.equal(tables[0], '52');
-  assert.equal(migrations[0], '45');
+  assert.ok(modelTables.length > 0);
+  assert.ok(expectedMigrations.length > 0);
+  assert.deepEqual(tables.sort(), [...modelTables, '_prisma_migrations'].sort());
+  assert.deepEqual(migrations.sort(), expectedMigrations);
 });
 
 test('db-health-check checkOneDatabase：ok / missing 分类', () => {
   const ok = checkOneDatabase(sourceUrl, maintenanceUrl, createdDb);
   assert.equal(ok.status, 'ok');
-  assert.match(ok.detail, /migrations=45/);
+  assert.equal(ok.detail, `migrations=${expectedMigrations.length}`);
 
   const missing = checkOneDatabase(sourceUrl, maintenanceUrl, 'teacher_db_definitely_missing_000');
   assert.equal(missing.status, 'missing');

@@ -106,8 +106,8 @@ test('parseArgs：三种身份互斥，缺一或多一均报错', () => {
   assert.throws(() => parseArgs(['--bogus']), /未知参数/);
 });
 
-test('BUSINESS_TABLES：48 个业务表固定清单（教师库 40 + 共享库 8）', () => {
-  assert.equal(BUSINESS_TABLES.length, 48);
+test('BUSINESS_TABLES：49 个业务表固定清单（教师库 41 + 共享库 8）', () => {
+  assert.equal(BUSINESS_TABLES.length, 49);
   assert.ok(BUSINESS_TABLES.includes('Student'));
   assert.ok(BUSINESS_TABLES.includes('FeedbackEvidence'));
   // P12 t4：P8+ 新增表全部纳入
@@ -120,6 +120,7 @@ test('BUSINESS_TABLES：48 个业务表固定清单（教师库 40 + 共享库 8
   assert.ok(BUSINESS_TABLES.includes('ProviderUsage'));
   assert.ok(BUSINESS_TABLES.includes('UserRequirement'));
   assert.ok(BUSINESS_TABLES.includes('UserRequirementReply'));
+  assert.ok(BUSINESS_TABLES.includes('StudentRecordDeletionReceipt'));
   assert.ok(BUSINESS_TABLES.includes('AiBudgetReservation'));
   assert.equal(BUSINESS_TABLES.includes('AiBudgetSettings'), false);
   // 不含教师数据的表按既有语义排除
@@ -217,9 +218,9 @@ test('end-to-end：--teacher-id 导出 → account.json 无 passwordHash + manif
   assert.equal(account.email, TEACHER_EMAIL);
   assert.equal('passwordHash' in account, false);
 
-  // manifest：48 表 + 行数正确 + sha256 存在 + 来源库标注
+  // manifest：49 表 + 行数正确 + sha256 存在 + 来源库标注
   const manifest = JSON.parse(await readFile(join(outDir, 'manifest.json'), 'utf8'));
-  assert.equal(manifest.tables.length, 48);
+  assert.equal(manifest.tables.length, 49);
   assert.equal(manifest.teacherId, TEACHER_ID);
   const studentEntry = manifest.tables.find((t) => t.table === 'Student');
   assert.equal(studentEntry.rows, 2);
@@ -255,7 +256,7 @@ test('end-to-end：--teacher-id 导出 → account.json 无 passwordHash + manif
   assert.equal(identityJsonl.trim().split('\n').length, 1);
   assert.equal(JSON.parse(identityJsonl.trim()).externalUserId, 'wxid_export_test');
   const files = await readdir(join(outDir, 'tables'));
-  assert.equal(files.length, 48);
+  assert.equal(files.length, 49);
 
   // P13 t2：媒体文件本体——manifest.media 条目 {path,sha256,sizeBytes} + 副本逐字节一致 + 源未删
   assert.equal(manifest.media.length, 1);
@@ -332,9 +333,9 @@ test('P14 t5 e2e：--zip 输出单包（manifest+account+tables+media）→ 解�
     `Expand-Archive -Path '${zipPath}' -DestinationPath '${unzipDir}' -Force`,
   ], { stdio: 'pipe' });
 
-  // 结构：manifest.json / account.json / tables/*.jsonl（48）/ media/*
+  // 结构：manifest.json / account.json / tables/*.jsonl（49）/ media/*
   const manifest = JSON.parse(await readFile(join(unzipDir, 'manifest.json'), 'utf8'));
-  assert.equal(manifest.tables.length, 48);
+  assert.equal(manifest.tables.length, 49);
   assert.equal(manifest.media.length, 1);
   assert.deepEqual(manifest.media[0], {
     path: mediaKey,
@@ -345,7 +346,7 @@ test('P14 t5 e2e：--zip 输出单包（manifest+account+tables+media）→ 解�
   assert.equal(account.email, TEACHER_EMAIL);
   assert.equal('passwordHash' in account, false);
   const unzipTables = await readdir(join(unzipDir, 'tables'));
-  assert.equal(unzipTables.length, 48);
+  assert.equal(unzipTables.length, 49);
   const studentLines = await readFile(join(unzipDir, 'tables', 'student.jsonl'), 'utf8');
   assert.equal(studentLines.trim().split('\n').length, 2);
 
