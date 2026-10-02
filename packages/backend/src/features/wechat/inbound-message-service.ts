@@ -9,6 +9,7 @@ import type {
   WechatAgentLoop,
   WechatOutboundSender,
 } from './types.js';
+import { CHANNEL_MESSAGE_PROCESSING_HEARTBEAT_MS, CHANNEL_MESSAGE_PROCESSING_LEASE_MS } from './channel-message-service.js';
 
 export const WECHAT_MESSAGE_CHANNEL = 'wechat';
 
@@ -41,10 +42,17 @@ export function createInboundMessageService(
   const { channelMessageService, identityService, queue, clock, agentLoop, outbound } = options;
 
   async function receiveWebhook(msg: NormalizedInboundMessage) {
+    const binding = await identityService.resolveChannelBinding({ platform: msg.channel, externalUserId: msg.fromExternalUserId });
+    if (!binding.ok) return binding;
+    if (msg.channelIdentityId && msg.channelIdentityId !== binding.value?.channelIdentityId) {
+      return err(notFound('微信关联已失效，请在当前连接中重新发送'));
+    }
     const claimResult = await channelMessageService.claim({
       channel: msg.channel,
+      teacherId: binding.value?.teacherId,
       externalMessageId: msg.externalMessageId,
       fromExternalUserId: msg.fromExternalUserId,
+      channelIdentityId: msg.channelIdentityId ?? binding.value?.channelIdentityId,
       toExternalUserId: msg.toExternalUserId,
       contentType: msg.messageType,
       contentText: msg.text,
@@ -58,8 +66,8 @@ export function createInboundMessageService(
     if (!queued.ok) return queued;
     const enqueueResult = await queue.enqueue(msg);
     if (!enqueueResult.ok) {
-      // 队列满/停止：标记 failed（恢复扫描可重试），webhook 侧返回 503 让供应商重试
-      await channelMessageService.markFailed(claimResult.value.row.id, { errorMsg: enqueueResult.error.message });
+      // Queue rejection is known not to have started business work. Keep the
+      // durable row queued so the recovery scanner can retry after capacity returns.
       return enqueueResult;
     }
     return ok({ accepted: true, duplicate: false });
@@ -77,63 +85,128 @@ export function createInboundMessageService(
     if (row.status === 'processed') {
       return ok({ status: 'already' as const }); // 幂等：重放不重复处理
     }
+    if (row.status === 'failed') return ok({ status: 'failed' as const });
+    if (row.direction !== 'inbound') return err(notFound('入站消息不存在'));
+    const messageId = row.id;
 
-    // ChannelIdentity 解析绑定（teacherId + botId；iLink 身份 → 教师路由）
-    const binding = await identityService.resolveChannelBinding({
-      platform: msg.channel,
-      externalUserId: msg.fromExternalUserId,
-    });
-    if (!binding.ok) return binding;
-    if (!binding.value) {
-      // 未绑定：挂起（status=new），不触发 Agent（恢复扫描补处理）
-      const pending = await channelMessageService.markPending(row.id);
-      if (!pending.ok) return pending;
-      return ok({ status: 'unbound' as const });
+    // Database compare-and-set makes the durable row the worker claim. Duplicate
+    // queue deliveries cannot run the same channel message concurrently.
+    const claimed = await channelMessageService.claimProcessing(row.id, CHANNEL_MESSAGE_PROCESSING_LEASE_MS);
+    if (!claimed.ok) return claimed;
+    if (!claimed.value.claimed) {
+      if (claimed.value.row.status === 'processed') return ok({ status: 'already' as const });
+      if (claimed.value.row.status === 'failed') return ok({ status: 'failed' as const });
+      return ok({ status: 'in_progress' as const });
     }
-    const { teacherId, providerChannelId } = binding.value;
-    if (msg.toExternalUserId && msg.toExternalUserId !== providerChannelId) {
-      await channelMessageService.markFailed(row.id, { errorMsg: '微信 Bot 绑定不匹配' });
-      return ok({ status: 'failed' as const });
-    }
+    const processingStartedAtTs = claimed.value.row.processingStartedAtTs;
+    if (!processingStartedAtTs) return err(internalError('微信消息处理租约未能保存'));
+    const claimStartedAtTs: Date = processingStartedAtTs;
 
-    // S3：Agent 闭环（已绑定）
-    if (agentLoop) {
-      const agentResult = await agentLoop.execute({
-        teacherId,
-        message: msg,
-        botId: providerChannelId,
+    let leaseLost = false;
+    let heartbeatRun: Promise<void> | null = null;
+    const heartbeatTimer = setInterval(() => {
+      if (heartbeatRun || leaseLost) return;
+      heartbeatRun = (async () => {
+        const heartbeat = await channelMessageService.heartbeatProcessing(
+          messageId, claimStartedAtTs, CHANNEL_MESSAGE_PROCESSING_LEASE_MS,
+        );
+        if (!heartbeat.ok || !heartbeat.value) leaseLost = true;
+      })().catch(() => { leaseLost = true; }).finally(() => { heartbeatRun = null; });
+    }, CHANNEL_MESSAGE_PROCESSING_HEARTBEAT_MS);
+    if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
+
+    async function failProcessing(errorMsg: string) {
+      if (leaseLost) return ok({ status: 'in_progress' as const });
+      const failed = await channelMessageService.markFailed(messageId, {
+        expectedStatus: 'processing', processingStartedAtTs: claimStartedAtTs, errorMsg,
       });
-      if (!agentResult.ok) {
-        await channelMessageService.markFailed(row.id, { errorMsg: agentResult.error.message });
-        return ok({ status: 'failed' as const });
+      if (!failed.ok && failed.error.code === 'VERSION_CONFLICT') return ok({ status: 'in_progress' as const });
+      return failed.ok ? ok({ status: 'failed' as const }) : failed;
+    }
+
+    async function renewProcessingClaim(): Promise<boolean> {
+      if (heartbeatRun) await heartbeatRun;
+      if (leaseLost) return false;
+      try {
+        const heartbeat = await channelMessageService.heartbeatProcessing(
+          messageId, claimStartedAtTs, CHANNEL_MESSAGE_PROCESSING_LEASE_MS,
+        );
+        if (heartbeat.ok && heartbeat.value) return true;
+      } catch {
+        // A failed ownership check cannot authorize an outbound notification.
       }
-      const reply = agentResult.value.reply;
+      leaseLost = true;
+      return false;
+    }
+
+    try {
+      // ChannelIdentity lookup and the captured row identity jointly fence an
+      // old queue item from a newly bound account, including teacher transfer.
+      const binding = await identityService.resolveChannelBinding({
+        platform: msg.channel,
+        externalUserId: msg.fromExternalUserId,
+      });
+      if (!binding.ok) return await failProcessing(binding.error.message);
+      if (!binding.value) {
+        if (row.channelIdentityId || row.teacherId) return await failProcessing('接收消息时的微信关联已失效，请重新发送');
+        const pending = await channelMessageService.markPending(row.id, claimStartedAtTs);
+        if (!pending.ok && pending.error.code === 'VERSION_CONFLICT') return ok({ status: 'in_progress' as const });
+        return pending.ok ? ok({ status: 'unbound' as const }) : pending;
+      }
+      if (row.channelIdentityId !== binding.value.channelIdentityId || row.teacherId !== binding.value.teacherId) {
+        return await failProcessing('接收消息时的微信关联已失效，请重新发送');
+      }
+      const { teacherId, providerChannelId } = binding.value;
+      if (msg.toExternalUserId && msg.toExternalUserId !== providerChannelId) {
+        return await failProcessing('微信 Bot 绑定不匹配');
+      }
+
+      let reply: string | null = null;
+      if (agentLoop) {
+        const agentResult = await agentLoop.execute({ teacherId, message: msg, botId: providerChannelId });
+        if (!agentResult.ok) return await failProcessing(agentResult.error.message);
+        reply = agentResult.value.reply;
+      }
+      if (leaseLost) return ok({ status: 'in_progress' as const });
+
       if (reply && outbound) {
-        const sendResult = await outbound.sendReply({
-          teacherId,
-          targetExternalUserId: msg.fromExternalUserId,
-          text: reply,
-          correlationId: msg.externalMessageId,
+        // A successful result and its notification have distinct durable rows.
+        // Recheck generation immediately before sending; the adapter also gets
+        // the captured identity so it cannot route through a replacement link.
+        const currentBinding = await identityService.resolveChannelBinding({
+          platform: msg.channel, externalUserId: msg.fromExternalUserId,
         });
-        if (!sendResult.ok) {
-          await channelMessageService.markFailed(row.id, { errorMsg: sendResult.error.message });
-          return ok({ status: 'failed' as const });
+        if (!currentBinding.ok) return ok({ status: 'in_progress' as const });
+        if (currentBinding.value?.teacherId === teacherId
+          && currentBinding.value.channelIdentityId === row.channelIdentityId) {
+          if (!await renewProcessingClaim()) return ok({ status: 'in_progress' as const });
+          try {
+            await outbound.sendReply({ teacherId, channelIdentityId: row.channelIdentityId ?? undefined,
+              targetExternalUserId: msg.fromExternalUserId, text: reply, correlationId: msg.externalMessageId });
+          } catch {
+            // The outbound row remains sending/uncertain and is exposed as such
+            // in message history; teaching work must not be run again.
+          }
         }
       }
-    }
 
-    // 完成：processed + TrustedClock processedAtTs
-    const now = await clock.now();
-    if (!now.ok) return err(now.error);
-    if (!(now.value instanceof Date) || Number.isNaN(now.value.getTime())) {
-      return err(internalError('TrustedClock 返回无效时间'));
+      const now = await clock.now();
+      if (!now.ok) return ok({ status: 'in_progress' as const });
+      if (!(now.value instanceof Date) || Number.isNaN(now.value.getTime())) {
+        return ok({ status: 'in_progress' as const });
+      }
+      if (leaseLost) return ok({ status: 'in_progress' as const });
+      const processed = await channelMessageService.markProcessed(row.id, {
+        teacherId, processedAt: now.value, processingStartedAtTs: claimStartedAtTs,
+      });
+      if (!processed.ok && processed.error.code === 'VERSION_CONFLICT') return ok({ status: 'in_progress' as const });
+      return processed.ok ? ok({ status: 'processed' as const }) : processed;
+    } catch {
+      return await failProcessing('微信处理未能确认完成，请在工作区核对已有结果后再继续');
+    } finally {
+      clearInterval(heartbeatTimer);
+      await heartbeatRun;
     }
-    const processed = await channelMessageService.markProcessed(row.id, {
-      teacherId,
-      processedAt: now.value,
-    });
-    if (!processed.ok) return processed;
-    return ok({ status: 'processed' as const });
   }
 
   return { receiveWebhook, processMessage };

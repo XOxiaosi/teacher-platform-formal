@@ -12,7 +12,7 @@ import type { NormalizedInboundMessage, WechatIlinkConfig, WechatProviderDriver 
 export function createWechatSessionRuntime(options: { config: WechatIlinkConfig; repository: WechatSessionRepository; logger?: Logger;
   createSession?: (session: IlinkSession) => { driver: WechatProviderDriver; adapter: WechatTextAdapter };
 }) {
-  const active = new Map<string, { session: IlinkSession; driver: WechatProviderDriver; adapter: WechatTextAdapter }>();
+  const active = new Map<string, { session: IlinkSession; bindingId: string; driver: WechatProviderDriver; adapter: WechatTextAdapter }>();
   const versions = new Map<string, number>();
   let onMessage: ((message: NormalizedInboundMessage) => Promise<void>) | undefined;
   let generation = 0;
@@ -27,6 +27,8 @@ export function createWechatSessionRuntime(options: { config: WechatIlinkConfig;
     const previous = active.get(teacherId); active.delete(teacherId);
     await previous?.driver.stop();
     if (!onMessage || versions.get(teacherId) !== currentVersion) return;
+    const bindingId = await options.repository.getBindingId(teacherId);
+    if (!bindingId || !onMessage || versions.get(teacherId) !== currentVersion) return;
     const config = { ...options.config, apiBaseUrl: session.baseUrl, botToken: session.botToken };
     const client = createIlinkHttpClient({ apiBaseUrl: session.baseUrl, botToken: session.botToken, requestTimeoutMs: config.outboundTimeoutMs });
     const contextStore = createIlinkContextStore({ ttlMs: config.contextTokenTtlMs });
@@ -35,15 +37,15 @@ export function createWechatSessionRuntime(options: { config: WechatIlinkConfig;
       adapter: createIlinkOutboundAdapter({ client, contextStore }),
     };
     const { driver } = transport;
-    const entry = { session, ...transport };
+    const entry = { session, bindingId, ...transport };
     active.set(teacherId, entry);
     const result = await driver.start(async raw => {
       const message = raw as NormalizedInboundMessage;
       if (active.get(teacherId) !== entry || message.fromExternalUserId !== session.externalUserId
         || (message.toExternalUserId && message.toExternalUserId !== session.botId)) return;
-      if (!await options.repository.hasBinding(teacherId)) { await deactivate(teacherId); return; }
+      if (await options.repository.getBindingId(teacherId) !== bindingId) { await deactivate(teacherId); return; }
       if (active.get(teacherId) !== entry) return;
-      await onMessage?.(message);
+      await onMessage?.({ ...message, channelIdentityId: bindingId });
     });
     if (!result.ok) { if (active.get(teacherId) === entry) active.delete(teacherId); throw new Error('微信连接启动失败'); }
   }
@@ -51,7 +53,8 @@ export function createWechatSessionRuntime(options: { config: WechatIlinkConfig;
     const found = [...active.entries()].find(([, item]) => item.session.externalUserId === input.to);
     if (!found) return err(validationError('微信尚未连接，无法回复'));
     const [teacherId, entry] = found;
-    if (!await options.repository.hasBinding(teacherId) || active.get(teacherId) !== entry) return err(validationError('微信关联已失效，无法回复'));
+    if (input.channelIdentityId && input.channelIdentityId !== entry.bindingId) return err(validationError('原微信关联已失效，回复已保留在工作空间'));
+    if (await options.repository.getBindingId(teacherId) !== entry.bindingId || active.get(teacherId) !== entry) return err(validationError('微信关联已失效，无法回复'));
     return entry.adapter.send(input);
   } };
   return {

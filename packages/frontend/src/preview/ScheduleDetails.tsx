@@ -53,8 +53,6 @@ function complete(actions: PreviewActions, item: Schedule) {
   actions.open('确认完成排期', <Confirm text={<>确认后每位参与人各扣 1 课时。<br />{changes}</>} onCancel={actions.close} onConfirm={() => commitAction(actions, () => actions.complete(item.id, item), () => { actions.close(); actions.toast('课程已完成'); })} label="确认完成" />);
 }
 
-const connectedCompletionUnavailable = '完课前需核对每位学生的实际出勤、拟扣课时和余额变化；当前暂不能确认完课。';
-
 function cancel(actions: PreviewActions, item: Schedule, scope: 'this' | 'future') {
   const label = scope === 'future' ? '本次及以后' : '仅本次';
   actions.open('确认取消排期', <Confirm text={`取消范围：${label}。取消不扣课；已完成课程和已有扣课记录不会改动。`} onCancel={actions.close} onConfirm={() => {
@@ -90,8 +88,12 @@ function CorrectionConfirmation({ actions, result }: { actions: PreviewActions; 
   const name = studentName(actions.data, confirmation.studentId);
   const remainingDelta = balanceAfter.remaining - balanceBefore.remaining;
   const balanceExplanation = confirmation.toStatus === 'absent'
-    ? '改为缺席后，本次不再计入已用课时，预计返还 1 课时。'
-    : '改为已出勤后，本次计入 1 个已用课时，预计扣减 1 课时。';
+    ? remainingDelta > 0
+      ? `改为缺席后，本次不再计入已用课时，预计返还 ${remainingDelta} 课时。`
+      : '改为缺席后，本次不再计入已用课时；历史账本没有可回退的扣课记录。'
+    : confirmation.deductionUnits === 0
+      ? '改为已出勤后，本次保持零扣课。'
+      : `改为已出勤后，按原确认数量 ${confirmation.deductionUnits ?? '待核对'} 次扣课。`;
   const confirm = () => {
     if (!actions.confirmLessonStatusCorrection) return;
     commitAction(actions, () => actions.confirmLessonStatusCorrection!(confirmation.id).then(() => undefined), () => {
@@ -104,17 +106,21 @@ function CorrectionConfirmation({ actions, result }: { actions: PreviewActions; 
 
 function CorrectionForm({ actions, item, attendance }: { actions: PreviewActions; item: Schedule; attendance: LessonAttendance }) {
   const [reason, setReason] = useState('');
+  const [deductionUnits, setDeductionUnits] = useState('');
   const [requestId] = useState(() => crypto.randomUUID());
   const targetStatus = attendance.status === 'attended' ? 'absent' : 'attended';
   const prepare = () => {
     const trimmed = reason.trim();
     if (!trimmed) return;
+    const rawUnits = deductionUnits.trim();
+    const units = rawUnits ? Number(rawUnits) : undefined;
+    if (rawUnits && (!Number.isSafeInteger(units) || units! < 0 || units! > 2_147_483_647)) return;
     if (!actions.prepareLessonStatusCorrection) return;
-    void actions.prepareLessonStatusCorrection({ lessonId: attendance.lessonId, targetStatus, reason: trimmed, clientRequestId: requestId }).then((result) => {
+    void actions.prepareLessonStatusCorrection({ lessonId: attendance.lessonId, targetStatus, ...(units !== undefined ? { deductionUnits: units } : {}), reason: trimmed, clientRequestId: requestId }).then((result) => {
       actions.open('确认出勤状态更正', <CorrectionConfirmation actions={actions} result={result} />);
     }).catch((error: unknown) => actions.toast(error instanceof Error ? error.message : '无法获取更正影响，请重试。', 'warn'));
   };
-  return <><p className="dialog-copy">{studentName(actions.data, attendance.studentId)}：{attendanceLabel(attendance.status)} → {attendanceLabel(targetStatus)}</p><label className="field-label" htmlFor={`correction-reason-${item.id}-${attendance.lessonId}`}>更正原因（必填）</label><textarea id={`correction-reason-${item.id}-${attendance.lessonId}`} className="text-input" rows={4} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="例如：课后核对签到记录后发现状态录入错误" required /><div className="dialog-actions"><button className="button secondary" onClick={actions.close}>取消</button><button className="button primary" disabled={!reason.trim()} onClick={prepare}>查看更正影响</button></div></>;
+  return <><p className="dialog-copy">{studentName(actions.data, attendance.studentId)}：{attendanceLabel(attendance.status)} → {attendanceLabel(targetStatus)}</p>{targetStatus === 'attended' && <><label className="field-label" htmlFor={`correction-deduction-${item.id}-${attendance.lessonId}`}>本次扣课次数（历史记录无法确认时必填）</label><input id={`correction-deduction-${item.id}-${attendance.lessonId}`} className="text-input" type="number" min="0" max="2147483647" step="1" value={deductionUnits} onChange={(event) => setDeductionUnits(event.target.value)} /><p className="dialog-copy">系统会优先恢复原完课快照或账本中的扣课数量；无法核实旧记录时，请填写准确数量，不能估算。</p></>}<label className="field-label" htmlFor={`correction-reason-${item.id}-${attendance.lessonId}`}>更正原因（必填）</label><textarea id={`correction-reason-${item.id}-${attendance.lessonId}`} className="text-input" rows={4} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="例如：课后核对签到记录后发现状态录入错误" required /><div className="dialog-actions"><button className="button secondary" onClick={actions.close}>取消</button><button className="button primary" disabled={!reason.trim() || (deductionUnits.trim() !== '' && (!Number.isSafeInteger(Number(deductionUnits)) || Number(deductionUnits) < 0 || Number(deductionUnits) > 2_147_483_647))} onClick={prepare}>查看更正影响</button></div></>;
 }
 
 function openCorrection(actions: PreviewActions, item: Schedule, attendance: LessonAttendance) {
@@ -145,7 +151,7 @@ export function ScheduleDetails({ actions, item }: { actions: PreviewActions; it
   // participant list may have been edited later, so do not hide an original
   // participant's correction record merely because they left that list.
   const attendance = item.attendance?.filter((entry) => entry.status === 'attended' || entry.status === 'absent') || [];
-  return <><dl className="schedule-detail"><div><dt>状态</dt><dd>{statusLabel(item.status)}</dd></div><div><dt>时间</dt><dd>{formatDate(item.day)} {item.start}–{item.end}</dd></div>{entryLabel && <div><dt>{entryLabel}</dt><dd>{formatDateTime(item.createdAt!)}（北京时间）</dd></div>}<div><dt>地点</dt><dd>{item.location || '待补充'}</dd></div><div><dt>{item.status === '已完成' ? '当前名单' : '参与人'}</dt><dd>{participantNames(actions, item)}</dd></div><div><dt>形式</dt><dd>{item.format}</dd></div><div><dt>备注</dt><dd>{item.note || '暂无备注'}</dd></div>{rule && <div><dt>重复规则</dt><dd>{rule.enabled ? `每周 ${rule.weekdays.map((day) => ['一', '二', '三', '四', '五', '六', '日'][day - 1]).join('、')} · ${rule.endDate ? `至 ${formatDate(rule.endDate)}` : '无结束日期'}` : '已暂停'}</dd></div>}{item.status === '已完成' && <div><dt>原扣课记录</dt><dd>{records.length ? records.map((record) => `${studentName(actions.data, record.studentId)}：${record.before} → ${record.after} 课时`).join('；') : '未找到原扣课记录'}</dd></div>}{item.status === '已完成' && revisionHistory(actions, revisions)}</dl>{item.status === '已完成' && attendance.length > 0 && <section className="schedule-attendance" aria-label="本次出勤状态"><h3>本次出勤状态</h3>{attendance.map((entry) => { const name = studentName(actions.data, entry.studentId); return <div className="schedule-attendance-row" key={entry.lessonId}><span>{name}</span><span>{attendanceLabel(entry.status)}</span>{actions.connected && actions.prepareLessonStatusCorrection && actions.confirmLessonStatusCorrection && <button className="button secondary small" aria-label={`更正${name}的出勤状态`} onClick={() => openCorrection(actions, item, entry)}>更正</button>}</div>; })}</section>}{canAct ? <div className="dialog-actions schedule-detail-actions"><button className="button secondary" onClick={() => rule ? scopeChooser(actions, item, 'edit') : openScheduleEditor(actions, item)}>编辑</button><button className="button secondary" onClick={() => rule ? scopeChooser(actions, item, 'cancel') : cancel(actions, item, 'this')}>取消</button>{actions.connected ? <p className="dialog-copy" role="note">{connectedCompletionUnavailable}</p> : <button className="button primary" onClick={() => complete(actions, item)}>完成并确认</button>}</div> : <><p className="dialog-copy">{item.status === '已完成' ? '已完成。编辑课程不会重新扣课，原扣课记录保留。' : '已取消：可恢复为待上课课程。'}</p>{item.status === '已完成' && <div className="dialog-actions"><button className="button secondary" onClick={() => openScheduleEditor(actions, item)}>编辑课程</button></div>}{item.status === '已取消' && <div className="dialog-actions"><button className="button primary" onClick={() => restore(actions, item)}>恢复排期</button></div>}</>}</>;
+  return <><dl className="schedule-detail"><div><dt>状态</dt><dd>{statusLabel(item.status)}</dd></div><div><dt>时间</dt><dd>{formatDate(item.day)} {item.start}–{item.end}</dd></div>{entryLabel && <div><dt>{entryLabel}</dt><dd>{formatDateTime(item.createdAt!)}（北京时间）</dd></div>}<div><dt>地点</dt><dd>{item.location || '待补充'}</dd></div><div><dt>{item.status === '已完成' ? '当前名单' : '参与人'}</dt><dd>{participantNames(actions, item)}</dd></div><div><dt>形式</dt><dd>{item.format}</dd></div><div><dt>备注</dt><dd>{item.note || '暂无备注'}</dd></div>{rule && <div><dt>重复规则</dt><dd>{rule.enabled ? `每周 ${rule.weekdays.map((day) => ['一', '二', '三', '四', '五', '六', '日'][day - 1]).join('、')} · ${rule.endDate ? `至 ${formatDate(rule.endDate)}` : '无结束日期'}` : '已暂停'}</dd></div>}{item.status === '已完成' && <div><dt>原扣课记录</dt><dd>{records.length ? records.map((record) => `${studentName(actions.data, record.studentId)}：${record.before} → ${record.after} 课时`).join('；') : '未找到原扣课记录'}</dd></div>}{item.status === '已完成' && revisionHistory(actions, revisions)}</dl>{item.status === '已完成' && attendance.length > 0 && <section className="schedule-attendance" aria-label="本次出勤状态"><h3>本次出勤状态</h3>{attendance.map((entry) => { const name = studentName(actions.data, entry.studentId); return <div className="schedule-attendance-row" key={entry.lessonId}><span>{name}</span><span>{attendanceLabel(entry.status)}</span>{actions.connected && actions.prepareLessonStatusCorrection && actions.confirmLessonStatusCorrection && <button className="button secondary small" aria-label={`更正${name}的出勤状态`} onClick={() => openCorrection(actions, item, entry)}>更正</button>}</div>; })}</section>}{canAct ? <div className="dialog-actions schedule-detail-actions"><button className="button secondary" onClick={() => rule ? scopeChooser(actions, item, 'edit') : openScheduleEditor(actions, item)}>编辑</button><button className="button secondary" onClick={() => rule ? scopeChooser(actions, item, 'cancel') : cancel(actions, item, 'this')}>取消</button>{actions.connected ? <button className="button primary" onClick={() => actions.complete(item.id, item)}>核对出勤与课时</button> : <button className="button primary" onClick={() => complete(actions, item)}>完成并确认</button>}</div> : <><p className="dialog-copy">{item.status === '已完成' ? '已完成。编辑课程不会重新扣课，原扣课记录保留。' : '已取消：可恢复为待上课课程。'}</p>{item.status === '已完成' && <div className="dialog-actions"><button className="button secondary" onClick={() => openScheduleEditor(actions, item)}>编辑课程</button></div>}{item.status === '已取消' && <div className="dialog-actions"><button className="button primary" onClick={() => restore(actions, item)}>恢复排期</button></div>}</> }</>;
 }
 
 export function openScheduleDetails(actions: PreviewActions, item: Schedule): void {

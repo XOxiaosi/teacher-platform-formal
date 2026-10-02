@@ -151,9 +151,9 @@ export function TeacherDetailPage({ teacherId, onBack, pollDelayMs = POLL_INTERV
         ) : (
           <button type="button" disabled={actionBusy} onClick={() => void handleToggleStatus()}>启用账号</button>
         )}
-        <button type="button" disabled={actionBusy} onClick={() => void handleBackup()}>
+        {detail.capabilities?.backup !== false ? <button type="button" disabled={actionBusy} onClick={() => void handleBackup()}>
           {backupStatus?.status === 'running' ? '备份中…' : '手动备份'}
-        </button>
+        </button> : null}
       </div>
 
       {actionMessage ? <p className="admin-action-toast" role="status">{actionMessage}</p> : null}
@@ -175,7 +175,7 @@ export function TeacherDetailPage({ teacherId, onBack, pollDelayMs = POLL_INTERV
         </dl>
       </article>
 
-      <article className="page-card admin-restore-card">
+      {detail.capabilities?.restore !== false ? <article className="page-card admin-restore-card">
         <h3>恢复到隔离数据库</h3>
         <p className="admin-restore-hint">{RESTORE_TARGET_HINT}</p>
         <form className="admin-restore-form" onSubmit={handleRestore}>
@@ -193,9 +193,9 @@ export function TeacherDetailPage({ teacherId, onBack, pollDelayMs = POLL_INTERV
             提交恢复
           </button>
         </form>
-      </article>
+      </article> : null}
 
-      <article className="page-card admin-aggregates" aria-label="教师数据聚合">
+      {detail.capabilities?.businessMetrics !== false ? <article className="page-card admin-aggregates" aria-label="教师数据聚合">
         <h3>数据聚合</h3>
         {degraded ? (
           <p className="admin-degraded" role="status">⚠ 聚合超时（degraded）：{degradedReason ?? '单库聚合超过 5s，部分指标缺失'}</p>
@@ -218,7 +218,7 @@ export function TeacherDetailPage({ teacherId, onBack, pollDelayMs = POLL_INTERV
             <RecentExecutionsList recent={aggregates.recentExecutions} />
           </>
         )}
-      </article>
+      </article> : <p className="muted">此页仅显示账号信息。教师教学资料不在管理页面展示。</p>}
     </section>
   );
 }

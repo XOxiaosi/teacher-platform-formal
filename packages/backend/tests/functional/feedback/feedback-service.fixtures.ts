@@ -96,6 +96,7 @@ export async function cleanup() {
     // ignore before ParentFeedback table is pushed to test database
   }
 
+  await prisma.studentRecordDeletionReceipt.deleteMany({ where: { teacherId: { in: [TEACHER_A, TEACHER_B] } } });
   await prisma.communicationDetail.deleteMany({ where: { teacherId: { in: [TEACHER_A, TEACHER_B] } } });
   await prisma.assessmentDetail.deleteMany({ where: { teacherId: { in: [TEACHER_A, TEACHER_B] } } });
   await prisma.studentRecord.deleteMany({ where: { teacherId: { in: [TEACHER_A, TEACHER_B] } } });

@@ -61,8 +61,12 @@ export type ScanStatus = (typeof SCAN_STATUSES)[number];
 export const SCAN_SUBMITTABLE: ReadonlySet<ScanStatus> = new Set(['skipped', 'clean', 'error']);
 
 /** 孤儿回收状态。 */
-export const ORPHAN_STATUSES = ['active', 'orphan'] as const;
+export const ORPHAN_STATUSES = ['active', 'orphan', 'redacted'] as const;
 export type OrphanStatus = (typeof ORPHAN_STATUSES)[number];
+
+/** 原件生命周期，与正式记录/内容删除语义分开。 */
+export const ORIGINAL_RETENTION_STATUSES = ['staging', 'available', 'deleting', 'deleted'] as const;
+export type OriginalRetentionStatus = (typeof ORIGINAL_RETENTION_STATUSES)[number];
 
 export interface MediaUploadInput {
   teacherId: string;
@@ -114,6 +118,10 @@ export interface MediaAssetDto {
   orphanStatus: string;
   /** 标记 orphan 时刻（TrustedClock；保留期从此刻起算）。 */
   orphanMarkedAtTs: string | null;
+  /** 原件是否可读；deleting 表示已撤销访问、物理清理仍可重试。 */
+  originalRetentionStatus: OriginalRetentionStatus;
+  /** 物理清理确认完成时间；deleting 时仍为 null。 */
+  originalDeletedAtTs: string | null;
   originalPath: string;
   createdAtTs: string;
 }
@@ -124,6 +132,9 @@ export interface MediaAssetFile {
 }
 
 export interface MediaAssetService {
+  deleteRedactedOriginals(teacherId: string, assetIds: string[]): Promise<Result<{ deleted: number }, CommonError>>;
+  uploadStream(input: { teacherId: string; clientRequestId: string; mediaType: 'image' | 'audio'; content: AsyncIterable<Uint8Array> }): Promise<Result<MediaAssetDto, CommonError>>;
+  readStream(teacherId: string, assetId: string): Promise<Result<{ row: MediaAssetDto; content: AsyncIterable<Buffer> }, CommonError>>;
   upload(input: MediaUploadInput): Promise<Result<MediaAssetDto, CommonError>>;
   getOwned(teacherId: string, assetId: string): Promise<Result<MediaAssetDto, CommonError>>;
   readFile(teacherId: string, assetId: string): Promise<Result<MediaAssetFile, CommonError>>;
@@ -213,6 +224,7 @@ export interface MediaAssetService {
   submitOcr(
     teacherId: string,
     assetId: string,
+    channel?: string,
   ): Promise<Result<{ jobId: string; assetId: string; ocrStatus: string }, CommonError>>;
   /**
    * 轮询 OCR 状态（P11 A2）：owner 隔离；返回 DB 状态（权威）+ 内存作业状态（瞬态，重启即清）。

@@ -235,7 +235,7 @@ describe('Agent P0 state tools trusted confirmation workflow', () => {
   });
 
   it.each([
-    ['scheduling.complete', 'Schedule', COMPLETION_ENTRYPOINT_UNAVAILABLE_MESSAGE, 'completion', (id: string) => ({ scheduleId: id })],
+    ['scheduling.complete', 'Schedule', '待确认完课参数无效或课程编号不一致', 'parameters', (id: string) => ({ scheduleId: id })],
     ['lessons.updateStatus', 'Lesson', LESSON_STATUS_CORRECTION_REQUIRED_MESSAGE, 'lessonStatus', (id: string) => ({ lessonId: id, status: 'attended' })],
   ] as const)('%s 的旧 pending 确认回滚 claim，且不产生完课或账本写入', async (actionName, targetType, message, field, parameters) => {
     const target = targetType === 'Schedule' ? await createSchedule() : await createLesson();

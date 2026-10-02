@@ -22,6 +22,8 @@ import { createRequirementRouter } from './requirements.routes.js';
 import { createProviderConfigRouter as createProviderConfigRoutes } from './provider-config.routes.js';
 import { createUsageRouter } from './usage.routes.js';
 import { createMediaRouter } from './media.routes.js';
+import { createMaterialsRouter } from './materials.routes.js';
+import { createTeacherPreferencesRouter } from './teacher-preferences.routes.js';
 import { createPrivacyRouter } from './privacy.routes.js';
 
 export type { CoreRouterOptions };
@@ -33,15 +35,13 @@ interface RoutedDbView {
 
 export function createCoreRouter(prisma: PrismaClient, options?: CoreRouterOptions): Router {
   const router = Router();
-  // P8 t20：index.ts 装配线可预构建依赖传入（wechat 等共享同一组合）；缺省内部构建（既有行为）
   const dependencies = options?.dependencies ?? createCoreRouteDependencies(prisma, options);
 
   if (options?.dbRouter) {
     // 前置数据库路由：解析 teacherId → databaseName → req.db（requireAuth 在前层已保证 teacherId）
     router.use(options.dbRouter);
 
-    // S3：响应完成后释放连接池占用（dbRouter.acquire 递增 activeCount，finish/close 时 release 归零，
-    // 否则 activeCount 永不归零、TTL 巡检无法回收客户端——队长预审点）
+    // 响应结束后释放请求占用，供连接池回收。
     if (options.dbPool) {
       router.use((req, res, next) => {
         const routed = req as RoutedDbView;
@@ -83,9 +83,13 @@ export function createCoreRouter(prisma: PrismaClient, options?: CoreRouterOptio
   router.use(createScheduleRouter(dependencies.schedules));
   router.use(createSchedulingWebRouter(dependencies.schedulingWeb.schedulingWeb));
   if (dependencies.workspaceWeb) router.use(dependencies.workspaceWeb);
+  if (dependencies.teachingPreferences) router.use(createTeacherPreferencesRouter(dependencies.teachingPreferences));
   router.use(createPaymentRouter(dependencies.payments));
   router.use(createDailyReviewRouter(dependencies.dailyReview));
   router.use(createCaptureRouter(dependencies.capture));
+  if (dependencies.media && options?.authService) {
+    router.use(createMaterialsRouter(dependencies.media.media, dependencies.capture.capture, options.authService, dependencies.teachingTasks));
+  }
   if (options?.legacyAiInputRoutesEnabled === true && dependencies.aiInput) {
     router.use(createAiInputRouter(dependencies.aiInput));
   }
@@ -94,13 +98,13 @@ export function createCoreRouter(prisma: PrismaClient, options?: CoreRouterOptio
   }
   router.use(createFeedbackRouter(dependencies.feedback));
   router.use(createRequirementRouter(dependencies.requirements));
-  // L4 装配（t91）：provider-configs/usage 路由挂载——共享库服务（装配期共享库 prisma），
-  // 路由内部 requireAuth 保证 owner 隔离；authService 由 index.ts 经 CoreRouterOptions 注入
+  // 平台共享库服务；路由内部校验登录与归属。
   if (dependencies.providerConfig && options?.authService) {
     router.use(createProviderConfigRoutes(dependencies.providerConfig.providerConfigService, options.authService));
   }
-  if (dependencies.provider && options?.authService) {
-    router.use(createUsageRouter(dependencies.provider.providerUsageService, options.authService));
+  const usage = dependencies.usage ?? dependencies.provider;
+  if (usage && options?.authService) {
+    router.use(createUsageRouter(usage.providerUsageService, options.authService, usage.budgetService));
   }
   // P8 S3 媒体证据链（t8）：上传/下载路由——教师库表（MediaAsset），路由内部 requireAuth
   if (options?.legacyMediaRoutesEnabled === true && dependencies.media && options?.authService) {

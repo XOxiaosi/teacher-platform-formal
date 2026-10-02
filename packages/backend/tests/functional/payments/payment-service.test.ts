@@ -179,6 +179,33 @@ describe('paymentService.updatePayment', () => {
     expect(persisted.paidAtTs).toBeInstanceOf(Date);
   });
 
+  it('旧服务修改购买课时数时推进学生账本版本', async () => {
+    const student = await createStudent('张三');
+    const created = await service.createPayment({
+      teacherId: TEACHER_ID,
+      clientRequestId: 'payment-service-update-count-0001',
+      studentId: student.id,
+      amount: 3000,
+      lessonCount: 20,
+      paidAt: new Date('2025-03-01'),
+    });
+    if (!created.ok) return;
+    const before = await prisma.student.findUniqueOrThrow({
+      where: { id: student.id },
+      select: { ledgerRevision: true },
+    });
+
+    const result = await service.updatePayment({ paymentId: created.value.id, lessonCount: 24 });
+
+    expect(result).toMatchObject({ ok: true, value: { lessonCount: 24 } });
+    const [payment, after] = await Promise.all([
+      prisma.payment.findUniqueOrThrow({ where: { id: created.value.id }, select: { lessonCount: true } }),
+      prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } }),
+    ]);
+    expect(payment.lessonCount).toBe(24);
+    expect(after.ledgerRevision).toBe(before.ledgerRevision + 1);
+  });
+
   it('不存在返回 NOT_FOUND', async () => {
     const result = await service.updatePayment({ paymentId: 'nonexistent', amount: 100 });
     expect(result.ok).toBe(false);

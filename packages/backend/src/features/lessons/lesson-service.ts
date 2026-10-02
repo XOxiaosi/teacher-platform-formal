@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { ok, err, internalError, notFound, validationError } from '@teacher-platform/contracts';
+import { ok, err, internalError, notFound, validationError, versionConflict, type CommonError } from '@teacher-platform/contracts';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import {
   createFieldCipherFromEnv,
@@ -7,11 +7,17 @@ import {
   encryptFieldValue,
   type FieldCipher,
 } from '../../shared/field-encryption/index.js';
-import type { LessonService } from './types.js';
+import type { LessonAttendanceBalancePort, LessonService } from './types.js';
 import type { CreateLessonInput, ListLessonsInput, UpdateLessonInput, UpdateLessonStatusInput, CountByStudentInput, LessonData } from './types.js';
 import { validateLessonTransition, type LessonStatus } from './state-machine.js';
 
 type LessonPrismaClient = PrismaClient | Prisma.TransactionClient;
+
+class LessonStatusTransactionRollback extends Error {
+  constructor(readonly result: { ok: false; error: CommonError }) {
+    super('lesson status transaction rollback');
+  }
+}
 
 const DAILY_REVIEW_SOURCE_LIMIT = 500;
 
@@ -23,6 +29,8 @@ export interface LessonServiceOptions {
   getClient: () => Promise<LessonPrismaClient>;
   /** P8 phase-3 批4：字段加密 cipher（缺省 env 构建；未配置 → 惰性 SAFETY_BLOCK）。 */
   cipher?: FieldCipher;
+  /** App composition supplies the payment-backed guard; missing means fail closed. */
+  attendanceBalancePort?: LessonAttendanceBalancePort;
 }
 
 function isLessonServiceOptions(
@@ -42,6 +50,9 @@ export function createLessonService(
   const cipher = isLessonServiceOptions(prismaOrOptions)
     ? (prismaOrOptions.cipher ?? createFieldCipherFromEnv())
     : createFieldCipherFromEnv();
+  const attendanceBalancePort = isLessonServiceOptions(prismaOrOptions)
+    ? prismaOrOptions.attendanceBalancePort
+    : undefined;
 
   async function resolve(): Promise<{ prisma: LessonPrismaClient; trustedClock: ReturnType<typeof createDatabaseTrustedClock> }> {
     const prisma = await getClient();
@@ -72,6 +83,7 @@ export function createLessonService(
           scheduleId: input.scheduleId,
           dateTs: input.date,
           status: input.status ?? 'pending',
+          ...(input.billingExempt === true ? { billingExempt: true } : {}),
           createdAtTs: now.value,
           updatedAtTs: now.value,
         },
@@ -193,27 +205,61 @@ export function createLessonService(
     },
 
     async updateLessonStatus(input: UpdateLessonStatusInput) {
-      const { prisma, trustedClock } = await resolve();
-      const existing = await prisma.lesson.findUnique({ where: { id: input.lessonId } });
-      if (!existing) return err(notFound('课次不存在'));
+      const { prisma } = await resolve();
+      const update = async (tx: LessonPrismaClient) => {
+        const existing = await tx.lesson.findUnique({ where: { id: input.lessonId } });
+        if (!existing) return err(notFound('课次不存在'));
 
-      const transition = validateLessonTransition(
-        existing.status as LessonStatus,
-        input.targetStatus,
-      );
-      if (!transition.ok) return transition;
+        const transition = validateLessonTransition(
+          existing.status as LessonStatus,
+          input.targetStatus,
+        );
+        if (!transition.ok) return transition;
+        if (existing.status !== 'pending' && input.targetStatus !== existing.status) {
+          return err(validationError('已出勤或缺席记录的更正请使用课次状态更正确认', 'targetStatus'));
+        }
 
-      const now = await trustedClock.now();
-      if (!now.ok) return now;
-      if (!(now.value instanceof Date) || Number.isNaN(now.value.getTime())) {
-        return err(internalError('TrustedClock返回无效时间'));
+        if (existing.status === 'pending' && input.targetStatus === 'attended' && !existing.billingExempt) {
+          if (!attendanceBalancePort) return err(internalError('待确认课次出勤余额校验未配置'));
+          const balance = await attendanceBalancePort.advanceRevisionAndReadBalance({
+            tx: tx as Prisma.TransactionClient,
+            teacherId: existing.teacherId,
+            studentId: existing.studentId,
+          });
+          if (!balance.ok) return balance;
+          if (balance.value.remaining < 1) {
+            return err(validationError('课时余额不足，不能把待确认课次标记为已出勤', 'targetStatus'));
+          }
+        }
+
+        const now = await createDatabaseTrustedClock(tx).now();
+        if (!now.ok) return now;
+        if (!(now.value instanceof Date) || Number.isNaN(now.value.getTime())) {
+          return err(internalError('TrustedClock返回无效时间'));
+        }
+
+        const changed = await tx.lesson.updateMany({
+          where: { id: input.lessonId, status: existing.status, updatedAtTs: existing.updatedAtTs },
+          data: { status: input.targetStatus, updatedAtTs: now.value },
+        });
+        if (changed.count !== 1) return err(versionConflict());
+        const updated = await tx.lesson.findUnique({ where: { id: input.lessonId } });
+        return updated ? ok(toLessonData(updated, cipher)) : err(internalError('课次更新后不可读取'));
+      };
+
+      if ('$transaction' in prisma && typeof (prisma as PrismaClient).$transaction === 'function') {
+        try {
+          return await (prisma as PrismaClient).$transaction(async (tx) => {
+            const result = await update(tx);
+            if (!result.ok) throw new LessonStatusTransactionRollback(result);
+            return result;
+          });
+        } catch (caught) {
+          if (caught instanceof LessonStatusTransactionRollback) return caught.result;
+          return err(internalError('课次状态更新失败'));
+        }
       }
-
-      const updated = await prisma.lesson.update({
-        where: { id: input.lessonId },
-        data: { status: input.targetStatus, updatedAtTs: now.value },
-      });
-      return ok(toLessonData(updated, cipher));
+      return update(prisma);
     },
 
     async countByStudent(input: CountByStudentInput) {

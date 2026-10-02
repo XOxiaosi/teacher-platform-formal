@@ -7,6 +7,7 @@ import {
 } from '../../../src/features/student-records/index.js';
 import { createAssessmentService } from '../../../src/features/assessments/index.js';
 import { createStudentTimelineService } from '../../../src/features/student-timeline/index.js';
+import { createCommunicationService } from '../../../src/features/student-communications/index.js';
 import { createStudentRecordsRouter } from '../../../src/app/routes/student-records.routes.js';
 
 const TEACHER_ID = 'route-test-teacher';
@@ -18,6 +19,7 @@ const dependencies = {
   sources: createStudentSourceRecordService(prisma),
   assessments: createAssessmentService(prisma),
   timeline: createStudentTimelineService(prisma),
+  communications: createCommunicationService(prisma),
 };
 const router = createStudentRecordsRouter(dependencies);
 
@@ -31,6 +33,8 @@ async function createStudent(teacherId: string, name: string): Promise<string> {
 async function cleanup() {
   const teacherIds = { in: [TEACHER_ID, OTHER_TEACHER_ID] };
   await prisma.assessmentDetail.deleteMany({ where: { teacherId: teacherIds } });
+  await prisma.communicationDetail.deleteMany({ where: { teacherId: teacherIds } });
+  await prisma.studentRecordDeletionReceipt.deleteMany({ where: { teacherId: teacherIds } });
   await prisma.studentRecord.deleteMany({ where: { teacherId: teacherIds } });
   await prisma.studentSourceRecord.deleteMany({ where: { teacherId: teacherIds } });
   await prisma.changeLog.deleteMany({ where: { teacherId: teacherIds } });
@@ -55,7 +59,7 @@ interface RouteLayer {
 }
 
 async function invoke(options: {
-  method: 'get' | 'post';
+  method: 'get' | 'post' | 'patch' | 'delete';
   path: string;
   params?: Record<string, string>;
   query?: Record<string, unknown>;
@@ -195,6 +199,7 @@ describe('student-records routes', () => {
       body: {
         category: 'general_note',
         summary: '带时间的记录',
+        originalText: '教师原话：带时间的记录',
         occurredAt: '2024-05-01T10:30:00+08:00',
         structuredData: { score: 92 },
         confidence: 'high',
@@ -209,6 +214,7 @@ describe('student-records routes', () => {
       ok: boolean;
       data?: {
         id: string;
+        sourceRecordId: string;
         summary: string;
         occurredAt: Date;
         reviewStatus: string;
@@ -217,6 +223,7 @@ describe('student-records routes', () => {
     };
     expect(body.ok).toBe(true);
     expect(body.data!.summary).toBe('带时间的记录');
+    expect(body.data!.sourceRecordId).toBeTruthy();
     expect(body.data!.reviewStatus).toBe('candidate');
     expect(body.data!.occurredAt.getTime()).toBe(Date.parse('2024-05-01T10:30:00+08:00'));
     expect(body.data!.structuredData).toEqual({ score: 92 });
@@ -224,6 +231,33 @@ describe('student-records routes', () => {
     const stored = await prisma.studentRecord.findUnique({ where: { id: body.data!.id } });
     expect(stored).not.toBeNull();
     expect(stored!.occurredAtTs.getTime()).toBe(Date.parse('2024-05-01T10:30:00+08:00'));
+    const source = await dependencies.sources.getOwnedSource({ teacherId: TEACHER_ID, sourceRecordId: body.data!.sourceRecordId });
+    expect(source.ok && source.value.rawText).toBe('教师原话：带时间的记录');
+  });
+
+  it('PATCH /students/:studentId/records/:recordId 创建修订版本并保持审核与分享范围', async () => {
+    const studentId = await createStudent(TEACHER_ID, '张三');
+    const created = await dependencies.records.createRecord({
+      teacherId: TEACHER_ID, studentId, category: 'lesson_observation', summary: '旧内容', originalText: '教师口述原文',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const confirmed = await dependencies.records.reviewRecord({
+      teacherId: TEACHER_ID, studentId, recordId: created.value.id, reviewStatus: 'confirmed', visibility: 'parent_shareable',
+    });
+    expect(confirmed.ok).toBe(true);
+    if (!confirmed.ok) return;
+
+    const result = await invoke({
+      method: 'patch', path: '/students/:studentId/records/:recordId', params: { studentId, recordId: created.value.id },
+      teacherId: TEACHER_ID,
+      body: { expectedUpdatedAt: confirmed.value.updatedAt.toISOString(), summary: '修订后的正式内容', importance: 'important' },
+    });
+    expect(result.statusCode).toBe(200);
+    expect(result.responseBody).toMatchObject({ ok: true, data: {
+      teacherId: TEACHER_ID, studentId, summary: '修订后的正式内容', importance: 'important',
+      reviewStatus: 'confirmed', visibility: 'parent_shareable', supersedesId: created.value.id,
+    } });
   });
 
   it('POST /students/:studentId/records 拒绝通用入口创建 parent_communication', async () => {

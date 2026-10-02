@@ -4,6 +4,7 @@ import type { TeachingTaskService, TaskEventDTO } from '../../features/teaching-
 import type { TeachingTaskRuntimeWorker } from './teaching-task-runtime-worker.js';
 
 export interface WechatTeachingTaskAgentPort {
+  recordMaterial(input: { teacherId: string; conversationId: string; clientRequestId: string; message: string; reply: string; assetIds: string[] }): Promise<Result<{ reply: string }, CommonError>>;
   execute(input: {
     teacherId: string;
     conversationId: string;
@@ -13,7 +14,7 @@ export interface WechatTeachingTaskAgentPort {
 }
 
 export interface CreateWechatTeachingTaskAgentOptions {
-  tasks: Pick<TeachingTaskService, 'receiveMessage' | 'getTask' | 'listTaskEvents'>;
+  tasks: Pick<TeachingTaskService, 'receiveMessage' | 'getTask' | 'listTaskEvents'> & Partial<Pick<TeachingTaskService, 'recordMaterialMessage'>>;
   runtimeWorker?: Pick<TeachingTaskRuntimeWorker, 'wake' | 'runOnce'>;
   /** Bounds a channel worker if a driver leaves work queued without progress. */
   maxRuns?: number;
@@ -52,6 +53,11 @@ export function createWechatTeachingTaskAgent(
   }
 
   return {
+    async recordMaterial(input) {
+      if (!options.tasks.recordMaterialMessage) return err(internalError('微信材料保存服务当前不可用，原件处理状态尚未写入任务'));
+      const recorded = await options.tasks.recordMaterialMessage(input);
+      return recorded.ok ? ok({ reply: input.reply }) : recorded;
+    },
     async execute(input) {
       const clientRequestId = input.clientRequestId ?? fallbackRequestId(input.conversationId, input.message);
       const received = await options.tasks.receiveMessage({

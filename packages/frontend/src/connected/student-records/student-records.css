@@ -13,4 +13,18 @@
 .formal-record-card [role=alert] { color:#a22d22; line-height:1.7; }
 .formal-record-card [role=status] { color:#206446; line-height:1.7; }
 .record-version { font-size:13px; overflow-wrap:anywhere; }
+.record-action-row { display:flex; gap:8px; margin-top:12px; }
+.record-delete-confirm { margin-top:14px; padding:16px; border:1px solid #d08a82; border-radius:10px; background:#fff8f7; }
+.record-delete-confirm h4 { margin-top:0; }
+.record-delete-confirm p { line-height:1.7; }
+.record-delete-confirm .button.danger { border-color:#a22d22; background:#a22d22; color:#fff; }
+.record-delete-confirm .button.danger:hover:not(:disabled) { background:#84241c; }
+.record-editor { display:grid; gap:12px; margin:14px 0; padding:16px; border:1px solid #c9d8df; border-radius:10px; background:#fff; }
+.record-editor h3 { margin:0; }
+.record-editor label { display:grid; gap:6px; font-size:14px; }
+.record-editor input,.record-editor select,.record-editor textarea { width:100%; min-width:0; border:1px solid #bac5ce; border-radius:7px; padding:9px; font:inherit; background:#fff; }
+.record-editor textarea { min-height:96px; resize:vertical; }
+.record-editor .record-meta { margin:0; }
+.record-editor [role=alert] { color:#a22d22; line-height:1.7; margin:0; }
+.record-editor [role=status] { color:#206446; line-height:1.7; margin:0; }
 @media(max-width:640px) { .formal-record-card { padding:12px; } .record-panel-heading { flex-wrap:wrap; } }

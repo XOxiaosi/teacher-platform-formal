@@ -8,6 +8,7 @@ import { createTeachingTaskService } from '../../../src/features/teaching-tasks/
 import { createConversationService } from '../../../src/features/conversation/index.js';
 import { createScheduleService } from '../../../src/features/scheduling/index.js';
 import { createPaymentService, createLessonLedgerService } from '../../../src/features/payments/index.js';
+import { createLessonStatusFixUseCase } from '../../../src/app/use-cases/lesson-status-fix/index.js';
 import { createToolRegistry } from '../../../src/shared/tool-registry/tool-registry.js';
 import { registerTeachingProposals } from '../../../src/app/teaching-runtime/teaching-proposals.js';
 import { createTeachingRegistry } from '../../../src/app/teaching-runtime/create-teaching-registry.js';
@@ -150,12 +151,26 @@ describe('BUG-004 historical group member with zero deduction', () => {
     expect((await s.confirm.confirm(prepared.input!)).ok).toBe(true);
     const student = await prisma.student.findFirstOrThrow({ where: { teacherId: s.teacherId, name: '合成乙' } });
     const lesson = await prisma.lesson.findFirstOrThrow({ where: { teacherId: s.teacherId, studentId: student.id } });
-    await prisma.lesson.update({ where: { id: lesson.id }, data: { status: 'absent' } });
-    expect(await s.ledger.recordLessonStatusTransition({ teacherId: s.teacherId, lessonId: lesson.id,
-      fromStatus: 'attended', toStatus: 'absent' })).toMatchObject({ ok: true, value: null });
-    await prisma.lesson.update({ where: { id: lesson.id }, data: { status: 'attended' } });
-    expect(await s.ledger.recordLessonStatusTransition({ teacherId: s.teacherId, lessonId: lesson.id,
-      fromStatus: 'absent', toStatus: 'attended' })).toMatchObject({ ok: true, value: null });
+    const statusFix = createLessonStatusFixUseCase(prisma);
+    const absent = await statusFix.prepareLessonStatusCorrection({ teacherId: s.teacherId, lessonId: lesson.id,
+      targetStatus: 'absent', reason: '核对历史小班出勤', clientRequestId: 'member-zero-absent' });
+    expect(absent).toMatchObject({ ok: true, value: { plannedLedgerEntry: null } });
+    if (!absent.ok) throw new Error(absent.error.message);
+    const absenceConfirmed = await statusFix.confirmLessonStatusCorrection({ teacherId: s.teacherId,
+      confirmationId: absent.value.confirmation.id });
+    expect(absenceConfirmed).toMatchObject({ ok: true, value: { lesson: { status: 'absent' }, balance: { purchased: 0, attended: 0, remaining: 0 } } });
+    if (!absenceConfirmed.ok) throw new Error(absenceConfirmed.error.message);
+
+    const attended = await statusFix.prepareLessonStatusCorrection({ teacherId: s.teacherId, lessonId: lesson.id,
+      targetStatus: 'attended', reason: '恢复历史小班出勤', clientRequestId: 'member-zero-attended' });
+    expect(attended).toMatchObject({ ok: true, value: { confirmation: { deductionUnits: 0 }, plannedLedgerEntry: null } });
+    if (!attended.ok) throw new Error(attended.error.message);
+    const attendanceConfirmed = await statusFix.confirmLessonStatusCorrection({ teacherId: s.teacherId,
+      confirmationId: attended.value.confirmation.id });
+    expect(attendanceConfirmed).toMatchObject({ ok: true, value: { lesson: { status: 'attended' }, balance: { purchased: 0, attended: 0, remaining: 0 } } });
+    if (!attendanceConfirmed.ok) throw new Error(attendanceConfirmed.error.message);
+    expect((await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } })).billingExempt).toBe(true);
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, studentId: student.id } })).toBe(0);
     expect(await s.ledger.calculateBalance({ teacherId: s.teacherId, studentId: student.id }))
       .toMatchObject({ ok: true, value: { purchased: 0, attended: 0, remaining: 0 } });
   });

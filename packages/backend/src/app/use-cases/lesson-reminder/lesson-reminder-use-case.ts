@@ -2,10 +2,12 @@ import type { PrismaClient } from '@prisma/client';
 import { ok, err, validationError } from '@teacher-platform/contracts';
 import { createLessonService } from '../../../features/lessons/index.js';
 import type { LessonData } from '../../../features/lessons/index.js';
+import { createLessonAttendanceBalancePort } from '../../composition/lesson-attendance-balance-port.js';
 import type { LessonReminderInput, LessonReminderUseCase } from './types.js';
 
 export function createLessonReminderUseCase(prisma: PrismaClient): LessonReminderUseCase {
-  const lessons = createLessonService(prisma);
+  const lessons = createLessonService({ getClient: async () => prisma,
+    attendanceBalancePort: createLessonAttendanceBalancePort() });
 
   return {
     async runLessonReminder(input: LessonReminderInput) {

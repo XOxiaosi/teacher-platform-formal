@@ -5,12 +5,36 @@ import { createTeachingTaskReader, taskDto } from './teaching-task-reader.js';
 import { createTeachingTaskLeaseMethods } from './teaching-task-lease.js';
 import { createTaskContext, fingerprint, json, validRefs, REQUEST_ID } from './teaching-task-context.js';
 import { createQueryStepMethods } from './teaching-task-steps.js';
+import { createMaterialMessageRecorder } from './teaching-material-message.js';
 import type { CreateTeachingTaskServiceOptions, TeachingTaskService } from './types.js';
 
 export function createTeachingTaskService(options: CreateTeachingTaskServiceOptions): TeachingTaskService {
   const context = createTaskContext(options);
   const { getClient, cipher, availability, leaseMs, writable, now, lockConversation, lockTask, event } = context;
   return {
+    recordMaterialMessage: createMaterialMessageRecorder(context),
+    async getOrCreateCurrentConversation(input) {
+      const blocked = writable();
+      if (blocked) return blocked;
+      const db = await getClient();
+      return db.$transaction(async tx => {
+        // A teacher may open an empty workspace on several devices at once.
+        // Keep old conversations intact; only the current DSH entrypoint is shared.
+        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${`teaching-conversation:${input.teacherId}`}, 0))`;
+        const current = await tx.conversation.findFirst({
+          where: { teacherId: input.teacherId, status: 'active', runtimeOwner: 'dsh-v1' },
+          orderBy: [{ updatedAtTs: 'desc' }, { id: 'desc' }],
+        });
+        if (current) return ok({ id: current.id, createdAt: current.createdAtTs.toISOString() });
+        const clock = await now(tx);
+        if (!clock.ok) return clock;
+        const row = await tx.conversation.create({ data: {
+          teacherId: input.teacherId, status: 'active', runtimeOwner: 'dsh-v1', nextEventSeq: 0,
+          createdAtTs: clock.value, updatedAtTs: clock.value,
+        } });
+        return ok({ id: row.id, createdAt: row.createdAtTs.toISOString() });
+      });
+    },
     async createConversation(input) {
       const blocked = writable();
       if (blocked) return blocked;

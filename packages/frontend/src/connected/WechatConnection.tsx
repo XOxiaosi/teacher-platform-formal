@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { WechatMessageActivity } from './WechatMessageActivity';
 import { beginWechatConnection, cancelWechatConnection, getWechatConnection, pollWechatConnection, unbindWechatConnection,
   type WechatConnection as Connection, type WechatLoginAttempt } from '../api/wechat';
 
@@ -126,5 +127,6 @@ export function WechatConnection() {
       </div>
       {confirmUnbind && <div role="alertdialog" aria-labelledby="wechat-unbind-title"><h3 id="wechat-unbind-title">解除微信关联？</h3><p>解除后将停止此微信的教学消息处理。学生档案和教学资料会继续保留。</p><div className="button-row"><Button disabled={busy} variant="outline" onClick={() => setConfirmUnbind(false)}>保留关联</Button><Button disabled={busy} onClick={() => void unbind()}>确认解除关联</Button></div></div>}
     </CardContent></Card>
+    {connection?.available && <WechatMessageActivity />}
   </section>;
 }

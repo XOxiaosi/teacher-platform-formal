@@ -35,6 +35,45 @@ beforeEach(cleanup);
 afterAll(async () => { await cleanup(); await prisma.$disconnect(); });
 
 describe('T-017 lesson ledger vertical', () => {
+  it('root ledger purchase helper serializes the revision bump with its entry', async () => {
+    const a = await student();
+    const payment = await prisma.payment.create({
+      data: {
+        teacherId: TEACHER_A,
+        studentId: a.id,
+        amount: 800,
+        lessonCount: 8,
+        paidAtTs: new Date('2026-09-02T01:00:00.000Z'),
+      },
+    });
+    const before = await prisma.student.findUniqueOrThrow({ where: { id: a.id }, select: { ledgerRevision: true } });
+
+    const result = await ledger().recordPurchase({
+      teacherId: TEACHER_A,
+      studentId: a.id,
+      paymentId: payment.id,
+      lessonCount: payment.lessonCount,
+      amount: payment.amount,
+    });
+
+    expect(result).toMatchObject({ ok: true, value: { entryType: 'purchase', lessonDelta: 8 } });
+    const [entryCount, after] = await Promise.all([
+      prisma.lessonLedgerEntry.count({ where: { paymentId: payment.id } }),
+      prisma.student.findUniqueOrThrow({ where: { id: a.id }, select: { ledgerRevision: true } }),
+    ]);
+    expect(entryCount).toBe(1);
+    expect(after.ledgerRevision).toBe(before.ledgerRevision + 1);
+  });
+
+  it('root ledger client cannot write a status correction outside the caller transaction', async () => {
+    await expect(ledger().recordLessonStatusTransition({
+      teacherId: TEACHER_A,
+      lessonId: 'standalone-status-correction',
+      fromStatus: 'attended',
+      toStatus: 'absent',
+    })).resolves.toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', field: 'lessonId' } });
+  });
+
   it('购买课时写入不可变 purchase 流水，余额从流水派生且不泄露跨教师学生', async () => {
     const a = await student();
     const payment = await createPaymentService({ getClient: async () => prisma, cipher }).createPayment({
@@ -151,7 +190,7 @@ describe('T-017 lesson ledger vertical', () => {
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: TEACHER_A, lessonId: completed.value.lesson.id, entryType: 'attendance_reversal' } })).toBe(0);
     expect(await ledger().calculateBalance({ teacherId: TEACHER_A, studentId: a.id })).toMatchObject({ ok: true, value: { remaining: 4 } });
 
-    const restorePrepared = await correction.prepareLessonStatusCorrection({ teacherId: TEACHER_A, lessonId: completed.value.lesson.id, targetStatus: 'attended', reason: '再次核对考勤', clientRequestId: 't017-status-fix-correction-0002' });
+    const restorePrepared = await correction.prepareLessonStatusCorrection({ teacherId: TEACHER_A, lessonId: completed.value.lesson.id, targetStatus: 'attended', deductionUnits: 1, reason: '再次核对考勤', clientRequestId: 't017-status-fix-correction-0002' });
     expect(restorePrepared.ok).toBe(true); if (!restorePrepared.ok) return;
     const restored = await correction.confirmLessonStatusCorrection({ teacherId: TEACHER_A, confirmationId: restorePrepared.value.confirmation.id });
     expect(restored).toMatchObject({ ok: true, value: { balance: { remaining: 3 } } });

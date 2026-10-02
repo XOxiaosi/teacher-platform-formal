@@ -2,7 +2,7 @@ import { useAdminAuth } from './admin-auth-context';
 import '../styles/admin.css';
 
 export interface AdminNavItem {
-  key: 'overview' | 'teachers' | 'feedback' | 'usage' | 'health';
+  key: 'overview' | 'teachers' | 'feedback' | 'usage' | 'health' | 'identities';
   label: string;
 }
 
@@ -12,6 +12,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { key: 'feedback', label: '反馈看板' },
   { key: 'usage', label: '用量费用' },
   { key: 'health', label: '系统健康' },
+  { key: 'identities', label: '管理员身份' },
 ];
 
 interface AdminShellProps {
@@ -22,7 +23,7 @@ interface AdminShellProps {
 
 /** 后台管理外壳：顶栏品牌 + 主导航 + 管理员身份/退出；页面内容渲染在下方。 */
 export function AdminShell({ active, onNavigate, children }: AdminShellProps) {
-  const { email, logout } = useAdminAuth();
+  const { email, role, logout } = useAdminAuth();
   return (
     <div className="admin-shell-frame">
       <header className="admin-topbar">
@@ -34,7 +35,7 @@ export function AdminShell({ active, onNavigate, children }: AdminShellProps) {
           </div>
         </div>
         <nav className="admin-topbar-nav" aria-label="后台主导航">
-          {ADMIN_NAV_ITEMS.map((item) => (
+          {ADMIN_NAV_ITEMS.filter(item => item.key !== 'identities' || role === 'platform_owner').map((item) => (
             <button
               key={item.key}
               type="button"

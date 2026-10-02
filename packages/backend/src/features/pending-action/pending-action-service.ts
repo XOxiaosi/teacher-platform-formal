@@ -10,6 +10,7 @@ import {
   createFieldCipherFromEnv,
   encryptFieldValue,
   encryptJsonFieldValue,
+  type FieldCipher,
 } from '../../shared/field-encryption/index.js';
 import type {
   CreatePendingActionInput,
@@ -31,6 +32,7 @@ const MAX_PARAMETERS_LENGTH = 16_384;
 // Keep a separate bounded budget; other confirmation actions retain the smaller limit.
 const MAX_FEEDBACK_PARAMETERS_LENGTH = 65_536;
 const AGENDA_SOURCE_LIMIT = 500;
+const MATERIAL_CANDIDATE_ACTION_NAME = 'materials.candidate.update';
 const TARGET_TYPES = new Set<PendingActionTargetType>([
   'Student',
   'Schedule',
@@ -39,6 +41,8 @@ const TARGET_TYPES = new Set<PendingActionTargetType>([
   'Memo',
   'ParentFeedback',
   'RecurrenceRule',
+  'TeacherPreference',
+  'CaptureCandidate',
 ]);
 
 function nonEmptyString(value: unknown, maxLength = MAX_ID_LENGTH): value is string {
@@ -119,8 +123,73 @@ async function databaseNow(prisma: CreatePendingActionServiceOptions['prisma']):
   return rows[0].now;
 }
 
+async function filterUnavailableMaterialCandidateActions(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  actions: PendingActionData[],
+): Promise<PendingActionData[]> {
+  const materialActions = actions.filter(action => action.actionName === MATERIAL_CANDIDATE_ACTION_NAME);
+  if (materialActions.length === 0) return actions;
+  const references = materialActions.flatMap(action => {
+    const parameters = action.parameters;
+    if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) return [];
+    const value = parameters as Record<string, unknown>;
+    if (typeof value.eventId !== 'string' || typeof value.candidateId !== 'string'
+      || value.candidateId !== action.targetId) return [];
+    return [{ actionId: action.id, teacherId: action.teacherId, eventId: value.eventId, candidateId: value.candidateId }];
+  });
+  if (references.length === 0) return actions.filter(action => action.actionName !== MATERIAL_CANDIDATE_ACTION_NAME);
+
+  const teacherIds = [...new Set(references.map(reference => reference.teacherId))];
+  const eventIds = [...new Set(references.map(reference => reference.eventId))];
+  const events = await prisma.captureEvent.findMany({
+    where: { teacherId: { in: teacherIds }, id: { in: eventIds }, redactedAtTs: null, deletionReceipt: null },
+    select: {
+      id: true,
+      teacherId: true,
+      sourceType: true,
+      mediaAssetIds: true,
+      candidates: { where: { redactedAtTs: null }, select: { id: true, teacherId: true } },
+    },
+  });
+  const assetIds = [...new Set(events.flatMap(event => event.mediaAssetIds))];
+  const assets = assetIds.length === 0 ? [] : await prisma.mediaAsset.findMany({
+    where: { teacherId: { in: teacherIds }, id: { in: assetIds } },
+    select: { id: true, teacherId: true, orphanStatus: true, scanStatus: true, originalRetentionStatus: true },
+  });
+  const availableAssets = new Set(assets.filter(asset => asset.orphanStatus !== 'redacted'
+    && asset.scanStatus !== 'infected' && asset.originalRetentionStatus === 'available')
+    .map(asset => `${asset.teacherId}\u0000${asset.id}`));
+  const availableSources = new Set<string>();
+  for (const event of events) {
+    const available = event.mediaAssetIds.length === 0
+      ? event.sourceType === 'text'
+      : event.mediaAssetIds.every(id => availableAssets.has(`${event.teacherId}\u0000${id}`));
+    if (!available) continue;
+    for (const candidate of event.candidates) {
+      if (candidate.teacherId === event.teacherId) {
+        availableSources.add(`${event.teacherId}\u0000${event.id}\u0000${candidate.id}`);
+      }
+    }
+  }
+  const visibleActionIds = new Set(references.filter(reference => availableSources.has(
+    `${reference.teacherId}\u0000${reference.eventId}\u0000${reference.candidateId}`,
+  )).map(reference => reference.actionId));
+  return actions.filter(action => action.actionName !== MATERIAL_CANDIDATE_ACTION_NAME || visibleActionIds.has(action.id));
+}
+
+function redactUnavailableMaterialCandidateAction(action: PendingActionData): PendingActionData {
+  return {
+    ...action,
+    beforeSummary: null,
+    afterSummary: '原始材料已删除或不可用，此待确认操作已失效。',
+    parameters: {},
+    status: 'cancelled',
+  };
+}
+
 export function createPendingActionAgendaReader(
   prismaOrOptions: CreatePendingActionServiceOptions['prisma'] | { getClient: () => Promise<CreatePendingActionServiceOptions['prisma']> },
+  cipher?: FieldCipher,
 ): Pick<PendingActionService, 'listActivePendingActions'> {
   const getClient = typeof prismaOrOptions === 'object'
     && prismaOrOptions !== null
@@ -150,7 +219,9 @@ export function createPendingActionAgendaReader(
         }),
         prisma.pendingAction.count({ where }),
       ]);
-      return ok({ items: records.map((record) => toPendingActionData(record)), total });
+      const projected = records.map(record => toPendingActionData(record, cipher));
+      const items = await filterUnavailableMaterialCandidateActions(prisma, projected);
+      return ok({ items, total });
     },
   };
 }
@@ -250,7 +321,11 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
         where: { id: input.pendingActionId, teacherId: input.teacherId },
       });
       if (!record) return err(notFound('待确认操作不存在'));
-      return withToken(toPendingActionData(record, cipher));
+      const projected = toPendingActionData(record, cipher);
+      if ((await filterUnavailableMaterialCandidateActions(prisma, [projected])).length === 0) {
+        return err(notFound('待确认操作不存在'));
+      }
+      return withToken(projected);
     },
 
     async listForConversationToolCalls(input) {
@@ -270,11 +345,15 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
         },
         orderBy: { toolCallId: 'asc' },
       });
+      const projectedRecords = records.map(record => toPendingActionData(record, cipher));
+      const visibleRecords = await filterUnavailableMaterialCandidateActions(prisma, projectedRecords);
+      const visibleIds = new Set(visibleRecords.map(record => record.id));
       const result: PendingActionWithToken[] = [];
-      for (const record of records) {
-        const projected = withToken(toPendingActionData(record, cipher));
+      for (const record of projectedRecords) {
+        const unavailable = record.actionName === MATERIAL_CANDIDATE_ACTION_NAME && !visibleIds.has(record.id);
+        const projected = withToken(unavailable ? redactUnavailableMaterialCandidateAction(record) : record);
         if (!projected.ok) return projected;
-        result.push(projected.value);
+        result.push(unavailable ? { ...projected.value, actionToken: '' } : projected.value);
       }
       return ok(result);
     },
@@ -290,11 +369,12 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
         where: { teacherId: input.teacherId, conversationId: input.conversationId, status: 'pending', expiresAtTs: { gt: input.activeAt } },
         orderBy: { createdAtTs: 'desc' }, take: limit,
       });
-      return ok(rows.map(row => toPendingActionData(row, cipher)));
+      const projected = rows.map(row => toPendingActionData(row, cipher));
+      return ok(await filterUnavailableMaterialCandidateActions(prisma, projected));
     },
 
     async listActivePendingActions(input) {
-      return createPendingActionAgendaReader(await getClient()).listActivePendingActions(input);
+      return createPendingActionAgendaReader(await getClient(), cipher).listActivePendingActions(input);
     },
   };
 }

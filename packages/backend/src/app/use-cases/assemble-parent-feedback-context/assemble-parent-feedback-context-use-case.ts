@@ -45,7 +45,7 @@ export function createAssembleParentFeedbackContextUseCase(
       // Selected lessons use only explicitly linked formal records, including
       // older records. They never import unrelated records from the date window.
       const candidates = await prisma.studentRecord.findMany({ where: {
-        teacherId, studentId, reviewStatus: 'confirmed', visibility: 'parent_shareable',
+        teacherId, studentId, reviewStatus: 'confirmed', visibility: 'parent_shareable', redactedAtTs: null,
         ...(input.recordIds ? { id: { in: input.recordIds } } : {}),
         ...(selectedLessons || input.recordIds ? {} : { occurredAtTs: { gte: maxLookback, lte: windowEnd } }),
       }, orderBy: [{ occurredAtTs: 'desc' }, { id: 'asc' }],

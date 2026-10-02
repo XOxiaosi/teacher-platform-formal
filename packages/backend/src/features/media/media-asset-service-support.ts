@@ -105,7 +105,8 @@ export function toDto(row: {
   id: string; teacherId: string; mediaType: string; sha256: string; duplicateOf: string | null; mimeType: string; sizeBytes: number;
   privacyLevel: string; scanStatus: string; transcriptionStatus: string; transcriptionText: string | null; transcriptionConfidence: number | null;
   ocrStatus: string; ocrText: string | null; ocrConfidence: number | null; ocrLayoutBlocks: unknown; scanJobId: string | null;
-  scanThreatName: string | null; encryptionVersion: string | null; orphanStatus: string; orphanMarkedAtTs: Date | null; originalPath: string; createdAtTs: Date;
+  scanThreatName: string | null; encryptionVersion: string | null; orphanStatus: string; orphanMarkedAtTs: Date | null;
+  originalRetentionStatus: string; originalDeletedAtTs: Date | null; originalPath: string; createdAtTs: Date;
 }, duplicateOfOverride?: string | null): MediaAssetDto {
   return {
     id: row.id, teacherId: row.teacherId, mediaType: row.mediaType, sha256: row.sha256,
@@ -115,7 +116,10 @@ export function toDto(row: {
     ocrStatus: row.ocrStatus, ocrText: row.ocrText, ocrConfidence: row.ocrConfidence,
     ocrLayoutBlocks: (row.ocrLayoutBlocks as OcrLayoutBlock[] | null) ?? null, scanJobId: row.scanJobId,
     scanThreatName: row.scanThreatName, encryptionVersion: row.encryptionVersion, orphanStatus: row.orphanStatus,
-    orphanMarkedAtTs: row.orphanMarkedAtTs ? row.orphanMarkedAtTs.toISOString() : null, originalPath: row.originalPath,
+    orphanMarkedAtTs: row.orphanMarkedAtTs ? row.orphanMarkedAtTs.toISOString() : null,
+    originalRetentionStatus: row.originalRetentionStatus as MediaAssetDto['originalRetentionStatus'],
+    originalDeletedAtTs: row.originalDeletedAtTs ? row.originalDeletedAtTs.toISOString() : null,
+    originalPath: row.originalPath,
     createdAtTs: row.createdAtTs.toISOString(),
   };
 }

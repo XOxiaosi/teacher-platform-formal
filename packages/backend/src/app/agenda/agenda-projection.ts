@@ -130,7 +130,8 @@ function pendingActionItem(
     pendingAction.targetId,
     pendingAction.afterSummary,
   );
-  const actions = pendingAction.targetType === 'Lesson' ? [] : [openAction(sourceRef)];
+  const actions = ['Lesson', 'RecurrenceRule', 'TeacherPreference', 'CaptureCandidate'].includes(pendingAction.targetType)
+    ? [] : [openAction(sourceRef)];
   return {
     id: `pending-action:${pendingAction.id}`,
     kind: 'pending_action',

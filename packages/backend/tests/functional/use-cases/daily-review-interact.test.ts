@@ -13,6 +13,7 @@ async function cleanup() {
   await prisma.dailyReview.deleteMany({ where: { teacherId: TEACHER_ID } });
   await prisma.lesson.deleteMany({ where: { teacherId: TEACHER_ID } });
   await prisma.schedule.deleteMany({ where: { teacherId: TEACHER_ID } });
+  await prisma.payment.deleteMany({ where: { teacherId: TEACHER_ID } });
   await prisma.student.deleteMany({ where: { teacherId: TEACHER_ID } });
 }
 
@@ -37,6 +38,13 @@ afterEach(async () => { await cleanup(); });
 describe('dailyReviewInteractUseCase.interactDailyReview', () => {
   it('解析老师自然语言回复，修正课次状态，并把修正记录写回每日回顾', async () => {
     const student = await prisma.student.create({ data: { teacherId: TEACHER_ID, name: '周九', grade: '高三' } });
+    await prisma.payment.create({ data: {
+      teacherId: TEACHER_ID,
+      studentId: student.id,
+      amount: 100,
+      lessonCount: 1,
+      paidAtTs: new Date('2025-04-01T00:00:00Z'),
+    } });
     const schedule = await prisma.schedule.create({
       data: {
         teacherId: TEACHER_ID,

@@ -110,11 +110,12 @@ export function createAiBudgetService(prisma: Pick<PrismaClient, 'aiBudgetSettin
           if (!usage || row.promptTokens !== usage.promptTokens || row.completionTokens !== usage.completionTokens) throw new AiBudgetError('changed', '用量结算结果不一致');
           return row;
         }
-        if (!usage) return tx.aiBudgetReservation.update({ where: { id }, data: { state: 'unknown', settledAtTs: new Date() } });
+        const clock = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+        if (!usage) return tx.aiBudgetReservation.update({ where: { id }, data: { state: 'unknown', settledAtTs: clock[0].now } });
         const overrun = usage.promptTokens > row.maxInputTokens || usage.completionTokens > row.maxOutputTokens;
         return tx.aiBudgetReservation.update({ where: { id }, data: { ...usage,
           state: overrun ? 'overrun' : 'reported', heldTokens: usage.promptTokens + usage.completionTokens,
-          heldCostMicroCny: budgetCost(usage.promptTokens, usage.completionTokens, row), settledAtTs: new Date() } });
+          heldCostMicroCny: budgetCost(usage.promptTokens, usage.completionTokens, row), settledAtTs: clock[0].now } });
       });
     },
     async unresolved(cursor?: string) {

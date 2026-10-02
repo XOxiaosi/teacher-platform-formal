@@ -87,7 +87,7 @@ describe('admin auth: 登录', () => {
       .post('/api/v1/admin/auth/login')
       .send({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true, data: { email: ADMIN_EMAIL } });
+    expect(res.body).toEqual({ ok: true, data: { email: ADMIN_EMAIL, role: 'platform_owner', bootstrapRequired: false } });
     const setCookie = res.headers['set-cookie'] as unknown as string[] | undefined;
     expect(setCookie).toBeDefined();
     const cookie = Array.isArray(setCookie) ? setCookie[0] : String(setCookie);
@@ -193,7 +193,7 @@ describe('admin auth: me / 互斥 / logout', () => {
 
     const me = await agent.get('/api/v1/admin/auth/me');
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ ok: true, data: { email: ADMIN_EMAIL } });
+    expect(me.body).toEqual({ ok: true, data: { email: ADMIN_EMAIL, role: 'platform_owner', bootstrapRequired: false } });
     expect(me.body.data).not.toHaveProperty('passwordHash');
   });
 
@@ -244,6 +244,16 @@ describe('admin auth: me / 互斥 / logout', () => {
     // 无 cookie 再次登出仍 200
     const again = await request(app).post('/api/v1/admin/auth/logout');
     expect(again.status).toBe(200);
+  });
+});
+
+describe('admin usage cost report route mount', () => {
+  it('通过 createAdminRouter 提供只读报表，并在未登录时拒绝访问', async () => {
+    const app = createAdminApp();
+    const response = await request(app)
+      .get('/api/v1/admin/usage/cost-report')
+      .query({ from: '2026-10-01T00:00:00.000Z', to: '2026-10-02T00:00:00.000Z' });
+    expect(response.status).toBe(401);
   });
 });
 

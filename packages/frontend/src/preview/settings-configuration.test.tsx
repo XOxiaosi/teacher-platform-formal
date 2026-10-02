@@ -98,4 +98,14 @@ describe('SettingsConfiguration UI-005', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
+
+  it('keeps desktop settings as a static preview when no formal component is injected', () => {
+    const fetchSpy = vi.spyOn(window, 'fetch');
+    setup('#/settings/desktop');
+    expect(screen.getByRole('heading', { level: 1, name: '设备与应用' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('独立预览不连接设备安装或更新服务');
+    expect(screen.queryByRole('button', { name: '检查更新' })).not.toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
 });

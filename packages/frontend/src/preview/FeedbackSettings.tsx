@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { PreviewActions, studentName, type FeedbackEvidenceItem, type FeedbackSaveInput, type FeedbackSnapshot } from './PreviewApp';
 import { Feedback, today } from './data';
+import { FeedbackLifecycle } from './FeedbackLifecycle';
 import { usePreviewState } from './ui-state';
 import type { FeedbackDraftTask, FeedbackDraftTaskGeneration } from '../contracts/feedback-draft';
 import './feedback.css';
@@ -25,6 +26,8 @@ export function FeedbackPage({ actions }: { actions: PreviewActions }) {
   const context = readFeedbackContext();
   const create = () => actions.open('新建反馈草稿', <FeedbackForm actions={actions} initialStudentId={context.studentId} sourceRecordId={context.recordId} />);
   const [tasks, setTasks] = useState<FeedbackDraftTask[]>([]);
+  const [status, setStatus] = useState('全部');
+  const feedbacks = actions.data.feedbacks.filter(item => (status === '全部' || (item.status || '草稿') === status) && (!context.studentId || item.studentId === context.studentId));
   const [taskError, setTaskError] = useState('');
   const [loadingTasks, setLoadingTasks] = useState(Boolean(actions.listFeedbackDraftTasks));
   const loadTasks = async () => {
@@ -54,9 +57,10 @@ export function FeedbackPage({ actions }: { actions: PreviewActions }) {
     if (!actions.viewFeedbackSnapshot) return;
     actions.open('反馈依据', <FeedbackEvidencePanel feedback={feedback} loadSnapshot={() => actions.viewFeedbackSnapshot!(feedback.id)} />);
   };
-  return <section className="page preview-page"><header className="page-header"><div><h1>家长反馈</h1><p>整理反馈草稿，编辑完成后复制使用。</p></div><Button onClick={create}>新建反馈</Button></header>
+  return <section className="page preview-page"><header className="page-header"><div><h1>家长反馈</h1><p>整理、核对并复制反馈，保留发送记录与历史版本。</p></div><Button onClick={create}>新建反馈</Button></header>
     {actions.listFeedbackDraftTasks && <section className="feedback-draft-tasks" aria-label="未保存反馈草稿"><div className="feedback-draft-tasks-heading"><div><h2>继续未保存草稿</h2><p>草稿和生成状态已保存在你的工作台，刷新、重新登录或换设备后都可以继续。</p></div><Button type="button" variant="outline" size="sm" onClick={() => void loadTasks()} disabled={loadingTasks}>{loadingTasks ? '正在刷新…' : '刷新草稿'}</Button></div>{taskError && <p className="form-error" role="alert">{taskError}</p>}{!loadingTasks && !taskError && (tasks.length ? <div className="feedback-draft-task-list">{tasks.map((task) => <Card key={task.id} className="white-card feedback-draft-task"><CardContent><div><strong>{studentName(actions.data, task.studentId)}</strong><p>{taskDraft(task).title || '未命名反馈草稿'} · {taskLabel(task.status)}</p>{task.error && <small>{task.error.message}</small>}</div><Button type="button" variant="outline" onClick={() => continueTask(task)}>继续编辑</Button></CardContent></Card>)}</div> : <p className="form-hint">当前没有未保存的反馈草稿。</p>)}</section>}
-    <div className="feedback-list">{actions.data.feedbacks.length ? actions.data.feedbacks.map((feedback) => <Card className="white-card" key={feedback.id}><CardContent><div className="feedback-meta"><div><h2>{feedback.title}</h2><p>{studentName(actions.data, feedback.studentId)} · {feedback.status || '草稿'} · <time dateTime={feedback.updatedAt}>{formatDate(feedback.updatedAt)}</time></p></div><Badge variant="secondary">{feedback.status || '草稿'}</Badge></div><p className="feedback-body">{feedback.content}</p><div className="button-row">{actions.viewFeedbackSnapshot && <Button variant="outline" size="sm" onClick={() => viewEvidence(feedback)}>查看依据</Button>}{feedback.status !== '已发送' && <Button variant="outline" size="sm" onClick={() => edit(feedback)}>编辑草稿</Button>}<Button variant="outline" size="sm" onClick={() => copy(feedback)}>复制草稿</Button></div></CardContent></Card>) : <Card className="white-card feedback-empty"><CardContent><h2>还没有反馈草稿</h2><p>选择一名学生，开始整理一份反馈。</p><Button onClick={create}>新建反馈</Button></CardContent></Card>}</div></section>;
+    <label>反馈状态 <select aria-label="反馈状态" value={status} onChange={event => setStatus(event.target.value)}>{['全部', '草稿', '已核对', '已发送', '已归档'].map(value => <option key={value}>{value}</option>)}</select></label>
+    <div className="feedback-list">{feedbacks.length ? feedbacks.map((feedback) => <Card className="white-card" key={feedback.id}><CardContent><div className="feedback-meta"><div><h2>{feedback.title}</h2><p>{studentName(actions.data, feedback.studentId)} · {feedback.status || '草稿'} · <time dateTime={feedback.updatedAt}>{formatDate(feedback.updatedAt)}</time></p></div><Badge variant="secondary">{feedback.status || '草稿'}</Badge></div><p className="feedback-body">{feedback.content}</p><div className="button-row">{actions.viewFeedbackSnapshot && <Button variant="outline" size="sm" onClick={() => viewEvidence(feedback)}>查看依据</Button>}{feedback.status !== '已发送' && feedback.status !== '已归档' && <Button variant="outline" size="sm" onClick={() => edit(feedback)}>编辑草稿</Button>}<Button variant="outline" size="sm" onClick={() => copy(feedback)}>复制草稿</Button><FeedbackLifecycle actions={actions} feedback={feedback} /></div></CardContent></Card>) : <Card className="white-card feedback-empty"><CardContent><h2>还没有反馈草稿</h2><p>选择一名学生，开始整理一份反馈。</p><Button onClick={create}>新建反馈</Button></CardContent></Card>}</div></section>;
 }
 
 function FeedbackEvidencePanel({ feedback, loadSnapshot }: { feedback: Feedback; loadSnapshot: () => Promise<FeedbackSnapshot> }) {

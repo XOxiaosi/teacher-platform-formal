@@ -49,6 +49,33 @@ function service(availability: "unavailable" | "test_only" = "test_only") {
 }
 
 describe("A01 TeachingTaskService PostgreSQL integration", () => {
+  it('多端同时开始仅创建一个当前会话，保留旧会话并隔离教师', async () => {
+    const tasks = service();
+    const legacy = await prisma.conversation.create({ data: { teacherId: TEACHER_A } });
+    const results = await Promise.all(Array.from({ length: 6 }, () => tasks.getOrCreateCurrentConversation({ teacherId: TEACHER_A })));
+    expect(results.every(result => result.ok)).toBe(true);
+    const ids = results.flatMap(result => result.ok ? [result.value.id] : []);
+    expect(new Set(ids).size).toBe(1);
+    expect(ids[0]).not.toBe(legacy.id);
+    expect(await prisma.conversation.count({ where: { teacherId: TEACHER_A, runtimeOwner: 'dsh-v1' } })).toBe(1);
+    expect(await prisma.conversation.findUnique({ where: { id: legacy.id } })).toMatchObject({ status: 'active' });
+    const other = await tasks.getOrCreateCurrentConversation({ teacherId: TEACHER_B });
+    expect(other.ok && other.value.id).not.toBe(ids[0]);
+    const returned = await service().getOrCreateCurrentConversation({ teacherId: TEACHER_A });
+    expect(returned).toEqual(results[0]);
+  });
+
+  it('当前入口选择最近进行中的DSH会话，不重启已归档会话', async () => {
+    const tasks = service();
+    const older = await tasks.createConversation({ teacherId: TEACHER_A });
+    const recent = await tasks.createConversation({ teacherId: TEACHER_A });
+    if (!older.ok || !recent.ok) throw new Error('fixture conversation creation failed');
+    await prisma.conversation.update({ where: { id: recent.value.id }, data: { updatedAtTs: new Date('2090-01-01T00:00:00Z') } });
+    expect(await tasks.getOrCreateCurrentConversation({ teacherId: TEACHER_A })).toEqual(recent);
+    await prisma.conversation.update({ where: { id: recent.value.id }, data: { status: 'archived' } });
+    expect(await tasks.getOrCreateCurrentConversation({ teacherId: TEACHER_A })).toEqual(older);
+  });
+
   it("原子接收消息，精确幂等，并拒绝 legacy 会话接管", async () => {
     const tasks = service();
     const conversation = await tasks.createConversation({

@@ -9,7 +9,7 @@ const session: IlinkSession = { botToken: 'synthetic-only', botId: 'bot-1', exte
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 function fixture() {
   const repository: WechatSessionRepository = { save: vi.fn(async () => ok(undefined)), remove: vi.fn(async () => ok(undefined)),
-    hasBinding: vi.fn(async () => true), list: vi.fn(async () => [{ teacherId: 'teacher-a', session }]) };
+    hasBinding: vi.fn(async () => true), getBindingId: vi.fn(async () => 'binding-a'), list: vi.fn(async () => [{ teacherId: 'teacher-a', session }]) };
   const start = vi.fn(async () => ok(undefined)); const stop = vi.fn(async () => ok(undefined));
   const send = vi.fn(async () => ok({ messageId: 'synthetic' }));
   const runtime = createWechatSessionRuntime({ config: parseWechatIlinkEnv({}), repository,

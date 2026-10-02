@@ -8,6 +8,7 @@ const TEACHER_ID = 'test-teacher-lesson-reminder';
 async function cleanup() {
   await prisma.lesson.deleteMany({ where: { teacherId: TEACHER_ID } });
   await prisma.schedule.deleteMany({ where: { teacherId: TEACHER_ID } });
+  await prisma.payment.deleteMany({ where: { teacherId: TEACHER_ID } });
   await prisma.student.deleteMany({ where: { teacherId: TEACHER_ID } });
 }
 
@@ -17,6 +18,13 @@ async function createStudent() {
 
 async function createLesson(date: Date, status = 'pending') {
   const student = await createStudent();
+  await prisma.payment.create({ data: {
+    teacherId: TEACHER_ID,
+    studentId: student.id,
+    amount: 100,
+    lessonCount: 1,
+    paidAtTs: new Date('2025-03-01T00:00:00Z'),
+  } });
   const schedule = await prisma.schedule.create({
     data: {
       teacherId: TEACHER_ID,

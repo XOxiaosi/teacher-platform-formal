@@ -18,6 +18,7 @@ type IdentityRegistryPrisma = Pick<
 export interface AdminIdentityRouteOptions {
   router: Router;
   requireAdmin: RequestHandler;
+  requireOwner: RequestHandler;
   registryPrisma: IdentityRegistryPrisma;
   audit: (req: AdminRequest, input: AdminAuditInput) => Promise<void>;
 }
@@ -43,9 +44,10 @@ function readStringBody(body: unknown, key: string): string | undefined {
 /** T-014 最小管理面：邀请教师自己设定密码，以及停用/启用账号。 */
 export function registerAdminIdentityRoutes(options: AdminIdentityRouteOptions): void {
   const { router, requireAdmin, registryPrisma, audit } = options;
+  const { requireOwner } = options;
 
   // 创建一次性邀请；token 仅在本响应中返回，管理员不能代设密码。
-  router.post('/invitations', requireAdmin, async (req: AdminRequest, res) => {
+  router.post('/invitations', requireOwner, async (req: AdminRequest, res) => {
     const actor = req.admin?.email ?? 'unknown';
     const email = readStringBody(req.body, 'email');
     const rawHours = (req.body as Record<string, unknown> | null | undefined)?.expiresInHours;
@@ -93,7 +95,7 @@ export function registerAdminIdentityRoutes(options: AdminIdentityRouteOptions):
   });
 
   // 已接受/已撤销邀请不可重写。
-  router.post('/invitations/:id/revoke', requireAdmin, async (req: AdminRequest, res) => {
+  router.post('/invitations/:id/revoke', requireOwner, async (req: AdminRequest, res) => {
     const actor = req.admin?.email ?? 'unknown';
     const invitationId = String(req.params.id);
     const result = await revokeTeacherInvitation(registryPrisma, invitationId);

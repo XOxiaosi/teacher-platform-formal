@@ -8,6 +8,7 @@ import type { AssistantTransport } from './transport';
 import './assistant.css';
 import { Button } from '@/components/ui/button';
 import { LoaderCircle, Sparkles } from 'lucide-react';
+import { MaterialUpload } from '../captures/MaterialUpload';
 
 interface Props {
   teacherId: string;
@@ -28,16 +29,19 @@ function AssistantHeader() {
   </header>;
 }
 
-function Welcome({ teacherId, available, busy, error, onSend }: {
+function Welcome({ teacherId, available, busy, error, onSend, materials, onMaterialSaved }: {
   teacherId: string;
   available: boolean;
   busy: boolean;
   error: string;
   onSend: (draft: AssistantDraft) => Promise<void>;
+  materials: boolean;
+  onMaterialSaved: (conversationId?: string) => void;
 }) {
   return <section className="assistant-welcome" aria-label="教学助手对话">
     <div className="assistant-welcome-copy"><span className="assistant-welcome-orb"><Sparkles size={22} /></span><h1>今天想一起完成什么？</h1><p>直接说出目标，我会结合已有对话继续处理。</p></div>
     <AssistantComposer teacherId={teacherId} draftScope={EMPTY_DRAFT_SCOPE} available={available} busy={busy} error={error} onSend={onSend} welcome />
+    {materials && <MaterialUpload teacherId={teacherId} inAssistant onSaved={onMaterialSaved} />}
   </section>;
 }
 
@@ -100,7 +104,7 @@ function AccountWorkspace({ teacherId, transport, presentationMode = 'formal', o
             ? <section className="assistant-loading-state" role="status"><LoaderCircle size={17} className="assistant-spin" />正在载入对话…</section>
             : conversationId
             ? <ConversationPanel key={conversationId} teacherId={teacherId} conversationId={conversationId} transport={transport} presentationMode={presentationMode} messageState={messages[conversationId]} send={send} onWorkspaceRefresh={onWorkspaceRefresh} />
-            : <Welcome teacherId={teacherId} available={available} busy={list.creating} error={startError} onSend={startFromDraft} />}
+            : <Welcome teacherId={teacherId} available={available} busy={list.creating} error={startError} onSend={startFromDraft} materials={presentationMode === 'formal'} onMaterialSaved={id => { if (id) { setConversationId(id); setConversationResolved(true); } }} />}
     </div>
   </div>;
 }

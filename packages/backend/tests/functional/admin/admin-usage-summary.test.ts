@@ -17,6 +17,8 @@ import type { DatabaseClientPool } from '../../../src/shared/database-pool/index
 import { loadDatabaseUrl } from '../../../../ops/lib/pg-utils.mjs';
 import { createDatabaseClientPool } from '../../../src/shared/database-pool/index.js';
 import { seedInvitation } from '../../helpers/invitations.js';
+import { summarizeUsageRows } from '../../../src/features/provider-usage/usage-summary.js';
+import { createAdminUsageCostReportRouter, createUsageCostReportService } from '../../../src/features/usage-reporting/index.js';
 
 /**
  * 平台级用量总览（P8 第六批 t28，设计 p7-admin-panel-design.md §6）单测：
@@ -52,6 +54,8 @@ function createAdminApp(overrides: { pool?: DatabaseClientPool } = {}) {
         baseUrl: `postgres://${baseUrl.username}:${baseUrl.password}@${baseUrl.hostname}:${baseUrl.port || '5432'}`,
         registerProcessHooks: false,
       }),
+      createUsageCostReportRouter: requireAdmin => createAdminUsageCostReportRouter(createUsageCostReportService(prisma), requireAdmin),
+      summarizeUsageRows,
     }),
   );
   return app;
@@ -126,7 +130,7 @@ afterAll(async () => {
 
 describe('getAdminUsageSummary 平台聚合', () => {
   it('跨教师聚合：totals + byProvider（providerName/model 分组，totalTokens 降序）', async () => {
-    const result = await getAdminUsageSummary(prisma, { from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO });
+    const result = await getAdminUsageSummary(prisma, { from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO }, summarizeUsageRows);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const summary = result.value;
@@ -169,7 +173,7 @@ describe('getAdminUsageSummary 平台聚合', () => {
   });
 
   it('teacherId 单教师钻取：只聚合该教师窗口内行', async () => {
-    const result = await getAdminUsageSummary(prisma, { from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO, teacherId: teacherA });
+    const result = await getAdminUsageSummary(prisma, { from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO, teacherId: teacherA }, summarizeUsageRows);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const summary = result.value;
@@ -180,7 +184,7 @@ describe('getAdminUsageSummary 平台聚合', () => {
   });
 
   it('时段过滤：窗口外行不计（teacherB 的 09-03 行被排除）', async () => {
-    const result = await getAdminUsageSummary(prisma, { from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO, teacherId: teacherB });
+    const result = await getAdminUsageSummary(prisma, { from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO, teacherId: teacherB }, summarizeUsageRows);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const summary = result.value;
@@ -196,7 +200,7 @@ describe('getAdminUsageSummary 平台聚合', () => {
       { from: WINDOW_TO_ISO, to: WINDOW_FROM_ISO }, // from >= to
       { from: WINDOW_FROM_ISO, to: WINDOW_FROM_ISO },
     ]) {
-      const result = await getAdminUsageSummary(prisma, input);
+      const result = await getAdminUsageSummary(prisma, input, summarizeUsageRows);
       expect(result.ok).toBe(false);
       if (result.ok) continue;
       expect(result.error.code).toBe('VALIDATION_ERROR');
@@ -210,7 +214,7 @@ describe('getAdminUsageSummary 平台聚合', () => {
         findMany: async () => { throw new Error('connection refused: postgres'); },
       },
     };
-    const result = await getAdminUsageSummary(stub as never, { from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO });
+    const result = await getAdminUsageSummary(stub as never, { from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO }, summarizeUsageRows);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.code).toBe('DATABASE_NOT_READY');
@@ -242,6 +246,7 @@ describe('GET /api/v1/admin/usage/summary 路由', () => {
           baseUrl: `postgres://${baseUrl.username}:${baseUrl.password}@${baseUrl.hostname}:${baseUrl.port || '5432'}`,
           registerProcessHooks: false,
         }),
+        summarizeUsageRows,
       }),
     );
 
@@ -259,6 +264,19 @@ describe('GET /api/v1/admin/usage/summary 路由', () => {
       .get('/api/v1/admin/usage/summary')
       .query({ from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO });
     expect(res.status).toBe(401);
+  });
+
+  it('管理员登录后可从主路由读取逐次用量报表', async () => {
+    const app = createAdminApp();
+    const url = '/api/v1/admin/usage/cost-report';
+    const unauthenticated = await request(app).get(url).query({ from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO });
+    expect(unauthenticated.status).toBe(401);
+
+    const agent = await loginAgent(app);
+    const response = await agent.get(url).query({ from: WINDOW_FROM_ISO, to: WINDOW_TO_ISO });
+    expect(response.status).toBe(200);
+    expect(response.body.data.totals).toHaveProperty('calls');
+    expect(response.body.data.otherOperatingCosts).toEqual({ status: 'unregistered', amountMicroCny: null });
   });
 
   it('登录后 → 200 聚合正确；缺 from/to → 400', async () => {

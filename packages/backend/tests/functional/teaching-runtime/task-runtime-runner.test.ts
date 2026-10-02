@@ -75,8 +75,11 @@ describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
   });
   it('persists a server session reference and encrypted checkpoint before finish', async () => {
     const value = await received();
-    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver: createSyntheticTeachingRuntime({ actions: [{ type: 'reply', content: '已完成合成教学查询。' }] }) });
+    const driver = createSyntheticTeachingRuntime({ actions: [{ type: 'reply', content: '已完成合成教学查询。' }] });
+    const run = vi.spyOn(driver, 'run');
+    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver });
     await expect(runner.run({ teacherId: TEACHER, taskId: value.taskId })).resolves.toMatchObject({ ok: true, value: { status: 'succeeded', executionId: value.executionId } });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ taskId: value.taskId, executionId: value.executionId, usageChannel: 'web', functionCategory: 'unclassified' }));
     const task = await prisma.taskRuntime.findUnique({ where: { id: value.taskId } });
     expect(task).toMatchObject({ status: 'succeeded', dshSessionRef: `synthetic:${value.taskId}` });
     expect(typeof task?.dshCheckpoint).toBe('string');

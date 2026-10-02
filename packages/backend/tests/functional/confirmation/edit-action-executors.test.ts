@@ -32,11 +32,12 @@ function commands() {
 }
 
 describe('A5-I9c PendingAction 编辑 executor', () => {
-  it('白名单 additive 包含六个新动作且保留原四动作顺序与值', () => {
+  it('白名单包含现有确认动作且保留原动作顺序与值', () => {
     expect(CONFIRMABLE_ACTION_NAMES).toEqual([
       'students.create',
       'feedback.draft.create',
       'scheduling.complete',
+      'lessons.correctStatus',
       'scheduling.cancel',
       'lessons.updateStatus',
       'students.updateStatus',
@@ -54,6 +55,13 @@ describe('A5-I9c PendingAction 编辑 executor', () => {
       'memos.create',
       'lessons.backfillComplete',
       'lessons.backfillMemberZero',
+      'scheduling.rule.setEnabled',
+      'scheduling.rule.replaceFrom',
+      'scheduling.rule.endFrom',
+      'scheduling.restore',
+      'teacher.preferences.update',
+      'materials.candidate.update',
+      'communications.create',
     ]);
   });
 

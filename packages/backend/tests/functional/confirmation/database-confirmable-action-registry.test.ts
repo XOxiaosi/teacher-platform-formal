@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import { createDatabaseConfirmableActionRegistry } from '../../../src/app/confirmation/database-confirmable-action-registry.js';
 import {
-  COMPLETION_ENTRYPOINT_UNAVAILABLE_MESSAGE,
   LESSON_STATUS_CORRECTION_REQUIRED_MESSAGE,
 } from '../../../src/app/policies/completion-entrypoint-gate.js';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
@@ -103,7 +102,7 @@ describe('database ConfirmableActionRegistry', () => {
   });
 
   it.each([
-    ['scheduling.complete', 'Schedule', 'scheduleId', COMPLETION_ENTRYPOINT_UNAVAILABLE_MESSAGE, 'completion', (id: string) => ({ scheduleId: id })],
+    ['scheduling.complete', 'Schedule', 'scheduleId', '待确认完课参数无效或课程编号不一致', 'parameters', (id: string) => ({ scheduleId: id })],
     ['lessons.updateStatus', 'Lesson', 'lessonId', LESSON_STATUS_CORRECTION_REQUIRED_MESSAGE, 'lessonStatus', (id: string) => ({ lessonId: id, status: 'attended' })],
   ] as const)('%s 的旧 PendingAction executor 不改任何业务记录', async (actionName, targetType, idField, message, field, parameters) => {
     const objects = await seedObjects();

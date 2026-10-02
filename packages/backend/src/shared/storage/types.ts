@@ -47,4 +47,6 @@ export interface StorageService {
   save(input: SaveFileInput): Promise<Result<SaveFileOutput, CommonError>>;
   read(input: ReadFileInput): Promise<Result<Buffer, CommonError>>;
   delete(input: DeleteFileInput): Promise<Result<true, CommonError>>;
+  /** Optional bounded-prefix listing for retention reconciliation; callers must provide a specific object prefix. */
+  list?(input: { prefix: string }): Promise<Result<string[], CommonError>>;
 }

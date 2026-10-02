@@ -1,12 +1,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WechatConnection } from './WechatConnection';
-const api = vi.hoisted(() => ({ get: vi.fn(), begin: vi.fn(), poll: vi.fn(), cancel: vi.fn(), unbind: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), begin: vi.fn(), poll: vi.fn(), cancel: vi.fn(), unbind: vi.fn(), messages: vi.fn() }));
 vi.mock('../api/wechat', () => ({ getWechatConnection: api.get, beginWechatConnection: api.begin,
-  pollWechatConnection: api.poll, cancelWechatConnection: api.cancel, unbindWechatConnection: api.unbind }));
+  pollWechatConnection: api.poll, cancelWechatConnection: api.cancel, unbindWechatConnection: api.unbind, getWechatMessages: api.messages }));
 beforeEach(() => {
   vi.useFakeTimers(); vi.resetAllMocks();
   api.get.mockResolvedValue({ available: true, status: 'disconnected', bound: false });
+  api.messages.mockResolvedValue({ items: [] });
   api.begin.mockResolvedValue({ state: 'state-a', qrContent: 'https://weixin.qq.com/provider-content', expiresInMs: 10000 });
   api.poll.mockResolvedValue({ status: 'pending', bound: false }); api.cancel.mockResolvedValue({ cancelled: true }); api.unbind.mockResolvedValue({ unbound: true });
 });
@@ -14,6 +15,15 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 async function flush() { await act(async () => { await Promise.resolve(); }); }
 async function advance(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
 describe('formal WeChat connection', () => {
+  it('shows completed teaching processing separately from failed reply delivery and preserves the full source text', async () => {
+    const text = '完整原话'.repeat(100);
+    api.messages.mockResolvedValue({ items: [{ id: 'message-a', receivedAt: '2026-10-02T02:00:00Z', text, contentType: 'text', processing: 'processed', delivery: 'failed' }] });
+    render(<WechatConnection />); await flush();
+    expect(screen.getByText('教学请求已处理 · 回复发送失败或结果不确定')).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '打开助手查看结果' })).toHaveAttribute('href', '#/agent');
+    expect(screen.getByText('教学结果会保留在工作空间；请先查看结果，避免重复提交同一项变更。')).toBeInTheDocument();
+  });
   it('shows provider QR and scan confirmation states; does not manufacture success', async () => {
     render(<WechatConnection />); await flush();
     fireEvent.click(screen.getByRole('button', { name: '打开连接二维码' })); await flush();

@@ -4,7 +4,7 @@ import { err, notFound, ok, validationError, versionConflict, type CommonError, 
 import { createPendingActionService, type ActionTokenSigner } from '../../features/pending-action/index.js';
 import { createScheduleService } from '../../features/scheduling/index.js';
 import { createLessonService } from '../../features/lessons/index.js';
-import { createLessonLedgerService, type LessonLedgerBalance } from '../../features/payments/index.js';
+import { advanceStudentLedgerRevision, createLessonLedgerService, type LessonLedgerBalance } from '../../features/payments/index.js';
 import { createChangelogService, runWithAutomaticChangelogSuppressed } from '../../shared/changelog/index.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
@@ -235,6 +235,8 @@ export function createHistoricalCompletionExecutor(tx: Prisma.TransactionClient,
     const student = await tx.student.findFirst({ where: { id: candidate.studentId, teacherId: input.teacherId }, select: { id: true, name: true, updatedAtTs: true } });
     if (!student) return err(notFound('学生不存在'));
     if (student.updatedAtTs.toISOString() !== candidate.expectedStudentUpdatedAt) return err(versionConflict());
+    const revision = await advanceStudentLedgerRevision(tx, input.teacherId, student.id);
+    if (!revision.ok) return revision;
     const currentBalance = await ledger.calculateBalance({ teacherId: input.teacherId, studentId: student.id });
     if (!currentBalance.ok) return currentBalance;
     if (!sameBalance(currentBalance.value, candidate.expectedBalance)) return err(versionConflict());

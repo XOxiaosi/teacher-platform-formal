@@ -1,10 +1,15 @@
 /**
- * 后台管理员认证领域服务（阶段一 env 版）——模块出口。
+ * 后台管理员认证、身份与管理路由——模块出口。
  */
 export {
   createAdminAuthService,
   createAdminAuthServiceFromEnv,
   hashAdminPassword,
+  isAdminRole,
+  ADMIN_ROLES,
+  type AdminRole,
+  type AdminActorRole,
+  type AdminIdentityClaims,
   type AdminAuthService,
   type AdminAuthServiceOptions,
   type AdminSessionData,

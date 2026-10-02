@@ -132,8 +132,11 @@ export async function setTeacherStatus(
 ): Promise<Result<TeacherListItem, CommonError>> {
   try {
     const updated = await registryPrisma.$transaction(async (tx) => {
+      // Serialize with budget reservations and permanent account deactivation.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(20261002, 17)`;
       const teacher = await tx.teacherRegistry.findFirst({ where: { id: teacherId } });
       if (!teacher) return null;
+      if (teacher.status === 'deactivating') return { deactivating: true as const };
       const item = await tx.teacherRegistry.update({
         where: { id: teacher.id },
         data: { status },
@@ -151,6 +154,7 @@ export async function setTeacherStatus(
       return item;
     });
     if (!updated) return err(notFound('教师不存在'));
+    if ('deactivating' in updated) return err({ code: 'VERSION_CONFLICT', message: '账号正在注销，不能重新启用或更改状态。' });
     return ok(updated);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

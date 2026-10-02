@@ -4,6 +4,9 @@ import { CandidateCard, type CaptureStudent } from './CandidateCard';
 import { retainOnlyTeacherCaptureDrafts } from './drafts';
 import './captures.css';
 import { formatDateTime } from '../../shared/date-format';
+import { MaterialUpload } from './MaterialUpload';
+import { materialDownloadUrl } from '../../api/materials';
+import { MaterialRecognition } from './MaterialRecognition';
 
 interface Props { teacherId: string; students: CaptureStudent[]; onRecordsChanged?: () => Promise<void> }
 function AccountCaptureInbox({ teacherId, students, onRecordsChanged }: Props) {
@@ -47,16 +50,22 @@ function AccountCaptureInbox({ teacherId, students, onRecordsChanged }: Props) {
     }
   }
   return <section className="page capture-inbox" aria-label="待核对材料">
-    <header><h1>待核对材料</h1><p>已提交的文字材料保存在这里，可逐项核对；暂留或拒绝不会归入正式档案。</p>
+    <header><h1>待核对材料</h1><p>已提交的文字、图片和语音保存在这里，可逐项核对；暂留或拒绝不会归入正式档案。</p>
       <div className="button-row"><button className="button secondary" disabled={busy} onClick={() => void refresh().catch(() => {})}>刷新材料</button><a className="button secondary" href="#/students">记录学生情况</a><a href="#/agent">返回教学助手</a></div>
     </header>
+    <MaterialUpload teacherId={teacherId} onSaved={refresh} />
     {error && <p role="alert">{error}</p>}{busy && <p role="status">正在加载材料…</p>}
     {!busy && !error && items.length === 0 && <p>还没有已提交材料。可从学生档案记录学生情况。</p>}
     <div className="capture-layout"><nav aria-label="材料列表">{items.map((item) => {
       const candidates = item.candidates ?? [item.candidate];
       const pending = candidates.filter((v) => v.reviewStatus === 'pending' || v.reviewStatus === 'deferred').length;
-      return <button key={item.id} className="capture-list-item" disabled={busy} aria-current={selected?.id === item.id ? 'true' : undefined} onClick={() => void open(item.id)}><span>{item.rawText.slice(0, 70)}</span><small>{pending ? `${pending} 项待核对` : '核对已处理'} · {candidates.length} 项</small></button>;
+      return <button key={item.id} className="capture-list-item" disabled={busy} aria-current={selected?.id === item.id ? 'true' : undefined} onClick={() => void open(item.id)}><span>{item.rawText.slice(0, 70) || (item.sourceType === 'audio' ? '音频材料' : '图片材料')}</span><small>{pending ? `${pending} 项待核对` : '核对已处理'} · {candidates.length} 项</small></button>;
       })}</nav>{selected && <section aria-label="材料详情"><h2>核对材料</h2><p>提交时间：{formatDateTime(selected.createdAt)}（北京时间）</p><h3>原始内容</h3><p className="capture-raw">{selected.rawText}</p>
+      {!!selected.mediaAssetIds?.length && <div className="material-originals"><p>{selected.materialStatus === 'available' ? selected.sourceType === 'audio' ? '音频原件已保存；音频识别目前暂不可用。可补充文字并人工核对。' : '图片原件已保存；可逐张发起文字识别。识别结果需教师核对，不会自动写入学生档案。下方内容来自你补充的说明。' : selected.materialStatus === 'deleted' ? '原件已物理删除；这份材料不是可回看原件的完整证据，不能再凭原件确认新记录。' : '原件当前不可读取，可能仍在清理或无法核验；这份材料不是可回看原件的完整证据，请核对后再处理。'}</p>
+        {selected.mediaAssetIds.map((id, index) => <div key={id}>
+          {selected.materialStatus === 'available' && <a href={materialDownloadUrl(id)} download>下载{selected.sourceType === 'audio' ? '音频' : '图片'}原件 {index + 1}</a>}
+          {selected.sourceType === 'image' && <MaterialRecognition assetId={id} label={'图片 ' + (index + 1)} />}
+        </div>)}</div>}
       {(selected.candidates ?? [selected.candidate]).map((item) => <CandidateCard key={`${selected.id}:${item.id}`} teacherId={teacherId} item={item} captureId={selected.id} students={students} onChange={refreshAfterChange} />)}
     </section>}</div>
   </section>;

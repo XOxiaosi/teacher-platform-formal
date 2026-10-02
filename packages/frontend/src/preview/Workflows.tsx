@@ -6,8 +6,15 @@ import './workflows.css';
 import './redesign-business.css';
 import type { ReactNode } from 'react';
 
-export function Workflows({ page, actions, modelSettings, assistantContent }: {
-  page: string; actions: PreviewActions; modelSettings?: ReactNode; assistantContent?: ReactNode;
+export function Workflows({ page, actions, modelSettings, assistantContent, connectedTeachingPreferences, connectedSupportFeedback, desktopSettings, accountProfile }: {
+  page: string;
+  actions: PreviewActions;
+  modelSettings?: ReactNode;
+  assistantContent?: ReactNode;
+  connectedTeachingPreferences?: ReactNode;
+  connectedSupportFeedback?: ReactNode;
+  desktopSettings?: ReactNode;
+  accountProfile?: ReactNode;
 }) {
   if (page === 'agent') {
     if (assistantContent) return assistantContent;
@@ -16,7 +23,8 @@ export function Workflows({ page, actions, modelSettings, assistantContent }: {
   if (page === 'schedules') return <SchedulesPage actions={actions} />;
   if (page === 'finance') return <FinancePage actions={actions} />;
   if (page === 'feedback') return <FeedbackPage actions={actions} />;
-  return <SettingsPage actions={actions} modelSettings={modelSettings} />;
+  return <SettingsPage actions={actions} modelSettings={modelSettings} connectedTeachingPreferences={connectedTeachingPreferences}
+    connectedSupportFeedback={connectedSupportFeedback} desktopSettings={desktopSettings} accountProfile={accountProfile} />;
 }
 export { scheduleGeometry, weekTimeRange } from './SchedulePage';
 

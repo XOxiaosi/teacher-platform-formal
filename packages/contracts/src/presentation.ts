@@ -4,7 +4,10 @@ export type PresentationObjectType =
   | 'Lesson'
   | 'Payment'
   | 'Memo'
-  | 'ParentFeedback';
+  | 'ParentFeedback'
+  | 'RecurrenceRule'
+  | 'TeacherPreference'
+  | 'CaptureCandidate';
 
 export interface PresentationTextSection {
   id: string;

@@ -100,6 +100,13 @@ describe('管理员邀请与默认最小可见性', () => {
     expect(accepted.status).toBe(201);
     const teacherId = accepted.body.data.teacher.id as string;
     teacherIds.push(teacherId);
+    const detail = await agent.get(`/api/v1/admin/teachers/${teacherId}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.teacher.id).toBe(teacherId);
+    expect(detail.body.data.teacher).not.toHaveProperty('passwordHash');
+    expect(detail.body.data.aggregates).toBeNull();
+    expect(detail.body.data.capabilities).toEqual({ businessMetrics: false, backup: false, restore: false });
+    expect((await request(app).get(`/api/v1/admin/teachers/${teacherId}`)).status).toBe(401);
     const sessionCookie = (accepted.headers['set-cookie'] as string[])[0];
     const disabled = await agent.patch(`/api/v1/admin/teachers/${teacherId}/status`).send({ status: 'disabled' });
     expect(disabled.status).toBe(200);
@@ -110,11 +117,13 @@ describe('管理员邀请与默认最小可见性', () => {
     expect((await request(app).get('/api/v1/auth/me').set('Cookie', sessionCookie)).status).toBe(401);
   });
 
-  it('管理员默认不能进入教师业务详情、互动、反馈或备份恢复；旧建号端点也不存在', async () => {
+  it('管理员默认不能进入教师业务详情、互动或备份恢复；显式问题反馈可见', async () => {
     const agent = await adminAgent();
-    for (const path of ['/api/v1/admin/teachers/any-id', '/api/v1/admin/interactions', '/api/v1/admin/feedback', '/api/v1/admin/feedback/summary', '/api/v1/admin/backup/status']) {
+    for (const path of ['/api/v1/admin/teachers/any-id', '/api/v1/admin/interactions', '/api/v1/admin/backup/status']) {
       expect((await agent.get(path)).status).toBe(404);
     }
+    expect((await agent.get('/api/v1/admin/feedback')).status).toBe(200);
+    expect((await agent.get('/api/v1/admin/feedback/summary')).status).toBe(200);
     expect((await agent.post('/api/v1/admin/backup?confirm=1')).status).toBe(404);
     expect((await agent.post('/api/v1/admin/restore?confirm=1')).status).toBe(404);
     expect((await agent.post('/api/v1/admin/teachers').send({ email: email(), password: 'password123', displayName: '不应创建' })).status).toBe(404);

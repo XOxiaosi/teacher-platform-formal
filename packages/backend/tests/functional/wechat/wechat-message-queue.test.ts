@@ -82,6 +82,26 @@ describe('进程内内存消息队列（QueuePort）', () => {
     expect(events).toEqual(['start:a', 'end:a', 'start:b', 'end:b']);
   });
 
+  it('恢复扫描重复入队时，活动项和待处理项均按消息幂等去重', async () => {
+    const queue = createInMemoryMessageQueue({ maxSize: 10 });
+    const received: string[] = [];
+    let releaseActive!: () => void;
+    const active = new Promise<void>((resolve) => { releaseActive = resolve; });
+    await queue.start(async (msg) => {
+      received.push(msg.externalMessageId);
+      if (msg.externalMessageId === 'active') await active;
+    });
+    await queue.enqueue(message('active'));
+    await waitFor(() => received.includes('active'));
+    await queue.enqueue(message('active'));
+    await queue.enqueue(message('pending'));
+    await queue.enqueue(message('pending'));
+    expect(queue.size()).toBe(1);
+    releaseActive();
+    await waitFor(() => received.includes('pending'));
+    expect(received).toEqual(['active', 'pending']);
+  });
+
   it('stop() 后 enqueue 拒绝（返回错误）', async () => {
     const queue = createInMemoryMessageQueue({ maxSize: 10 });
     await queue.start(async () => undefined);

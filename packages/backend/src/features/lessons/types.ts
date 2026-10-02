@@ -1,5 +1,15 @@
+import type { Prisma } from '@prisma/client';
 import type { Result, CommonError, PaginationParams } from '@teacher-platform/contracts';
 export type { LessonStatus } from './state-machine.js';
+
+/** App-provided billing check used before a pending lesson is marked attended. */
+export interface LessonAttendanceBalancePort {
+  advanceRevisionAndReadBalance(input: {
+    tx: Prisma.TransactionClient;
+    teacherId: string;
+    studentId: string;
+  }): Promise<Result<{ remaining: number }, CommonError>>;
+}
 
 export interface CreateLessonInput {
   teacherId: string;
@@ -7,6 +17,8 @@ export interface CreateLessonInput {
   scheduleId: string;
   date: Date;
   status?: import('./state-machine.js').LessonStatus;
+  /** Explicit attendance recorded with no lesson deduction. */
+  billingExempt?: boolean;
 }
 
 export interface ListLessonsInput extends PaginationParams {

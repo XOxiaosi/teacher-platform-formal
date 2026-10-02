@@ -37,7 +37,7 @@ export interface SchedulingCommandService {
   setRuleEnabled(teacherId: string, ruleId: string, input: { enabled: boolean; clientRequestId: string; expectedUpdatedAt?: string }): Promise<Result<SchedulingState, CommonError>>;
   cancel(teacherId: string, occurrenceId: string, input: { clientRequestId: string; expectedUpdatedAt?: string }): Promise<Result<SchedulingState, CommonError>>;
   restore(teacherId: string, occurrenceId: string, input: { clientRequestId: string; expectedUpdatedAt?: string }): Promise<Result<SchedulingState, CommonError>>;
-  complete(teacherId: string, occurrenceId: string, input: { clientRequestId: string; expectedUpdatedAt?: string }): Promise<Result<SchedulingState, CommonError>>;
+  complete(teacherId: string, occurrenceId: string, input: { clientRequestId: string; expectedUpdatedAt?: string; attendance: SchedulingCompletionAttendance[] }): Promise<Result<SchedulingState, CommonError>>;
   editCompleted(teacherId: string, occurrenceId: string, input: ScheduleFields & { clientRequestId: string; expectedUpdatedAt?: string }): Promise<Result<SchedulingState, CommonError>>;
 }
 
@@ -46,8 +46,12 @@ export interface SchedulingCompletionFactoryOptions {
   cipher?: FieldCipher;
 }
 export interface SchedulingCompletionService {
-  completeSchedule(input: { teacherId: string; scheduleId: string }): Promise<Result<unknown, CommonError>>;
+  /** Explicit-attendance completion path. Old auto-attend use cases do not satisfy this contract. */
+  completeLesson?(input: { teacherId: string; scheduleId: string; attendance: SchedulingCompletionAttendance[] }): Promise<Result<unknown, CommonError>>;
+  /** Retained only while the old route is sealed; it is never called by the formal command. */
+  completeSchedule?(input: { teacherId: string; scheduleId: string }): Promise<Result<unknown, CommonError>>;
 }
+export interface SchedulingCompletionAttendance { studentId: string; status: 'attended' | 'absent'; deductionUnits: number; expectedBalance: number; }
 export interface SchedulingCommandServiceOptions {
   getClient: () => Promise<Db>;
   cipher?: FieldCipher;
@@ -68,8 +72,8 @@ export function createSchedulingCommandService(options: SchedulingCommandService
   function completionFor(tx: Db): SchedulingCompletionService {
     return options.completionFactory({
       // The scheduling command already owns the serializable transaction, so
-      // the ordinary completion path runs in this exact transaction. B02
-      // keeps lesson-ledger charging and completion snapshots out of it.
+      // explicit attendance, ledger deductions, and completion snapshots use
+      // this exact transaction. Course duration never supplies deduction units.
       getClient: async () => tx,
       cipher,
     });
@@ -355,16 +359,10 @@ export function createSchedulingCommandService(options: SchedulingCommandService
         if (!matchesVersion(found.value.row ?? found.value.rule, input.expectedUpdatedAt)) return err(versionConflict());
         const row = found.value.row ?? await materialize(tx, teacherId, occurrenceId);
         if (!row) return err(notFound('排期不存在'));
-        try {
-          const completed = await completionFor(tx).completeSchedule({ teacherId, scheduleId: row.id });
-          if (!completed.ok) return completed;
-        } catch (caught) {
-          // The shared use case throws its rollback sentinel when reusing an
-          // outer transaction. Convert only that sentinel back to Result, so
-          // this service's transaction wrapper can roll back everything.
-          if (caught && typeof caught === 'object' && 'result' in caught) return (caught as { result: Result<never, CommonError> }).result;
-          throw caught;
-        }
+        const completion = completionFor(tx);
+        if (!completion.completeLesson) return err(validationError('正式完课确认服务尚未配置'));
+        const completed = await completion.completeLesson({ teacherId, scheduleId: row.id, attendance: input.attendance });
+        if (!completed.ok) return completed;
         await tx.schedulingWebMutationReceipt.create({ data: { teacherId, clientRequestId: input.clientRequestId, fingerprint } });
         return buildState(tx, teacherId);
       });

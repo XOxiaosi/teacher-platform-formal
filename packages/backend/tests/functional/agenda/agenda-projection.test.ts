@@ -227,6 +227,27 @@ describe('Agenda pure projection', () => {
     expect(memoItem?.actions[0]?.referenceId).toBe(memoItem?.sourceRef.id);
   });
 
+  it('新确认目标可安全呈现在待办中，且不伪造设置页或材料页跳转', async () => {
+    const projection = await loadProjection();
+    expect(projection.projectAgendaToday).toBeTypeOf('function');
+    if (!projection.projectAgendaToday) return;
+    const result = projection.projectAgendaToday({
+      generatedAt: NOW,
+      timeZone: 'Asia/Shanghai',
+      businessDate: '2030-07-22',
+      schedules: [],
+      memos: [],
+      pendingActions: [
+        pending({ id: 'rule-action', targetType: 'RecurrenceRule', targetId: 'rule-1', afterSummary: '暂停每周排课' }),
+        pending({ id: 'preference-action', targetType: 'TeacherPreference', targetId: 'teacher-a', afterSummary: '更新教学偏好' }),
+        pending({ id: 'candidate-action', targetType: 'CaptureCandidate', targetId: 'candidate-1', afterSummary: '修改材料候选' }),
+      ],
+      students: [],
+    });
+    expect(new Set(result.items.map(item => item.sourceRef?.type))).toEqual(new Set(['RecurrenceRule', 'TeacherPreference', 'CaptureCandidate']));
+    expect(result.items.every(item => item.actions.length === 0)).toBe(true);
+  });
+
   it('小班摘要只显示班型与人数，不泄露完整名单或备注', async () => {
     const projection = await loadProjection();
     expect(projection.projectAgendaToday).toBeTypeOf('function');

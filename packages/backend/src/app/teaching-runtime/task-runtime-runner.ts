@@ -20,6 +20,9 @@ import {
   type TeachingRuntimeError,
 } from './runtime-driver.js';
 import { sourceRefsFromQuery } from '../../features/teaching-tasks/teaching-task-sources.js';
+import { createTeacherPreferencesService } from '../../features/teacher-preferences/teacher-preferences-service.js';
+import { classifyTeachingFunction, resolveTeachingUsageChannel } from '../../features/usage-reporting/usage-metadata.js';
+import type { TeacherServiceQueryDependencies } from './teacher-service-query-tools.js';
 
 export interface TeachingTaskRuntimeRunnerOptions {
   prisma: PrismaClient;
@@ -28,6 +31,8 @@ export interface TeachingTaskRuntimeRunnerOptions {
   driver: TeachingRuntimeDriver;
   cipher?: FieldCipher;
   actionTokenSigner?: ActionTokenSigner;
+  /** Shared-platform usage and quota services, resolved after composition completes. */
+  teacherServiceQueries?: () => TeacherServiceQueryDependencies | undefined;
   /** Lease renewal cadence for one run; the timer is cleared before run returns. */
   heartbeatMs?: number;
   scheduler?: RuntimeLeaseScheduler;
@@ -409,20 +414,33 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
             status: 'succeeded', reply: policy.reply });
           return finished.ok ? ok({ status: 'succeeded', executionId: claimed.executionId }) : err(finished.error);
         }
-        const registry = createTeachingRegistry(getClient);
+        const teacherServiceQueries = options.teacherServiceQueries?.();
+        const registry = createTeachingRegistry(getClient,
+          teacherServiceQueries ? { teacherServiceQueries } : {});
         if (options.actionTokenSigner) registerTeachingProposals(registry, { getClient, teacherId: input.teacherId,
-          conversationId: snapshot.conversationId, signer: options.actionTokenSigner, cipher: options.cipher });
+          conversationId: snapshot.conversationId, signer: options.actionTokenSigner, cipher: options.cipher,
+          taskId: snapshot.id, executionId: execution.id, studentCreateAuthorization: policy.studentCreateAuthorization });
+        const preferences = await createTeacherPreferencesService({ getClient, cipher: options.cipher }).get(input.teacherId);
+        if (!preferences.ok) return failed(runtimeFailure('教学偏好暂时无法读取，请稍后重试', true));
+        if (monitor.lost) return failed(runtimeFailure('教学任务租约已丢失，拒绝启动运行器', false));
+        const usageChannel = await resolveTeachingUsageChannel(options.prisma, input.teacherId, snapshot.conversationId);
+        const functionCategory = classifyTeachingFunction(policy.writes);
+        if (monitor.lost) return failed(runtimeFailure('教学任务租约已丢失，拒绝启动运行器', false));
         const output = await options.driver.run({
           teacherId: input.teacherId,
           taskId: snapshot.id,
           executionId: execution.id,
           message,
+          usageChannel,
+          functionCategory,
+          teacherPreferences: preferences.value,
           sessionRef: snapshot.dshSessionRef,
           contextEpoch: snapshot.contextEpoch,
           checkpoint,
           history,
           tools: stepBoundTools(
-            createTeachingQueryTools(registry, input.teacherId),
+            createTeachingQueryTools(registry, input.teacherId,
+              policy.studentCreateAuthorization ? ['students.create'] : []),
             claimed,
           ),
           signal: monitor.signal,

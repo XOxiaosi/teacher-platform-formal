@@ -45,6 +45,18 @@ beforeEach(() => {
 });
 
 describe('TeacherDetailPage', () => {
+  it('formal account detail exposes status controls without business metrics or unavailable backup/restore actions', async () => {
+    vi.mocked(adminTeachersApi.getTeacherDetail).mockResolvedValue({
+      ...detail, aggregates: null,
+      capabilities: { businessMetrics: false, backup: false, restore: false },
+    });
+    render(<TeacherDetailPage teacherId="teacher-1" onBack={() => undefined} />);
+    expect(await screen.findByText('张三')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '禁用账号' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '手动备份' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '提交恢复' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('教师数据聚合')).not.toBeInTheDocument();
+  });
   it('加载详情并渲染账号信息与聚合指标', async () => {
     render(<TeacherDetailPage teacherId="teacher-1" onBack={() => undefined} />);
 

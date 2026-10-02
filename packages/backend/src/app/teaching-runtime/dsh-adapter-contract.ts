@@ -64,6 +64,21 @@ export interface DshHostRunRequest {
   model: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   tools: ToolDefinition[];
+  budget: DshHostBudgetPolicy;
+  teacherPreferences?: { background: string; expression: string; revision: number };
+}
+
+export interface DshHostBudgetPolicy { model: string; version: number; maxInputTokens: number; maxOutputTokens: number }
+export interface DshHostBudgetCall {
+  type: 'budget_reserve' | 'budget_settle';
+  sessionId: string;
+  executionId: string;
+  callId: number;
+  usage?: { promptTokens: number; completionTokens: number } | null;
+}
+export interface DshHostBudgetResult {
+  type: 'budget_result'; phase: 'reserve' | 'settle'; sessionId: string; executionId: string; callId: number;
+  ok: boolean;
 }
 
 export interface DshHostToolCall {

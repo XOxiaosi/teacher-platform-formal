@@ -20,6 +20,7 @@ let teacherB = '';
 
 async function clean(teacherId: string) {
   await prisma.changeLog.deleteMany({ where: { teacherId } });
+  await prisma.scheduleCompletionSnapshot.deleteMany({ where: { teacherId } });
   await prisma.lessonLedgerEntry.deleteMany({ where: { teacherId } });
   await prisma.lessonStatusCorrectionConfirmation.deleteMany({ where: { teacherId } });
   await prisma.lessonLedgerAdjustmentConfirmation.deleteMany({ where: { teacherId } });
@@ -110,6 +111,7 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
     const payload = {
       lessonId: lesson.id,
       targetStatus: 'attended',
+      deductionUnits: 1,
       reason: '核对签到记录后确认到课',
       clientRequestId: 'lesson-correction-http-0001',
       teacherId: 'forged-teacher',
@@ -202,7 +204,7 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
         studentId: formalStudent.id,
         lessonId: formal.lesson.id,
         entryType: 'attendance_deduction',
-        lessonDelta: -1,
+        lessonDelta: -3,
       },
     });
     const formalPrepared = await prepare(cookieA, {
@@ -212,16 +214,130 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
       clientRequestId: 'lesson-correction-formal-0001',
     });
     expect(formalPrepared.status).toBe(201);
-    expect(formalPrepared.body.data.plannedLedgerEntry).toEqual({ entryType: 'attendance_reversal', lessonDelta: 1 });
+    expect(formalPrepared.body.data).toMatchObject({
+      balanceBefore: { attended: 3, remaining: 1 },
+      balanceAfter: { attended: 0, remaining: 4 },
+      plannedLedgerEntry: { entryType: 'attendance_reversal', lessonDelta: 3 },
+    });
     const formalConfirmed = await confirm(cookieA, formalPrepared.body.data.confirmation.id);
     expect(formalConfirmed.status).toBe(200);
     expect(formalConfirmed.body.data).toMatchObject({
-      confirmation: { entry: { entryType: 'attendance_reversal', lessonDelta: 1 } },
+      confirmation: { entry: { entryType: 'attendance_reversal', lessonDelta: 3 } },
       balance: { attended: 0, remaining: 4 },
     });
     expect(await prisma.lessonLedgerEntry.count({
       where: { lessonId: formal.lesson.id, entryType: 'attendance_reversal' },
     })).toBe(1);
+
+    const exemptStudent = await createStudent(teacherA, '零扣课学生');
+    await addLegacyPurchase(exemptStudent.id);
+    const exempt = await createLesson(exemptStudent.id, 'attended');
+    await prisma.lesson.update({ where: { id: exempt.lesson.id }, data: { billingExempt: true } });
+    const exemptPrepared = await prepare(cookieA, {
+      lessonId: exempt.lesson.id,
+      targetStatus: 'absent',
+      reason: '核对零扣课课次出勤',
+      clientRequestId: 'lesson-correction-zero-0001',
+    });
+    expect(exemptPrepared.status).toBe(201);
+    expect(exemptPrepared.body.data).toMatchObject({
+      balanceBefore: { attended: 0, remaining: 4 },
+      balanceAfter: { attended: 0, remaining: 4 },
+      plannedLedgerEntry: null,
+    });
+    const exemptConfirmed = await confirm(cookieA, exemptPrepared.body.data.confirmation.id);
+    expect(exemptConfirmed.status).toBe(200);
+    expect(exemptConfirmed.body.data).toMatchObject({
+      lesson: { status: 'absent' },
+      balance: { attended: 0, remaining: 4 },
+    });
+    expect(await prisma.lessonLedgerEntry.count({ where: { lessonId: exempt.lesson.id } })).toBe(0);
+  });
+
+  it('rejects confirmation when the balance changed after preparation and rolls back all correction writes', async () => {
+    const enrolled = await createStudent();
+    await addLegacyPurchase(enrolled.id, 5);
+    const { lesson } = await createLesson(enrolled.id, 'absent');
+    const prepared = await prepare(cookieA, {
+      lessonId: lesson.id,
+      targetStatus: 'attended',
+      deductionUnits: 3,
+      reason: '按原始扣课量补正出勤',
+      clientRequestId: 'lesson-correction-stale-balance-01',
+    });
+    expect(prepared.status).toBe(201);
+    expect(prepared.body.data).toMatchObject({ balanceBefore: { remaining: 5 }, confirmation: { expectedBalanceBefore: 5 } });
+
+    await prisma.lessonLedgerEntry.create({ data: {
+      teacherId: teacherA,
+      studentId: enrolled.id,
+      entryType: 'manual_adjustment',
+      lessonDelta: -4,
+      reasonCiphertext: 'synthetic competing balance change',
+    } });
+
+    const rejected = await confirm(cookieA, prepared.body.data.confirmation.id);
+    expect(rejected.status).toBe(409);
+    expect(rejected.body.error).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(await prisma.lesson.findUniqueOrThrow({ where: { id: lesson.id } })).toMatchObject({ status: 'absent' });
+    expect(await prisma.lessonStatusCorrectionConfirmation.findUniqueOrThrow({ where: { id: prepared.body.data.confirmation.id } })).toMatchObject({ status: 'pending' });
+    expect(await prisma.lessonLedgerEntry.count({ where: { statusCorrectionConfirmationId: prepared.body.data.confirmation.id } })).toBe(0);
+  });
+
+  it('requires an explicit amount for unknown history and preserves it through repeated status corrections', async () => {
+    const enrolled = await createStudent();
+    await addLegacyPurchase(enrolled.id, 10);
+    const { lesson } = await createLesson(enrolled.id, 'absent');
+    const clientRequestId = 'lesson-correction-explicit-units-01';
+    const unknown = await prepare(cookieA, {
+      lessonId: lesson.id,
+      targetStatus: 'attended',
+      reason: '确认历史缺课后补记出勤',
+      clientRequestId,
+    });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.error).toMatchObject({ code: 'VALIDATION_ERROR', field: 'deductionUnits' });
+    expect(await prisma.lessonStatusCorrectionConfirmation.count({ where: { teacherId: teacherA, clientRequestId } })).toBe(0);
+
+    const prepared = await prepare(cookieA, {
+      lessonId: lesson.id,
+      targetStatus: 'attended',
+      deductionUnits: 2,
+      reason: '确认历史缺课后补记出勤',
+      clientRequestId,
+    });
+    expect(prepared.status).toBe(201);
+    expect(prepared.body.data).toMatchObject({
+      confirmation: { deductionUnits: 2 },
+      balanceBefore: { remaining: 10 },
+      balanceAfter: { remaining: 8 },
+      plannedLedgerEntry: { entryType: 'attendance_deduction', lessonDelta: -2 },
+    });
+    const firstConfirmationId = prepared.body.data.confirmation.id as string;
+    expect((await confirm(cookieA, firstConfirmationId)).body.data.balance.remaining).toBe(8);
+
+    const absent = await prepare(cookieA, {
+      lessonId: lesson.id,
+      targetStatus: 'absent',
+      reason: '出勤记录二次核对',
+      clientRequestId: 'lesson-correction-explicit-units-02',
+    });
+    expect(absent.status).toBe(201);
+    expect(absent.body.data.plannedLedgerEntry).toMatchObject({ entryType: 'attendance_reversal', lessonDelta: 2 });
+    expect((await confirm(cookieA, absent.body.data.confirmation.id)).body.data.balance.remaining).toBe(10);
+
+    const attendedAgain = await prepare(cookieA, {
+      lessonId: lesson.id,
+      targetStatus: 'attended',
+      reason: '出勤记录再次确认',
+      clientRequestId: 'lesson-correction-explicit-units-03',
+    });
+    expect(attendedAgain.status).toBe(201);
+    expect(attendedAgain.body.data).toMatchObject({
+      confirmation: { deductionUnits: 2 },
+      plannedLedgerEntry: { entryType: 'attendance_deduction', lessonDelta: -2 },
+    });
+    expect((await confirm(cookieA, attendedAgain.body.data.confirmation.id)).body.data.balance.remaining).toBe(8);
   });
 
   it('serializes same-key retries, rejects changed payloads and stale previews, and keeps tenant ownership', async () => {
@@ -231,6 +347,7 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
     const payload = {
       lessonId: lesson.id,
       targetStatus: 'attended',
+      deductionUnits: 1,
       reason: '并发核对签到',
       clientRequestId: 'lesson-correction-race-0001',
     };
@@ -263,6 +380,7 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
 
   it('allows neither preparing nor confirming a correction outside a completed schedule', async () => {
     const enrolled = await createStudent();
+    await addLegacyPurchase(enrolled.id);
     const planned = await createLesson(enrolled.id, 'attended', 'planned');
     const rejectedPrepare = await prepare(cookieA, {
       lessonId: planned.lesson.id,
@@ -277,6 +395,7 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
     const prepared = await prepare(cookieA, {
       lessonId: completed.lesson.id,
       targetStatus: 'attended',
+      deductionUnits: 1,
       reason: '待确认后课程状态发生变化',
       clientRequestId: 'lesson-correction-cancelled-0001',
     });
@@ -291,6 +410,7 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
 
   it('rolls back prepare and confirm when an audit write fails', async () => {
     const enrolled = await createStudent();
+    await addLegacyPurchase(enrolled.id);
     const { lesson } = await createLesson(enrolled.id, 'absent');
     const faulting = prisma.$extends({
       query: {
@@ -305,6 +425,7 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
     const payload = {
       lessonId: lesson.id,
       targetStatus: 'attended',
+      deductionUnits: 1,
       reason: '审计失败回滚',
       clientRequestId: 'lesson-correction-audit-prepare',
     };
@@ -347,6 +468,7 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
         teacherId: teacherA,
         lessonId: lesson.id,
         targetStatus: 'attended',
+        deductionUnits: 1,
         reason: '外层事务审计失败',
         clientRequestId: 'lesson-correction-outer-rollback',
       });
@@ -361,6 +483,8 @@ describe('P3-LESSON-STATUS-CORRECTION-CONFIRM-14 HTTP contract', () => {
     [[], 'body'],
     [{}, 'lessonId'],
     [{ lessonId: 'lesson', targetStatus: 'pending', reason: '更正', clientRequestId: 'lesson-correction-invalid-01' }, 'targetStatus'],
+    [{ lessonId: 'lesson', targetStatus: 'attended', deductionUnits: 1.5, reason: '更正', clientRequestId: 'lesson-correction-invalid-08' }, 'deductionUnits'],
+    [{ lessonId: 'lesson', targetStatus: 'attended', deductionUnits: -1, reason: '更正', clientRequestId: 'lesson-correction-invalid-09' }, 'deductionUnits'],
     [{ lessonId: 'lesson', targetStatus: 'attended', reason: '  ', clientRequestId: 'lesson-correction-invalid-02' }, 'reason'],
     [{ lessonId: 'lesson', targetStatus: 'attended', reason: '更正', clientRequestId: 'short' }, 'clientRequestId'],
   ])('rejects malformed prepare input before any write (%j)', async (payload, field) => {

@@ -1,78 +1,21 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { PrismaClient } from '@prisma/client';
 import { err, internalError } from '@teacher-platform/contracts';
 import { createStudentRecordsService } from '../../../src/features/student-records/student-record-service.js';
+import { createStudentSourceRecordService } from '../../../src/features/student-records/student-source-record-service.js';
 import {
-  createChangelogService,
-  type ChangelogFactory,
-} from '../../../src/shared/changelog/index.js';
+  AUDIT_FAILURE_PUBLIC_MESSAGE,
+  OTHER_TEACHER_ID,
+  TEACHER_ID,
+  cleanupStudentRecordTests,
+  createSource,
+  createStudent,
+  failingChangelogFactory,
+  prisma,
+  service,
+} from './student-record-test-fixtures.js';
 
-const prisma = new PrismaClient();
-const service = createStudentRecordsService(prisma);
-
-const TEACHER_ID = 'test-teacher-rec-records';
-const OTHER_TEACHER_ID = 'other-teacher-rec-records';
-const AUDIT_FAILURE_PUBLIC_MESSAGE = '审计日志写入失败';
-
-const failingChangelogFactory: ChangelogFactory = () => ({
-  async recordChange() {
-    return err(internalError('sensitive database failure'));
-  },
-});
-
-async function createStudent(teacherId: string, name: string): Promise<string> {
-  const student = await prisma.student.create({
-    data: { teacherId, name, grade: '高三' },
-  });
-  return student.id;
-}
-
-async function createSource(
-  teacherId: string,
-  studentId?: string,
-  sourceEntityType?: string,
-  sourceEntityId?: string,
-) {
-  const now = new Date();
-  return prisma.studentSourceRecord.create({
-    data: {
-      teacherId,
-      studentId: studentId ?? null,
-      sourceType: 'manual',
-      sourceEntityType: sourceEntityType ?? null,
-      sourceEntityId: sourceEntityId ?? null,
-      occurredAtTs: now,
-      rawText: '证据文本',
-      contentHash: 'hash',
-      captureStatus: studentId ? 'captured' : 'unresolved',
-      createdAtTs: now,
-      updatedAtTs: now,
-    },
-  });
-}
-
-async function cleanup() {
-  await prisma.studentRecord.deleteMany({
-    where: { teacherId: { in: [TEACHER_ID, OTHER_TEACHER_ID] } },
-  });
-  await prisma.studentSourceRecord.deleteMany({
-    where: { teacherId: { in: [TEACHER_ID, OTHER_TEACHER_ID] } },
-  });
-  await prisma.student.deleteMany({
-    where: { teacherId: { in: [TEACHER_ID, OTHER_TEACHER_ID] } },
-  });
-  await prisma.changeLog.deleteMany({
-    where: { teacherId: { in: [TEACHER_ID, OTHER_TEACHER_ID] } },
-  });
-}
-
-beforeEach(async () => {
-  await cleanup();
-});
-
-afterEach(async () => {
-  await cleanup();
-});
+beforeEach(async () => cleanupStudentRecordTests());
+afterEach(async () => cleanupStudentRecordTests());
 
 describe('studentRecordsService.createRecord', () => {
   it('创建记录：reviewStatus=candidate 且默认字段正确 + 写入 ChangeLog', async () => {
@@ -93,6 +36,12 @@ describe('studentRecordsService.createRecord', () => {
     expect(result.value.importance).toBe('normal');
     expect(result.value.studentId).toBe(studentId);
     expect(result.value.structuredData).toBeNull();
+    expect(result.value.sourceRecordId).toBeTruthy();
+    const source = await createStudentSourceRecordService(prisma).getOwnedSource({
+      teacherId: TEACHER_ID,
+      sourceRecordId: result.value.sourceRecordId!,
+    });
+    expect(source.ok && source.value.rawText).toBe('本周学习状态稳定');
 
     const log = await prisma.changeLog.findFirst({
       where: { teacherId: TEACHER_ID, module: 'student-records', targetId: result.value.id },
@@ -246,55 +195,8 @@ describe('studentRecordsService.createRecord', () => {
 
     expect(result).toEqual(err(internalError(AUDIT_FAILURE_PUBLIC_MESSAGE)));
     expect(await prisma.studentRecord.count({ where: { teacherId: TEACHER_ID } })).toBe(0);
+    expect(await prisma.studentSourceRecord.count({ where: { teacherId: TEACHER_ID } })).toBe(0);
     expect(await prisma.changeLog.count({ where: { teacherId: TEACHER_ID } })).toBe(0);
-  });
-});
-
-describe('studentRecordsService.getOwnedRecord', () => {
-  it('owner 隔离：跨 teacher 查询返回 NOT_FOUND', async () => {
-    const studentId = await createStudent(TEACHER_ID, '张三');
-    const created = await service.createRecord({
-      teacherId: TEACHER_ID,
-      studentId,
-      category: 'general_note',
-      summary: '我的记录',
-    });
-    if (!created.ok) return;
-
-    const result = await service.getOwnedRecord({
-      teacherId: OTHER_TEACHER_ID,
-      recordId: created.value.id,
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.code).toBe('NOT_FOUND');
-  });
-});
-
-describe('studentRecordsService.listRecordsByStudent', () => {
-  it('按学生返回记录，occurredAt 倒序', async () => {
-    const studentId = await createStudent(TEACHER_ID, '张三');
-    const older = await service.createRecord({
-      teacherId: TEACHER_ID,
-      studentId,
-      category: 'general_note',
-      summary: '较早记录',
-      occurredAt: new Date('2024-01-01T00:00:00Z'),
-    });
-    const newer = await service.createRecord({
-      teacherId: TEACHER_ID,
-      studentId,
-      category: 'general_note',
-      summary: '较新记录',
-      occurredAt: new Date('2024-03-01T00:00:00Z'),
-    });
-    if (!older.ok || !newer.ok) return;
-
-    const result = await service.listRecordsByStudent({ teacherId: TEACHER_ID, studentId });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.value.total).toBe(2);
-    expect(result.value.items.map((item) => item.id)).toEqual([newer.value.id, older.value.id]);
   });
 });
 
@@ -311,6 +213,7 @@ describe('studentRecordsService.reviewRecord', () => {
 
     const result = await service.reviewRecord({
       teacherId: TEACHER_ID,
+      studentId,
       recordId: created.value.id,
       reviewStatus: 'confirmed',
     });
@@ -365,12 +268,14 @@ describe('studentRecordsService.reviewRecord', () => {
     if (!created.ok) return;
     await service.reviewRecord({
       teacherId: TEACHER_ID,
+      studentId,
       recordId: created.value.id,
       reviewStatus: 'confirmed',
     });
 
     const result = await service.reviewRecord({
       teacherId: TEACHER_ID,
+      studentId,
       recordId: created.value.id,
       reviewStatus: 'confirmed',
     });
@@ -391,6 +296,7 @@ describe('studentRecordsService.reviewRecord', () => {
 
     const result = await service.reviewRecord({
       teacherId: TEACHER_ID,
+      studentId,
       recordId: created.value.id,
       reviewStatus: 'confirmed',
       visibility: 'bogus' as never,
@@ -412,6 +318,7 @@ describe('studentRecordsService.reviewRecord', () => {
 
     const result = await service.reviewRecord({
       teacherId: TEACHER_ID,
+      studentId,
       recordId: created.value.id,
       reviewStatus: 'confirmed',
       expectedUpdatedAt: created.value.updatedAt.toISOString(),
@@ -434,6 +341,7 @@ describe('studentRecordsService.reviewRecord', () => {
     const stale = new Date(created.value.updatedAt.getTime() - 1000).toISOString();
     const result = await service.reviewRecord({
       teacherId: TEACHER_ID,
+      studentId,
       recordId: created.value.id,
       reviewStatus: 'confirmed',
       expectedUpdatedAt: stale,
@@ -455,6 +363,7 @@ describe('studentRecordsService.reviewRecord', () => {
 
     const result = await service.reviewRecord({
       teacherId: TEACHER_ID,
+      studentId,
       recordId: created.value.id,
       reviewStatus: 'confirmed',
       expectedUpdatedAt: '2024-01-01T00:00:00',
@@ -481,6 +390,7 @@ describe('studentRecordsService.reviewRecord', () => {
 
     const result = await failingService.reviewRecord({
       teacherId: TEACHER_ID,
+      studentId,
       recordId: created.value.id,
       reviewStatus: 'confirmed',
     });
@@ -488,165 +398,6 @@ describe('studentRecordsService.reviewRecord', () => {
     expect(result).toEqual(err(internalError(AUDIT_FAILURE_PUBLIC_MESSAGE)));
     const unchanged = await prisma.studentRecord.findUniqueOrThrow({ where: { id: created.value.id } });
     expect(unchanged.reviewStatus).toBe('candidate');
-    expect(await prisma.changeLog.count({ where: { teacherId: TEACHER_ID } })).toBe(logsBefore);
-  });
-});
-
-describe('studentRecordsService.supersedeRecord', () => {
-  it('取代后旧记录标记为 superseded，新记录 supersedesId 指向旧记录，写两条 ChangeLog', async () => {
-    const studentId = await createStudent(TEACHER_ID, '张三');
-    const created = await service.createRecord({
-      teacherId: TEACHER_ID,
-      studentId,
-      category: 'general_note',
-      summary: '旧摘要',
-    });
-    if (!created.ok) return;
-
-    const result = await service.supersedeRecord({
-      teacherId: TEACHER_ID,
-      recordId: created.value.id,
-      replacement: { category: 'general_note', summary: '新摘要' },
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-
-    expect(result.value.id).not.toBe(created.value.id);
-    expect(result.value.supersedesId).toBe(created.value.id);
-    expect(result.value.studentId).toBe(studentId);
-    expect(result.value.summary).toBe('新摘要');
-
-    const oldRecord = await prisma.studentRecord.findUnique({
-      where: { id: created.value.id },
-    });
-    expect(oldRecord).not.toBeNull();
-    expect(oldRecord!.reviewStatus).toBe('superseded');
-
-    const updateLog = await prisma.changeLog.findFirst({
-      where: {
-        teacherId: TEACHER_ID,
-        module: 'student-records',
-        targetId: created.value.id,
-        action: 'update',
-      },
-    });
-    expect(updateLog).not.toBeNull();
-
-    const createLog = await prisma.changeLog.findFirst({
-      where: {
-        teacherId: TEACHER_ID,
-        module: 'student-records',
-        targetId: result.value.id,
-        action: 'create',
-      },
-    });
-    expect(createLog).not.toBeNull();
-  });
-
-  it('拒绝通过通用服务取代为 parent_communication 记录', async () => {
-    const studentId = await createStudent(TEACHER_ID, '张三');
-    const created = await service.createRecord({
-      teacherId: TEACHER_ID,
-      studentId,
-      category: 'general_note',
-      summary: '旧摘要',
-    });
-    if (!created.ok) return;
-
-    const result = await service.supersedeRecord({
-      teacherId: TEACHER_ID,
-      recordId: created.value.id,
-      replacement: { category: 'parent_communication', summary: '家长沟通摘要' },
-    });
-
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toMatchObject({ code: 'VALIDATION_ERROR', field: 'category' });
-    const unchanged = await prisma.studentRecord.findUniqueOrThrow({ where: { id: created.value.id } });
-    expect(unchanged.reviewStatus).toBe('candidate');
-  });
-
-  it('旧记录不存在返回 NOT_FOUND', async () => {
-    const result = await service.supersedeRecord({
-      teacherId: TEACHER_ID,
-      recordId: 'nonexistent-record',
-      replacement: { category: 'general_note', summary: '新摘要' },
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.code).toBe('NOT_FOUND');
-  });
-
-  it('第一条 ChangeLog 返回 Err 时回滚旧状态与新记录', async () => {
-    const studentId = await createStudent(TEACHER_ID, '张三');
-    const created = await service.createRecord({
-      teacherId: TEACHER_ID,
-      studentId,
-      category: 'general_note',
-      summary: '旧摘要',
-    });
-    if (!created.ok) return;
-    const logsBefore = await prisma.changeLog.count({ where: { teacherId: TEACHER_ID } });
-    let auditCalls = 0;
-    const failFirstAudit: ChangelogFactory = () => ({
-      async recordChange() {
-        auditCalls += 1;
-        return err(internalError('sensitive first audit failure'));
-      },
-    });
-    const failingService = createStudentRecordsService({
-      getClient: async () => prisma,
-      changelogFactory: failFirstAudit,
-    });
-
-    const result = await failingService.supersedeRecord({
-      teacherId: TEACHER_ID,
-      recordId: created.value.id,
-      replacement: { category: 'general_note', summary: '不得落库的新摘要' },
-    });
-
-    expect(result).toEqual(err(internalError(AUDIT_FAILURE_PUBLIC_MESSAGE)));
-    expect(auditCalls).toBe(1);
-    const unchanged = await prisma.studentRecord.findUniqueOrThrow({ where: { id: created.value.id } });
-    expect(unchanged.reviewStatus).toBe('candidate');
-    expect(await prisma.studentRecord.count({ where: { teacherId: TEACHER_ID } })).toBe(1);
-    expect(await prisma.changeLog.count({ where: { teacherId: TEACHER_ID } })).toBe(logsBefore);
-  });
-
-  it('第二条 ChangeLog 返回 Err 时回滚旧状态、新记录与首条日志', async () => {
-    const studentId = await createStudent(TEACHER_ID, '张三');
-    const created = await service.createRecord({
-      teacherId: TEACHER_ID,
-      studentId,
-      category: 'general_note',
-      summary: '旧摘要',
-    });
-    if (!created.ok) return;
-    const logsBefore = await prisma.changeLog.count({ where: { teacherId: TEACHER_ID } });
-    let auditCalls = 0;
-    const failSecondAudit: ChangelogFactory = (client) => ({
-      async recordChange(input) {
-        auditCalls += 1;
-        if (auditCalls === 2) return err(internalError('sensitive second audit failure'));
-        return createChangelogService(client).recordChange(input);
-      },
-    });
-    const failingService = createStudentRecordsService({
-      getClient: async () => prisma,
-      changelogFactory: failSecondAudit,
-    });
-
-    const result = await failingService.supersedeRecord({
-      teacherId: TEACHER_ID,
-      recordId: created.value.id,
-      replacement: { category: 'general_note', summary: '不得落库的新摘要' },
-    });
-
-    expect(result).toEqual(err(internalError(AUDIT_FAILURE_PUBLIC_MESSAGE)));
-    expect(auditCalls).toBe(2);
-    const unchanged = await prisma.studentRecord.findUniqueOrThrow({ where: { id: created.value.id } });
-    expect(unchanged.reviewStatus).toBe('candidate');
-    expect(await prisma.studentRecord.count({ where: { teacherId: TEACHER_ID } })).toBe(1);
     expect(await prisma.changeLog.count({ where: { teacherId: TEACHER_ID } })).toBe(logsBefore);
   });
 });

@@ -2,7 +2,6 @@ import request from 'supertest';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { createApp } from '../../../src/index.js';
-import { COMPLETION_ENTRYPOINT_UNAVAILABLE_MESSAGE } from '../../../src/app/policies/completion-entrypoint-gate.js';
 import { acceptInvitation } from '../../helpers/invitations.js';
 
 const prisma = new PrismaClient();
@@ -70,33 +69,70 @@ describe('Scheduling Web persistent bridge', () => {
     expect(enabled.status).toBe(200); expect(enabled.body.data.recurrenceRules[0].enabled).toBe(true);
   });
 
-  it('complete 命令与其他入口使用同一安全错误，且不生成完课写入', async () => {
-    const student = await prisma.student.create({ data: { teacherId: teacherA, name: '完课学生', grade: '高一' } });
-    await prisma.payment.create({ data: {
-      teacherId: teacherA, studentId: student.id, amount: 4500, lessonCount: 15,
-      paidAtTs: new Date('2026-10-01T00:00:00.000Z'), note: '快照回归测试',
-    } });
-    const balanceBefore = await request(app)
-      .get(`/api/v1/students/${student.id}/balance`)
-      .set('Cookie', cookieA);
-    expect(balanceBefore.status).toBe(200);
-    const created = await command(cookieA, { clientRequestId: 'rule-complete-0001', kind: 'save-rule', rule: rule(student.id) });
-    const synthetic = projected(created.body.data.recurrenceRules[0]);
-    const complete = await command(cookieA, { clientRequestId: 'complete-0001', kind: 'complete', before: synthetic });
-    expect(complete.status).toBe(400);
-    expect(complete.body.error).toEqual({
-      code: 'VALIDATION_ERROR', message: COMPLETION_ENTRYPOINT_UNAVAILABLE_MESSAGE, field: 'completion',
+  it('requires an explicit per-student payload, atomically completes a group, and replays without another deduction', async () => {
+    const [firstStudent, secondStudent] = await Promise.all([
+      prisma.student.create({ data: { teacherId: teacherA, name: '完课学生甲', grade: '高一' } }),
+      prisma.student.create({ data: { teacherId: teacherA, name: '完课学生乙', grade: '高二' } }),
+    ]);
+    await Promise.all([
+      prisma.payment.create({ data: { teacherId: teacherA, studentId: firstStudent.id, amount: 4500, lessonCount: 5, paidAtTs: new Date('2026-10-01T00:00:00.000Z') } }),
+      prisma.payment.create({ data: { teacherId: teacherA, studentId: secondStudent.id, amount: 3600, lessonCount: 4, paidAtTs: new Date('2026-10-01T00:00:00.000Z') } }),
+    ]);
+    const created = await command(cookieA, { clientRequestId: 'complete-create-01', kind: 'save-schedule', schedule: schedule(firstStudent.id, { participants: [firstStudent.id, secondStudent.id], format: '小班' }) });
+    expect(created.status).toBe(200);
+    const before = created.body.data.schedules[0];
+    const payload = {
+      kind: 'complete', before, expectedUpdatedAt: before.version,
+      attendance: [
+        { studentId: firstStudent.id, status: 'attended', deductionUnits: 2, expectedBalance: 5 },
+        { studentId: secondStudent.id, status: 'attended', deductionUnits: 1, expectedBalance: 4 },
+      ],
+    };
+    const completed = await command(cookieA, { clientRequestId: 'complete-group-01', ...payload });
+    expect(completed.status).toBe(200);
+    expect(completed.body.data.schedules[0]).toMatchObject({ id: before.id, status: '已完成', participants: [firstStudent.id, secondStudent.id] });
+    expect(completed.body.data.completionRecords).toEqual(expect.arrayContaining([
+      expect.objectContaining({ scheduleId: before.id, studentId: firstStudent.id, before: 5, after: 3 }),
+      expect.objectContaining({ scheduleId: before.id, studentId: secondStudent.id, before: 4, after: 3 }),
+    ]));
+    expect(await prisma.lesson.count({ where: { teacherId: teacherA, scheduleId: before.id } })).toBe(2);
+    expect(await prisma.lessonLedgerEntry.findMany({ where: { teacherId: teacherA, entryType: 'attendance_deduction' }, orderBy: { studentId: 'asc' } })).toEqual(expect.arrayContaining([
+      expect.objectContaining({ studentId: firstStudent.id, lessonDelta: -2 }),
+      expect.objectContaining({ studentId: secondStudent.id, lessonDelta: -1 }),
+    ]));
+    const replay = await command(cookieA, { clientRequestId: 'complete-group-01', ...payload });
+    expect(replay.status).toBe(200);
+    expect(await prisma.lesson.count({ where: { teacherId: teacherA, scheduleId: before.id } })).toBe(2);
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: teacherA, entryType: 'attendance_deduction' } })).toBe(2);
+    const [firstBalance, secondBalance] = await Promise.all([
+      request(app).get(`/api/v1/students/${firstStudent.id}/balance`).set('Cookie', cookieA),
+      request(app).get(`/api/v1/students/${secondStudent.id}/balance`).set('Cookie', cookieA),
+    ]);
+    expect(firstBalance.body.data.remaining).toBe(3);
+    expect(secondBalance.body.data.remaining).toBe(3);
+  });
+
+  it('rejects a stale balance preview and foreign-teacher completion without writing', async () => {
+    const student = await prisma.student.create({ data: { teacherId: teacherA, name: '快照学生', grade: '初三' } });
+    await prisma.payment.create({ data: { teacherId: teacherA, studentId: student.id, amount: 4500, lessonCount: 5, paidAtTs: new Date('2026-10-01T00:00:00.000Z') } });
+    const created = await command(cookieA, { clientRequestId: 'complete-stale-create', kind: 'save-schedule', schedule: schedule(student.id) });
+    const before = created.body.data.schedules[0];
+    await prisma.payment.create({ data: { teacherId: teacherA, studentId: student.id, amount: 900, lessonCount: 1, paidAtTs: new Date('2026-10-02T00:00:00.000Z') } });
+    const staleBalance = await command(cookieA, {
+      clientRequestId: 'complete-stale-balance', kind: 'complete', before,
+      attendance: [{ studentId: student.id, status: 'attended', deductionUnits: 2, expectedBalance: 5 }],
     });
-    expect(await prisma.schedule.count({ where: { teacherId: teacherA } })).toBe(0);
-    expect(await prisma.lesson.count({ where: { teacherId: teacherA } })).toBe(0);
-    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: teacherA } })).toBe(0);
-    expect(await prisma.scheduleCompletionSnapshot.count({ where: { teacherId: teacherA } })).toBe(0);
-    expect(await prisma.schedulingWebMutationReceipt.count({ where: { teacherId: teacherA, clientRequestId: 'complete-0001' } })).toBe(0);
-    expect(await prisma.payment.count({ where: { teacherId: teacherA, studentId: student.id } })).toBe(1);
-    const balanceAfter = await request(app)
-      .get(`/api/v1/students/${student.id}/balance`)
-      .set('Cookie', cookieA);
-    expect(balanceAfter.body).toEqual(balanceBefore.body);
+    expect(staleBalance.status).toBe(409);
+    expect(staleBalance.body.error.message).toContain('余额已变化');
+    expect(await prisma.schedule.findFirstOrThrow({ where: { id: before.id } })).toMatchObject({ status: 'planned' });
+    expect(await prisma.lesson.count({ where: { scheduleId: before.id } })).toBe(0);
+
+    const foreign = await command(cookieB, {
+      clientRequestId: 'complete-foreign-01', kind: 'complete', before,
+      attendance: [{ studentId: student.id, status: 'attended', deductionUnits: 1, expectedBalance: 6 }],
+    });
+    expect(foreign.status).toBe(404);
+    expect(await prisma.lesson.count({ where: { scheduleId: before.id } })).toBe(0);
   });
 
   it('rejects impossible strict calendar dates for one-off schedules and weekly rules', async () => {

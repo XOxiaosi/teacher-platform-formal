@@ -37,8 +37,17 @@ before(() => {
   psqlQuery(url, 'teacher_platform', `INSERT INTO "TeacherRegistry" (id,email,"passwordHash","displayName",status,"databaseName","updatedAtTs")
     VALUES (${owned},${quoteLiteral(teacher + '@synthetic.invalid')},'synthetic-unusable','Synthetic','active',${quoteLiteral(database)},now())`);
   sql(`INSERT INTO "Student" (id,"teacherId",name,grade,"updatedAtTs") VALUES ('student',${owned},'Synthetic','G1',now());
-    INSERT INTO "StudentRecord" (id,"teacherId","studentId",category,"occurredAtTs",summary,"reviewStatus","updatedAtTs")
-      VALUES ('record',${owned},'student','general_note',now(),'old fact','confirmed',now());
+    INSERT INTO "CaptureEvent" (id,"teacherId","clientRequestId","sourceType","rawText","occurredAtTs","createdAtTs")
+      VALUES ('partial-event',${owned},'partial-capture','text','old source transcript',now(),now());
+    INSERT INTO "CaptureTask" (id,"teacherId","eventId","taskType","processorVersion",status,"attemptCount",retryable,"createdAtTs","updatedAtTs")
+      VALUES ('partial-task',${owned},'partial-event','text_verbatim_candidate','text-verbatim-v1','completed',1,false,now(),now());
+    INSERT INTO "CaptureCandidate" (id,"teacherId","eventId","taskId",payload,"originalPayload",position,"reviewStatus","createdAtTs","updatedAtTs") VALUES
+      ('deleted-candidate',${owned},'partial-event','partial-task','{"text":"deleted candidate body"}'::jsonb,'{"text":"deleted candidate body"}'::jsonb,0,'confirmed',now(),now()),
+      ('retained-candidate',${owned},'partial-event','partial-task','{"text":"retained sibling candidate"}'::jsonb,'{"text":"retained sibling candidate"}'::jsonb,1,'pending',now(),now());
+    INSERT INTO "StudentSourceRecord" (id,"teacherId","studentId","sourceType","sourceEntityType","sourceEntityId","occurredAtTs","rawText","contentHash","captureStatus","createdAtTs","updatedAtTs")
+      VALUES ('candidate-source',${owned},'student','manual','CaptureCandidate','deleted-candidate',now(),'old source transcript','synthetic-hash','captured',now(),now());
+    INSERT INTO "StudentRecord" (id,"teacherId","studentId","sourceRecordId",category,"occurredAtTs",summary,"reviewStatus","updatedAtTs")
+      VALUES ('record',${owned},'student','candidate-source','general_note',now(),'old fact','confirmed',now());
     INSERT INTO "ParentFeedback" (id,"teacherId","studentId",title,content,"updatedAtTs")
       VALUES ('saved',${owned},'student','Historical',${quoteLiteral(historical)},now());
     INSERT INTO "FeedbackContextSnapshot" (id,"teacherId","feedbackId","assembledAtTs","updatedAtTs")
@@ -64,6 +73,9 @@ before(() => {
       version=version+1,retryable=false,"updatedAtTs"=now();
     UPDATE "FeedbackDraftAttempt" SET "resultCiphertext"=NULL,"errorCiphertext"=NULL,status='evidence_changed',"updatedAtTs"=now();
     UPDATE "WebMutationReceipt" SET ciphertext=${quoteLiteral(receipt)};
+    UPDATE "CaptureEvent" SET "rawText"=NULL WHERE id='partial-event';
+    UPDATE "CaptureCandidate" SET payload=NULL,"originalPayload"=NULL,"redactedAtTs"=now(),"reviewStatus"='rejected',"confirmedRecordId"=NULL,"updatedAtTs"=now() WHERE id='deleted-candidate';
+    UPDATE "StudentSourceRecord" SET "rawText"=NULL,"contentHash"=NULL,"captureStatus"='deleted',"updatedAtTs"=now() WHERE id='candidate-source';
     UPDATE "ChangeLog" SET before=NULL,after=NULL,diff=NULL;
     DELETE FROM "ChangeLog" WHERE id='missing-audit';`);
 });
@@ -88,6 +100,10 @@ test('deleted draft, audit and encrypted receipt copies replay current tombstone
   assert.deepEqual(decryptReadableJson(q('SELECT ciphertext FROM "WebMutationReceipt"')[0], key), {
     __receipt: { operation: 'communication-create', targetRecordId: 'record', redacted: true },
   });
+  assert.equal(q('SELECT "rawText" IS NULL AND "redactedAtTs" IS NULL FROM "CaptureEvent" WHERE id=\'partial-event\'')[0], 't');
+  assert.equal(q('SELECT payload IS NULL AND "originalPayload" IS NULL AND "redactedAtTs" IS NOT NULL FROM "CaptureCandidate" WHERE id=\'deleted-candidate\'')[0], 't');
+  assert.equal(q('SELECT payload->>\'text\' FROM "CaptureCandidate" WHERE id=\'retained-candidate\'')[0], 'retained sibling candidate');
+  assert.equal(q('SELECT "rawText" IS NULL AND "contentHash" IS NULL AND "captureStatus"=\'deleted\' FROM "StudentSourceRecord" WHERE id=\'candidate-source\'')[0], 't');
   assert.equal(q('SELECT content FROM "ParentFeedback" WHERE id=\'saved\'')[0], historical);
   assert.equal(q('SELECT summary FROM "FeedbackEvidence" WHERE id=\'evidence\'')[0], historical);
   assert.equal(sql('SELECT version FROM "FeedbackDraftTask" WHERE id=\'draft\'')[0], '2', 'authority stays read-only');
@@ -123,7 +139,7 @@ test('in-flight model work is not restarted by restore', () => {
 });
 
 test('independent report or draft deletion is checked even without any restored source deletion', () => {
-  q('DELETE FROM "StudentRecord"');
+  q('DELETE FROM "StudentRecord"; DELETE FROM "StudentSourceRecord"; DELETE FROM "CaptureCandidate"; DELETE FROM "CaptureTask"; DELETE FROM "CaptureEvent"');
   assert.equal(replayPrivacyAuthority(restored, target, authority()).affectedTeachers, 0);
   for (const table of ['ParentFeedback', 'FeedbackDraftTask']) {
     const current = authority();

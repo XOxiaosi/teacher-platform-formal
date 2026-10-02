@@ -6,6 +6,7 @@ import { createAuthRouter } from './app/routes/auth.routes.js';
 import { createCoreRouter } from './app/routes/core.routes.js';
 import { createCoreRouteDependencies } from './app/composition/core-route-dependencies.js';
 import type { CoreRouteDependencies } from './app/composition/types.js';
+import type { MediaAssetRetentionWorker } from './features/media/index.js';
 import type { TeachingTaskRuntimeWorker } from './app/teaching-runtime/teaching-task-runtime-worker.js';
 import { createUnavailableWechatConnectionRouter } from './features/wechat/wechat-connection.routes.js';
 import { resolveLocalSafeMode } from './app/composition/local-safe-mode.js';
@@ -29,6 +30,11 @@ import {
   createAdminRouter,
   type AdminAuthService,
 } from './features/admin/index.js';
+import { createAdminBudgetRouter } from './features/provider-usage/ai-budget.routes.js';
+import { createAiBudgetService } from './features/provider-usage/ai-budget-service.js';
+import { summarizeUsageRows } from './features/provider-usage/usage-summary.js';
+import { createAdminUsageCostReportRouter, createUsageCostReportService } from './features/usage-reporting/index.js';
+import { createSupportFeedbackService } from './features/requirements/support-feedback-service.js';
 import {
   createActionTokenSigner,
   type ActionTokenSigner,
@@ -134,6 +140,8 @@ export interface CreateAppOptions {
   onWechatRuntime?: (runtime: WechatFeature['runtime']) => void;
   /** Host owns recovery startup and shutdown; creating an app starts no worker timer. */
   onTeachingRuntimeWorker?: (worker: TeachingTaskRuntimeWorker) => void;
+  /** Host owns the F18 retention sweep lifecycle; creating an app starts no cleanup. */
+  onMediaRetentionWorker?: (worker: MediaAssetRetentionWorker) => void;
   /** L0 本地安全模式：默认开启；只有显式 false（或 LOCAL_SAFE_MODE=false）才关闭。 */
   localSafeMode?: boolean;
   /** 仅 legacy 测试/兼容调用显式开启支付编辑；正式路由默认关闭。 */
@@ -204,14 +212,13 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
     dbPool: router ? pool : undefined,
   });
   if (coreDeps.teachingRuntimeWorker) options?.onTeachingRuntimeWorker?.(coreDeps.teachingRuntimeWorker);
+  if (coreDeps.media?.retentionWorker) options?.onMediaRetentionWorker?.(coreDeps.media.retentionWorker);
   // A装配（t78）：后台管理认证仅在显式退出 local-safe 后启用。即使宿主环境已有
   // ADMIN_*，安全模式也不读取或装配后台路由，避免旧 .env 改变本机安全启动图。
   const adminAuthService = localSafeMode
     ? undefined
     : (options?.adminAuthService
-      ?? (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD_HASH
-        ? createAdminAuthServiceFromEnv()
-        : undefined));
+      ?? createAdminAuthServiceFromEnv(process.env, client));
   // P1 trust proxy（t38 §1.4）：只信任同机 nginx（loopback），禁 true——外部伪造 X-Forwarded-* 无效。
   // req.ip 因此取真实客户端 IP（限流 IP 键依赖它）。
   app.set('trust proxy', 'loopback');
@@ -239,8 +246,17 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
       authService: adminAuthService,
       loginLimiter: limiter,
       registryPrisma: client,
+      identityPrisma: client,
       pool,
       logger,
+      createUsageCostReportRouter: requireAdmin => createAdminUsageCostReportRouter(createUsageCostReportService(client), requireAdmin),
+      createAdminBudgetRouter: ({ requireAdmin, requireOwner }) => createAdminBudgetRouter(
+        createAiBudgetService({ aiBudgetSettings: client.aiBudgetSettings, $transaction: client.$transaction.bind(client) }),
+        requireAdmin,
+        requireOwner,
+      ),
+      summarizeUsageRows,
+      supportFeedbackService: createSupportFeedbackService(async () => client),
     }));
   }
   // WeChat 在显式启用且退出 local-safe 时装配；扫码/解绑路由独立校验教师登录会话，
@@ -363,6 +379,7 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
 /** P8 t20：wechat 运行时句柄（优雅退出钩子用；未启用为 null）。 */
 let wechatRuntime: WechatFeature['runtime'] | null = null;
 let teachingRuntimeWorker: TeachingTaskRuntimeWorker | null = null;
+let mediaRetentionWorker: MediaAssetRetentionWorker | null = null;
 const app = createApp(undefined, {
   dbRouter: defaultDb.router,
   dbPool: defaultDb.pool,
@@ -370,6 +387,7 @@ const app = createApp(undefined, {
     wechatRuntime = runtime;
   },
   onTeachingRuntimeWorker: (worker) => { teachingRuntimeWorker = worker; },
+  onMediaRetentionWorker: (worker) => { mediaRetentionWorker = worker; },
 });
 
 if (require.main === module) {
@@ -378,7 +396,10 @@ if (require.main === module) {
   }
   // listen 回环收紧（T8b 设计 §2.3）：仅绑定本机回环，由 nginx 反代暴露；LISTEN_HOST env 可覆盖。
   const server = app.listen(PORT, process.env.LISTEN_HOST ?? '127.0.0.1');
-  server.once('listening', () => teachingRuntimeWorker?.start?.());
+  server.once('listening', () => {
+    teachingRuntimeWorker?.start?.();
+    mediaRetentionWorker?.start();
+  });
 
   // 优雅退出统一入口（T8b 设计 §4.1）：SIGTERM/SIGINT → server.close（停新请求/在途排空）
   // → 连接池 closeAll（S1 幂等）→ 共享库 $disconnect → exit 0；钩子抛错/超时 → exit 1。
@@ -390,7 +411,7 @@ if (require.main === module) {
       async closeAll() {
         // Stop channel intake first, then drain/abort teaching work while its
         // tenant clients still exist. A forced exit leaves durable leases.
-        await Promise.all([wechatRuntime?.stop(), teachingRuntimeWorker?.stop?.()]);
+        await Promise.all([wechatRuntime?.stop(), teachingRuntimeWorker?.stop?.(), mediaRetentionWorker?.stop()]);
         await defaultDb.pool.closeAll();
       },
     },

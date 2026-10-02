@@ -17,7 +17,30 @@ export interface D47AuditTimeFieldEntry {
   migrationRisk: AuditTimeMigrationRisk;
 }
 
+// A04 additions were checked against their writing services, not just schema defaults.
+const A04_TIME_FIELDS = [
+  { key: 'ChannelMessage.processingStartedAtTs', source: 'TRUSTED_DB', purpose: '入站处理租约代次起点', path: 'packages/backend/src/features/wechat/channel-message-service.ts' },
+  { key: 'ChannelMessage.processingLeaseUntilTs', source: 'TRUSTED_DB', purpose: '入站工作者续租截止时刻', path: 'packages/backend/src/features/wechat/channel-message-service.ts' },
+  { key: 'AdminInvitation.expiresAtTs', source: 'TRUSTED_DB', purpose: '管理员邀请有效期截止', path: 'packages/backend/src/features/admin/admin-identity-service.ts' },
+  { key: 'AdminInvitation.acceptedAtTs', source: 'TRUSTED_DB', purpose: '管理员接受邀请的审计时刻', path: 'packages/backend/src/features/admin/admin-identity-service.ts' },
+  { key: 'AdminInvitation.revokedAtTs', source: 'TRUSTED_DB', purpose: '管理员撤销邀请的审计时刻', path: 'packages/backend/src/features/admin/admin-identity-service.ts' },
+  { key: 'AdminInvitation.createdAtTs', source: 'TRUSTED_DB', purpose: '管理员邀请创建时刻', path: 'packages/backend/src/features/admin/admin-identity-service.ts' },
+  { key: 'AdminInvitation.updatedAtTs', source: 'TRUSTED_DB', purpose: '管理员邀请状态版本时刻', path: 'packages/backend/src/features/admin/admin-identity-service.ts' },
+  { key: 'AiBudgetSettings.updatedAtTs', source: 'PRISMA', purpose: '额度配置更新时间由Prisma生成；并发控制使用整数version', path: 'packages/contracts/prisma/ai-budget.prisma' },
+  { key: 'AiBudgetReservation.createdAtTs', source: 'DDL_DEFAULT_PENDING_QUERY_EVIDENCE', purpose: '额度预占登记时刻由DDL默认生成，逐条query-event证据待补', path: 'packages/contracts/prisma/ai-budget.prisma' },
+  { key: 'AiBudgetReservation.settledAtTs', source: 'TRUSTED_DB', purpose: '额度结算与核实使用事务内数据库时刻', path: 'packages/backend/src/features/provider-usage/ai-budget-service.ts' },
+  { key: 'MediaAsset.originalDeletedAtTs', source: 'TRUSTED_DB', purpose: '原件清理完成审计时刻', path: 'packages/backend/src/features/media/media-asset-retention.ts' },
+  { key: 'StudentRecord.redactedAtTs', source: 'TRUSTED_DB', purpose: '教学记录删除墓碑时刻', path: 'packages/backend/src/features/student-records/student-record-deletion-service.ts' },
+  { key: 'StudentRecordDeletionReceipt.expectedUpdatedAtTs', source: 'TRUSTED_DB', purpose: '删除确认绑定的权威记录版本', path: 'packages/backend/src/features/student-records/student-record-deletion-service.ts' },
+  { key: 'StudentRecordDeletionReceipt.redactedAtTs', source: 'TRUSTED_DB', purpose: '删除收据关联的墓碑时刻', path: 'packages/backend/src/features/student-records/student-record-deletion-service.ts' },
+  { key: 'StudentRecordDeletionReceipt.createdAtTs', source: 'TRUSTED_DB', purpose: '删除幂等收据创建时刻', path: 'packages/backend/src/features/student-records/student-record-deletion-service.ts' },
+  { key: 'UserRequirementReply.createdAtTs', source: 'TRUSTED_DB', purpose: '平台答复创建审计时刻', path: 'packages/backend/src/features/requirements/support-feedback-service.ts' },
+] as const satisfies readonly D47AuditTimeFieldEvidence[];
+
 export const D47_AUDIT_TIME_FIELD_MATRIX = [
+  ...A04_TIME_FIELDS.map(entry => ({ key: entry.key, semantics: 'INSTANT' as const,
+    currentSource: entry.source, newWriteRisk: entry.source === 'TRUSTED_DB' ? 'LOW' as const : 'MEDIUM' as const,
+    migrationRisk: 'LOW' as const })),
   { key: 'Student.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'HIGH' },
   { key: 'Student.updatedAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'HIGH' },
   { key: 'Schedule.scheduledStartTs', semantics: 'INSTANT', currentSource: 'INPUT', newWriteRisk: 'HIGH', migrationRisk: 'HIGH' },
@@ -176,12 +199,13 @@ export const D47_AUDIT_TIME_FIELD_MATRIX = [
 
 export interface D47AuditTimeFieldEvidence {
   key: `${string}.${string}`;
-  source: 'INPUT' | 'TRUSTED_DB';
+  source: AuditTimeCurrentSource;
   purpose: string;
   path: string;
 }
 
 export const D47_NEW_TIME_FIELD_EVIDENCE = [
+  ...A04_TIME_FIELDS,
   { key: 'Schedule.recurrenceDay', source: 'INPUT', purpose: '按重复规则物化例外所属业务日', path: 'packages/backend/src/features/scheduling-web/scheduling-web-service.ts' },
   { key: 'RecurrenceRule.startDate', source: 'INPUT', purpose: '重复规则投影的起始业务日', path: 'packages/backend/src/features/scheduling-web/scheduling-web-service.ts' },
   { key: 'RecurrenceRule.endDate', source: 'INPUT', purpose: '重复规则投影的结束业务日', path: 'packages/backend/src/features/scheduling-web/scheduling-web-service.ts' },

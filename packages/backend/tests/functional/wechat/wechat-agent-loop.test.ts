@@ -293,7 +293,8 @@ describe('入站 → Agent → 回复 全链路（真实队列 + mock agent/真�
 
     // 出站：adapter 收到回复，outbound 行落表
     expect(adapter.sends).toHaveLength(1);
-    expect(adapter.sends[0]).toEqual({ to: 'wx-s3-full', content: '短回复' });
+    const binding = await prisma.channelIdentity.findFirstOrThrow({ where: { teacherId, platform: 'wechat' } });
+    expect(adapter.sends[0]).toEqual({ to: 'wx-s3-full', content: '短回复', channelIdentityId: binding.id });
     const outboundRows = await prisma.channelMessage.findMany({
       where: { externalMessageId: { startsWith: 'out:s3-full-1:' } },
     });
@@ -416,7 +417,7 @@ describe('入站 → Agent → 回复 全链路（真实队列 + mock agent/真�
 });
 
 describe('未绑定恢复扫描', () => {
-  it('未绑定挂起 → 扫描保持 new；绑定后 → 扫描重试入队（recovered）；超时未绑 → failed（failedStale）', async () => {
+  it('未绑定挂起保持 new；事后绑定不授权旧消息；超时未绑置 failed', async () => {
     const teacherId = await createTeacher();
     const clock = createDatabaseTrustedClock(prisma);
     const channelMessageService = createChannelMessageService({ prisma });
@@ -455,13 +456,14 @@ describe('未绑定恢复扫描', () => {
     expect(row2.ok ? row2.value!.status : '').toBe('failed');
     expect(row2.ok ? row2.value!.errorMsg : '').toBe('未绑定超时');
 
-    // 绑定后扫描：消息1 恢复入队
+    // 事后绑定不会把先前未获授权的消息作为新指令执行。
     await bindTeacher(teacherId, 'wx-rec-1', 'bot-rec');
     scan = await scanner.scanOnce();
-    expect(scan.ok ? scan.value : null).toEqual({ recovered: 1, failedStale: 0 });
+    expect(scan.ok ? scan.value : null).toEqual({ recovered: 0, failedStale: 1 });
     const row1 = await channelMessageService.getByExternalMessageId('wechat', 's3-rec-1');
-    expect(row1.ok ? row1.value!.status : '').toBe('queued');
-    expect(queue.size()).toBe(1); // 已入队等待 worker 处理
+    expect(row1.ok ? row1.value!.status : '').toBe('failed');
+    expect(row1.ok ? row1.value!.errorMsg : '').toContain('微信关联已失效');
+    expect(queue.size()).toBe(0);
   });
 
   it('channelMessageRowToInbound 重建标准化消息（恢复入队载荷）', () => {

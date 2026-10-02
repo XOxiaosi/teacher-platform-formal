@@ -67,6 +67,7 @@ type AdjustmentRequestBody = {
 type LessonStatusCorrectionRequestBody = {
   lessonId: string;
   targetStatus: 'attended' | 'absent';
+  deductionUnits?: number;
   reason: string;
   clientRequestId: string;
 };
@@ -82,9 +83,11 @@ function parseLessonStatusCorrectionRequestBody(body: unknown): { ok: true; valu
   const clientRequestId = typeof value.clientRequestId === 'string' ? value.clientRequestId.trim() : '';
   if (!lessonId) return { ok: false, error: validationError('lessonId 必填', 'lessonId') };
   if (value.targetStatus !== 'attended' && value.targetStatus !== 'absent') return { ok: false, error: validationError('targetStatus 仅支持 attended 或 absent', 'targetStatus') };
+  if (value.deductionUnits !== undefined && (!Number.isSafeInteger(value.deductionUnits) || (value.deductionUnits as number) < 0 || (value.deductionUnits as number) > 2_147_483_647)) return { ok: false, error: validationError('扣课次数必须是 0 到 2147483647 之间的整数', 'deductionUnits') };
+  if (value.targetStatus === 'absent' && value.deductionUnits !== undefined) return { ok: false, error: validationError('只有更正为已出勤时才需要提供扣课次数', 'deductionUnits') };
   if (!reason || reason.length > MAX_CORRECTION_REASON_LENGTH) return { ok: false, error: validationError('更正原因必填且不能超过 500 个字符', 'reason') };
   if (!CLIENT_REQUEST_ID_PATTERN.test(clientRequestId)) return { ok: false, error: validationError('clientRequestId 格式无效', 'clientRequestId') };
-  return { ok: true, value: { lessonId, targetStatus: value.targetStatus, reason, clientRequestId } };
+  return { ok: true, value: { lessonId, targetStatus: value.targetStatus, ...(value.deductionUnits !== undefined ? { deductionUnits: value.deductionUnits as number } : {}), reason, clientRequestId } };
 }
 
 function parseAdjustmentRequestBody(body: unknown): { ok: true; value: AdjustmentRequestBody } | { ok: false; error: ReturnType<typeof validationError> } {

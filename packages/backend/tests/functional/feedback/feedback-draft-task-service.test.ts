@@ -2,13 +2,18 @@ import { ok } from '@teacher-platform/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { createFeedbackDraftTaskService } from '../../../src/features/feedback/feedback-draft-task-service.js';
 import { feedbackRecordInclude, projectFeedbackEvidence } from '../../../src/features/feedback/feedback-evidence-resolver.js';
+import { createStudentRecordsService } from '../../../src/features/student-records/index.js';
+import { redactCaptureSources } from '../../../src/features/capture/capture-record-redaction.js';
+import { redactCommunicationCreateReceipts } from '../../../src/features/student-communications/communication-receipts.js';
+import { decryptJsonFieldValue } from '../../../src/shared/field-encryption/index.js';
 import { cipher, createService, createStudentFixture, prisma, seedAuthoritativeEvidence, TEACHER_A, TEACHER_B } from './feedback-service.fixtures.js';
 
 const evidence = [{ id: 'record-1', type: 'record' as const, occurredAt: '2026-09-01T00:00:00.000Z', category: 'lesson_observation', summary: '正式事实', examName: null, subject: null, score: null, fullScore: null, previousScore: null, sourceVersion: 'v1', originalDeleted: false }];
 
 function service() {
-  const context = { execute: vi.fn(async ({ studentId }: { studentId: string }) => ok({ studentId, lessonIds: [], evidence, windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' })) };
-  const generator = { execute: vi.fn(async ({ studentId }: { studentId: string }) => ok({ studentId, lessonIds: [], title: 'AI 标题', content: 'AI 正文', rationale: '依据真实记录', source: 'ai' as const, evidence, windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' })) };
+  const taskEvidence: typeof evidence = [];
+  const context = { execute: vi.fn(async ({ studentId }: { studentId: string }) => ok({ studentId, lessonIds: [], evidence: taskEvidence, windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' })) };
+  const generator = { execute: vi.fn(async ({ studentId }: { studentId: string }) => ok({ studentId, lessonIds: [], title: 'AI 标题', content: 'AI 正文', rationale: '依据真实记录', source: 'ai' as const, evidence: taskEvidence, windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' })) };
   return { tasks: createFeedbackDraftTaskService({ prisma, cipher, context, generator }), context, generator };
 }
 
@@ -102,11 +107,11 @@ describe('FeedbackDraftTask durable service', () => {
     let invocation = 0;
     let releaseOld!: () => void;
     const oldGate = new Promise<void>((resolve) => { releaseOld = resolve; });
-    const context = { execute: vi.fn(async ({ studentId }: { studentId: string }) => ok({ studentId, lessonIds: [], evidence, windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' })) };
+    const context = { execute: vi.fn(async ({ studentId }: { studentId: string }) => ok({ studentId, lessonIds: [], evidence: [], windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' })) };
     const generator = { execute: vi.fn(async ({ studentId }: { studentId: string }) => {
       const call = ++invocation;
       if (call === 1) await oldGate;
-      return ok({ studentId, lessonIds: [], title: call === 1 ? '旧标题' : '新标题', content: call === 1 ? '旧正文' : '新正文', rationale: '依据真实记录', source: 'ai' as const, evidence, windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' });
+      return ok({ studentId, lessonIds: [], title: call === 1 ? '旧标题' : '新标题', content: call === 1 ? '旧正文' : '新正文', rationale: '依据真实记录', source: 'ai' as const, evidence: [], windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' });
     }) };
     const tasks = createFeedbackDraftTaskService({ prisma, cipher, context, generator });
 
@@ -128,6 +133,46 @@ describe('FeedbackDraftTask durable service', () => {
     expect(final).toMatchObject({ ok: true, value: { status: 'succeeded', draft: { title: '新标题', content: '新正文' }, attemptCount: 2 } });
     expect(await prisma.feedbackDraftAttempt.findUniqueOrThrow({ where: { id: originalAttempt.id } })).toMatchObject({ status: 'uncertain', modelCallEndedAtTs: null });
     expect(await prisma.feedbackDraftAttempt.findUniqueOrThrow({ where: { taskId_clientRequestId: { taskId: task.id, clientRequestId: 'draft-late-retry' } } })).toMatchObject({ status: 'succeeded' });
+  });
+  it('初始上下文返回期间正式记录被删除时不持久化旧依据', async () => {
+    const student = await createStudentFixture(TEACHER_A, '并发删除学生');
+    const recordId = 'draft-delete-race-record';
+    const deletedSummary = '并发删除后不得留存在草稿中的正式事实';
+    await seedAuthoritativeEvidence(student.id, TEACHER_A, [{ id: recordId, type: 'record', category: 'general_note',
+      occurredAt: '2026-09-01T00:00:00.000Z', summary: deletedSummary }]);
+    const record = await prisma.studentRecord.findUniqueOrThrow({ where: { id: recordId }, include: feedbackRecordInclude });
+    const selectedEvidence = projectFeedbackEvidence(record, cipher);
+    let contextStarted!: () => void;
+    const started = new Promise<void>(resolve => { contextStarted = resolve; });
+    let releaseContext!: () => void;
+    const contextGate = new Promise<void>(resolve => { releaseContext = resolve; });
+    const context = { execute: vi.fn(async ({ studentId }: { studentId: string }) => {
+      contextStarted();
+      await contextGate;
+      return ok({ studentId, lessonIds: [], evidence: [selectedEvidence], windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' });
+    }) };
+    const generator = { execute: vi.fn(async ({ studentId }: { studentId: string }) => ok({ studentId, lessonIds: [], title: '不应生成', content: '不应生成',
+      rationale: '', source: 'ai' as const, evidence: [selectedEvidence], windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' })) };
+    const tasks = createFeedbackDraftTaskService({ prisma, cipher, context, generator });
+    const creation = tasks.create({ teacherId: TEACHER_A, clientRequestId: 'draft-delete-race-01', studentId: student.id });
+    await started;
+
+    const deleted = await createStudentRecordsService({ getClient: async () => prisma, cipher,
+      deletionCallbacks: { redactCaptureSources, redactCommunicationCreateReceipts } }).deleteRecord({ teacherId: TEACHER_A, studentId: student.id, recordId,
+      expectedUpdatedAt: record.updatedAtTs.toISOString(), idempotencyKey: 'delete-draft-race-01' });
+    expect(deleted.ok).toBe(true);
+    releaseContext();
+    const created = await creation;
+    expect(created).toMatchObject({ ok: true, value: { task: { status: 'evidence_changed', generation: null } } });
+    expect(generator.execute).not.toHaveBeenCalled();
+
+    const task = await prisma.feedbackDraftTask.findUniqueOrThrow({ where: { teacherId_clientRequestId: { teacherId: TEACHER_A, clientRequestId: 'draft-delete-race-01' } } });
+    const storedRequest = decryptJsonFieldValue(cipher, task.requestCiphertext);
+    expect(JSON.stringify(storedRequest)).not.toContain(recordId);
+    expect(JSON.stringify(storedRequest)).not.toContain(deletedSummary);
+    expect(storedRequest).not.toHaveProperty('initialEvidence');
+    expect(await prisma.feedbackDraftAttempt.findUniqueOrThrow({ where: { taskId_clientRequestId: { taskId: task.id, clientRequestId: 'draft-delete-race-01' } } }))
+      .toMatchObject({ status: 'evidence_changed', resultCiphertext: null });
   });
   it('保存 generationTask 时只采用任务依据和课程语义，并原子标记 saved', async () => {
     const student = await createStudentFixture(TEACHER_A, '保存学生');

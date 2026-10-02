@@ -12,7 +12,7 @@ import type { ChannelMessageService, WechatOutboundSender } from './types.js';
  */
 
 export interface WechatTextAdapter {
-  send(input: { to: string; content: string }): Promise<Result<{ messageId?: string }, CommonError>>;
+  send(input: { to: string; content: string; channelIdentityId?: string }): Promise<Result<{ messageId?: string }, CommonError>>;
 }
 
 export interface CreateWechatOutboundSenderOptions {
@@ -38,7 +38,12 @@ export function splitText(text: string, maxLength: number): string[] {
     const slice = remaining.slice(0, maxLength);
     const newline = slice.lastIndexOf('\n');
     // 段尾 50% 以后有换行则在那里切（保留语义），否则硬切
-    const cut = newline > maxLength * 0.5 ? newline + 1 : maxLength;
+    let cut = newline > maxLength * 0.5 ? newline + 1 : maxLength;
+    // UTF-16 boundaries must not split a supplementary character into invalid
+    // JSON text; this otherwise corrupts emoji and some student names.
+    const before = remaining.charCodeAt(cut - 1); const after = remaining.charCodeAt(cut);
+    if (before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF) cut -= 1;
+    if (cut < 1) throw new Error('微信分片长度不足以容纳完整字符');
     chunks.push(remaining.slice(0, cut));
     remaining = remaining.slice(cut);
   }
@@ -102,7 +107,8 @@ export function createWechatOutboundSender(options: CreateWechatOutboundSenderOp
             },
           };
         }
-        const sendResult = await options.adapter.send({ to: input.targetExternalUserId, content });
+        const sendResult = await options.adapter.send({ to: input.targetExternalUserId, content,
+          ...(input.channelIdentityId ? { channelIdentityId: input.channelIdentityId } : {}) });
         if (!sendResult.ok) {
           await options.channelMessageService.completeOutbound({
             id: claimed.value.row.id,

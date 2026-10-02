@@ -2,6 +2,17 @@ export { createMediaAssetService } from './media-asset-service.js';
 export { createMediaOrphanReaper, DEFAULT_ORPHAN_RETENTION_MS } from './media-orphan-reaper.js';
 export type { CreateMediaOrphanReaperOptions, MediaOrphanReaper } from './media-orphan-reaper.js';
 export {
+  createMediaAssetRetention,
+  DEFAULT_MEDIA_FAILED_RETENTION_MS,
+  DEFAULT_MEDIA_LATE_WRITE_WATCH_MS,
+  DEFAULT_MEDIA_RETENTION_BATCH_SIZE,
+  DEFAULT_MEDIA_SUCCESS_RETENTION_MS,
+  DEFAULT_MEDIA_TEMP_RETENTION_MS,
+} from './media-asset-retention.js';
+export type { CreateMediaAssetRetentionOptions, MediaAssetRetentionSummary } from './media-asset-retention.js';
+export { createMediaAssetRetentionWorker, DEFAULT_MEDIA_RETENTION_SWEEP_INTERVAL_MS } from './media-asset-retention-worker.js';
+export type { CreateMediaAssetRetentionWorkerOptions, MediaAssetRetentionWorker } from './media-asset-retention-worker.js';
+export {
   MEDIA_ENC_HEADER_BYTES,
   MEDIA_ENCRYPTION_KEY_ENV,
   MEDIA_ENCRYPTION_VERSION,
@@ -18,6 +29,7 @@ export {
   OCR_STATUSES,
   OCR_SUBMITTABLE,
   ORPHAN_STATUSES,
+  ORIGINAL_RETENTION_STATUSES,
   PHASE1_MAX_IMAGE_BYTES,
   PHASE1_MEDIA_TYPES,
   PHASE1_MIME_WHITELIST,
@@ -37,6 +49,7 @@ export type {
   OcrLayoutBlock,
   OcrStatus,
   OrphanStatus,
+  OriginalRetentionStatus,
   ScanStatus,
   TranscriptionStatus,
 } from './types.js';

@@ -1,0 +1,11 @@
+.communication-panel { margin-block: 2rem; }
+.communication-entry { border-top: 1px solid var(--border, #e5e7eb); padding-block: 1.25rem; overflow-wrap: anywhere; }
+.communication-entry header { display: grid; gap: .35rem; }
+.communication-entry h3 { font-size: .9rem; margin-top: .8rem; }
+.communication-text { white-space: pre-wrap; }
+.communication-form { display: grid; gap: .9rem; padding: 1rem; margin-block: 1rem; border: 1px solid var(--border, #e5e7eb); border-radius: .75rem; }
+.communication-form label { display: grid; gap: .35rem; min-width: 0; }
+.communication-form input:not([type="checkbox"]), .communication-form select, .communication-form textarea { width: 100%; min-width: 0; border: 1px solid var(--border, #d1d5db); padding: .55rem; border-radius: .4rem; background: white; }
+.communication-form input[type="checkbox"] { width: auto; justify-self: start; }
+.communication-form textarea { min-height: 5rem; resize: vertical; }
+.communication-panel .record-panel-heading, .communication-panel .button-row { flex-wrap: wrap; gap: .6rem; }

@@ -18,6 +18,7 @@ function completeMap(): ConfirmableActionExecutorMap {
     'students.create': executor('student-create'),
     'feedback.draft.create': executor('feedback-draft-create'),
     'scheduling.complete': executor('complete'),
+    'lessons.correctStatus': executor('correct-status'),
     'scheduling.cancel': executor('cancel'),
     'lessons.updateStatus': executor('lesson'),
     'students.updateStatus': executor('student'),
@@ -34,6 +35,13 @@ function completeMap(): ConfirmableActionExecutorMap {
     'scheduling.create': executor('schedule-create'),
     'lessons.backfillComplete': executor('historical-completion'),
     'lessons.backfillMemberZero': executor('historical-member-zero'),
+    'scheduling.rule.setEnabled': executor('rule-enabled'),
+    'scheduling.rule.replaceFrom': executor('rule-replaced'),
+    'scheduling.rule.endFrom': executor('rule-ended'),
+    'scheduling.restore': executor('schedule-restored'),
+    'teacher.preferences.update': executor('preferences-updated'),
+    'materials.candidate.update': executor('material-candidate'),
+    'communications.create': executor('communication-create'),
     'memos.create': executor('memo-create'),
   };
 }

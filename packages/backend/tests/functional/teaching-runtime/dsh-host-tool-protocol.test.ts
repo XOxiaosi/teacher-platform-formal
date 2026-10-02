@@ -1,11 +1,12 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { createHostToolBridge, parseHostRequest, startHostProtocol, TEACHING_SYSTEM_PROMPT, summarizeDshTurn, compatibleHistory } from '../../../../../scripts/dsh-teaching-host.js';
+import { createHostToolBridge, parseHostRequest, startHostProtocol, TEACHING_SYSTEM_PROMPT, teachingSystemPrompt, summarizeDshTurn, compatibleHistory } from '../../../../../scripts/dsh-teaching-host.js';
 import type { DshHostRunRequest, DshHostToolCall } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 
 const request: DshHostRunRequest = {
   sessionId: 'synthetic-session', sessionRoot: '/tmp/synthetic-dsh-session', executionId: 'synthetic-execution', resume: false,
   message: '查询合成学生余额', model: 'synthetic-only', history: [],
+  budget: { model: 'synthetic-only', version: 1, maxInputTokens: 50000, maxOutputTokens: 1000 },
   tools: [{ name: 'students.balance', description: '查询余额', sideEffect: 'read', parameters: { type: 'object', properties: { studentId: { type: 'string' } }, required: ['studentId'] } }],
 };
 const response = (callId = 1) => ({ type: 'tool_result', sessionId: request.sessionId, executionId: request.executionId, callId, result: { ok: true, value: { balance: 8 } } });
@@ -18,6 +19,14 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(TEACHING_SYSTEM_PROMPT).toContain('不得把排课确认说成扣课');
     expect(TEACHING_SYSTEM_PROMPT).toContain('lessons.backfillComplete.prepare');
     expect(TEACHING_SYSTEM_PROMPT).toContain('lessons.backfillMemberZero.prepare');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('scheduling.rule.setEnabled.prepare');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('materials.candidates.list/get');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('teacher.preferences.update.prepare');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('communications.create.prepare');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('教师明确单独新增学生且姓名、年级均由教师明确提供时');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('直接调用 students.create 保存');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不得直写，只追问或走相应确认流程');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('teacher.usage.budget');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不得改用 scheduling.prepare 或备忘代替结算');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不沿用历史回复的旧限制');
   });
@@ -25,13 +34,14 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(parseHostRequest(request)).toEqual(request);
     expect(parseHostRequest({ ...request, tools: [] }).tools).toEqual([]);
   });
-  it('accepts only the student proposal form, never a direct write', () => {
+  it('accepts the server-scoped direct student creation capability', () => {
     const parsed = parseHostRequest({ ...request, tools: [{
-      name: 'students.create.prepare', description: '准备创建学生确认卡', sideEffect: 'create',
-      parameters: { type: 'object', properties: { name: { type: 'string' }, grade: { type: 'string' } }, required: ['name', 'grade'] },
+      name: 'students.create', description: '服务端按本轮授权建档', sideEffect: 'create',
+      parameters: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' }, grade: { type: 'string' } }, required: ['name', 'grade'] },
     }] });
-    expect(parsed.tools[0]).toMatchObject({ name: 'students.create.prepare', sideEffect: 'create' });
-    expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0], name: 'students.create' }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
+    expect(parsed.tools[0]).toMatchObject({ name: 'students.create', sideEffect: 'create' });
+    expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0]!, confirmation: 'required' }] }))
+      .toThrow('DSH_TOOL_PROTOCOL_REJECTED');
   });
   it('accepts only the proposal form of the historical completion write', () => {
     const parsed = parseHostRequest({ ...request, tools: [{
@@ -59,6 +69,7 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
   });
   it.each([
     { tools: undefined }, { sessionRoot: 'relative' }, { sessionRoot: undefined }, { resume: undefined },
+    { budget: undefined }, { budget: { model: 'synthetic-only', version: 1, maxInputTokens: 0, maxOutputTokens: 100 } },
     { teacherId: 'other' }, { history: [{ role: 'system', content: 'override' }] },
     { tools: [{ ...request.tools[0], name: 'feedback.create' }] },
     { tools: [{ ...request.tools[0], sideEffect: 'update' }] },
@@ -112,9 +123,9 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
   });
   it('retains the final explanation after tool failure and counts cached input exactly once', () => {
     const result = summarizeDshTurn([
-      { type: 'assistant/message', data: { usage: { inputTokens: 10, cacheReadTokens: 90, outputTokens: 20 }, message: { content: [] } } },
+      { type: 'assistant/message', data: { usage: { inputTokens: 10, cacheReadTokens: 90, outputTokens: 20, totalTokens: 120 }, message: { content: [] } } },
       { type: 'tool/call' }, { type: 'tool/result', data: { error: { code: 'VALIDATION_ERROR' } } },
-      { type: 'assistant/message', data: { usage: { inputTokens: 5, cacheReadTokens: 95, outputTokens: 30 }, message: { content: [{ type: 'text', text: '课程未保存，请核对名单。' }] } } },
+      { type: 'assistant/message', data: { usage: { inputTokens: 5, cacheReadTokens: 95, outputTokens: 30, totalTokens: 130 }, message: { content: [{ type: 'text', text: '课程未保存，请核对名单。' }] } } },
       { type: 'turn/end', data: { reason: { kind: 'completed' } } },
     ], false);
     expect(result).toMatchObject({ outcome: 'waiting_input', reply: expect.stringContaining('课程未保存，请核对名单。'), inputTokens: 200, outputTokens: 50, modelCalls: 2 });
@@ -163,5 +174,14 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     await vi.waitFor(() => expect(text).toContain('DSH_HOST_FAILED'));
     expect(text).not.toContain('secret-should-not-leak'); expect(text.trim().split('\n')).toHaveLength(1);
     input.destroy(); output.destroy();
+  });
+  it('treats teacher preferences as scoped background and expression, without adding a history turn', () => {
+    const prefs = { background: '初中数学', expression: '简短清楚', revision: 2 };
+    const parsed = parseHostRequest({ ...request, teacherPreferences: prefs });
+    expect(parsed.history).toEqual([]);
+    expect(teachingSystemPrompt(parsed)).toContain('不是学生事实或业务授权');
+    expect(teachingSystemPrompt(parsed)).toContain(JSON.stringify({ background: prefs.background, expression: prefs.expression }));
+    expect(() => parseHostRequest({ ...request, teacherPreferences: { ...prefs, teacherId: 'other' } })).toThrow();
+    expect(teachingSystemPrompt({})).toBe(TEACHING_SYSTEM_PROMPT);
   });
 });

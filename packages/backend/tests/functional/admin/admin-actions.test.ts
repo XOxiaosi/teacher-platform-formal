@@ -181,6 +181,17 @@ afterAll(async () => {
 });
 
 describe('admin actions: 邀请制账号与状态', () => {
+  it('注销冻结状态不能被管理员启用或停用覆盖', async () => {
+    const teacher = await seedTeacher(`erasing-${suffix}@example.invalid`, 'teacher_platform');
+    await prisma.teacherRegistry.update({ where: { id: teacher.id }, data: { status: 'deactivating' } });
+    const agent = await loginAgent(createAdminApp());
+    for (const status of ['active', 'disabled']) {
+      const response = await agent.patch(`/api/v1/admin/teachers/${teacher.id}/status`).send({ status });
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('VERSION_CONFLICT');
+    }
+    expect((await prisma.teacherRegistry.findUniqueOrThrow({ where: { id: teacher.id } })).status).toBe('deactivating');
+  });
   it('旧建号端点不可用，管理员不能代设教师密码', async () => {
     const app = createAdminApp();
     const agent = await loginAgent(app);
@@ -382,7 +393,7 @@ describe('admin actions: restore 演练（真实 db-restore 子进程）', () =>
     expect(badTarget.body.error.message).toContain('teacher_db_*_restore_*');
   });
 
-  it('真实演练恢复：dump → 恢复库创建 → 轮询 succeeded', async () => {
+  it('旧管理恢复没有配置当前删除权威源时失败，不创建恢复库', async () => {
     const app = createAdminApp({ backupRoot });
     const agent = await loginAgent(app);
     const res = await agent
@@ -390,9 +401,9 @@ describe('admin actions: restore 演练（真实 db-restore 子进程）', () =>
       .send({ teacherId, target: restoreTarget });
     expect(res.status).toBe(202);
     const terminal = await pollJob(agent, res.body.data.jobId, 180_000);
-    expect(terminal.status).toBe('succeeded');
-    // 演练库存在（db-restore drill 分支保留供检查）
-    expect(databaseExists(restoreTarget)).toBe(true);
+    expect(terminal.status).toBe('failed');
+    expect(JSON.stringify(terminal)).toContain('RESTORE_PRIVACY_AUTHORITY_URL');
+    expect(databaseExists(restoreTarget)).toBe(false);
   }, 240_000);
 });
 

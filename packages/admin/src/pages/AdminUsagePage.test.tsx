@@ -2,9 +2,20 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as adminUsageApi from '../api/adminUsage';
 import type { AdminUsageSummary } from '../api/adminUsage';
+import * as usageCostApi from '../api/adminUsageCostReport';
+import type { AdminUsageCostReport } from '../api/adminUsageCostReport';
 import { AdminUsagePage } from './AdminUsagePage';
 
 vi.mock('../api/adminUsage');
+vi.mock('../api/adminUsageCostReport');
+
+const emptyCostReport: AdminUsageCostReport = {
+  from: '2026-09-01T16:00:00.000Z', to: '2026-10-02T16:00:00.000Z', filters: {},
+  totals: { calls: 0, knownUsageCalls: 0, unresolvedCalls: 0, overrunCalls: 0, promptTokens: 0, completionTokens: 0,
+    totalTokens: 0, estimatedCostMicroCny: 0, heldCostMicroCny: 0, failedExecutions: 0, cancelledExecutions: 0, unknownExecutions: 0 },
+  byDay: [], byTeacher: [], byChannel: [], byFunction: [], byTask: [],
+  otherOperatingCosts: { status: 'unregistered', amountMicroCny: null },
+};
 
 const summary: AdminUsageSummary = {
   from: '2026-07-02T00:00:00.000Z',
@@ -26,6 +37,7 @@ const emptySummary: AdminUsageSummary = {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(adminUsageApi.getAdminUsageSummary).mockResolvedValue(summary);
+  vi.mocked(usageCostApi.getAdminUsageCostReport).mockResolvedValue(emptyCostReport);
 });
 
 describe('AdminUsagePage（/admin/usage 平台级用量费用看板）', () => {

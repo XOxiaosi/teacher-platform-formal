@@ -124,14 +124,14 @@ export function createChannelIdentityService(options: { prisma: PrismaClient }):
   async function resolveChannelBinding(input: {
     platform: string;
     externalUserId: string;
-  }): Promise<Result<{ teacherId: string; providerChannelId: string | null } | null, CommonError>> {
+  }): Promise<Result<{ teacherId: string; providerChannelId: string | null; channelIdentityId: string } | null, CommonError>> {
     const row = await prisma.channelIdentity.findUnique({
       where: {
         platform_externalUserId: { platform: input.platform, externalUserId: input.externalUserId },
       },
-      select: { teacherId: true, providerChannelId: true, teacher: { select: { status: true } } },
+      select: { id: true, teacherId: true, providerChannelId: true, teacher: { select: { status: true } } },
     });
-    return ok(row?.teacher.status === 'active' ? { teacherId: row.teacherId, providerChannelId: row.providerChannelId } : null);
+    return ok(row?.teacher.status === 'active' ? { teacherId: row.teacherId, providerChannelId: row.providerChannelId, channelIdentityId: row.id } : null);
   }
 
   async function listByTeacher(input: {

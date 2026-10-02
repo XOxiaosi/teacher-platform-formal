@@ -1,0 +1,17 @@
+<view class="page">
+  <view class="card">
+    <view class="title">在微信继续教学工作</view>
+    <view class="text">连接已有教师账号后，你可以在微信私聊中查询学生资料、整理材料和核对教学变更。资料与电脑网页保存在同一工作空间。</view>
+    <view class="note">请先准备电脑或另一块屏幕。连接二维码需要使用这部手机的微信扫描，并在手机上确认。</view>
+    <button wx:if="{{available}}" type="primary" bindtap="openConnection">打开微信连接</button>
+    <view wx:else class="text">微信连接入口暂不可用，请联系工作室管理员。</view>
+  </view>
+  <view class="card">
+    <view class="title">连接步骤</view>
+    <view class="text">1. 打开连接页面，登录已有教师账号。</view>
+    <view class="text">2. 在电脑或另一块屏幕登录同一账号，打开“设置 → 微信连接”。</view>
+    <view class="text">3. 使用手机微信扫描二维码，按提示确认，再回到连接页查看结果。</view>
+    <view class="note">关联微信不会新建教师账号。重要资料变更仍需你明确确认；网页操作不会自动发出微信通知。</view>
+    <button wx:if="{{available}}" bindtap="copyConnection">复制连接页地址</button>
+  </view>
+</view>

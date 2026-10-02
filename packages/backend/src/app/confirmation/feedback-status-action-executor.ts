@@ -38,6 +38,8 @@ export interface CreateFeedbackStatusActionExecutorOptions {
   moderation?: ModerationAdapter;
   /** 审核结构化日志；严禁记录 title/content。 */
   logger?: Logger;
+  /** The same status command is also used after explicit confirmation on the web. */
+  source?: 'agent-confirmed' | 'manual-web';
 }
 
 interface ParsedFeedbackStatusParameters {
@@ -231,7 +233,7 @@ export function createFeedbackStatusActionExecutor(
           status: targetStatus,
           sentAt: finalSentAt?.toISOString() ?? null,
         },
-        source: 'agent-confirmed',
+        source: options.source ?? 'agent-confirmed',
       });
       if (!audit.ok) return err(internalError('变更记录写入失败'));
 

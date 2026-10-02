@@ -61,17 +61,32 @@ describe('Admin App 路由骨架', () => {
   });
 
   it('已登录 → 总览占位页（不渲染登录页）', async () => {
-    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com' });
+    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com', role: 'platform_owner', bootstrapRequired: false });
     render(<App />);
 
     expect(await screen.findByText('总览占位')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '管理员身份' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '管理员登录' })).not.toBeInTheDocument();
+  });
+
+  it('临时引导会话只能进入首位负责人设置页', async () => {
+    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'bootstrap@example.com', role: 'bootstrap', bootstrapRequired: true });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: '创建首位平台负责人' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '教师总览' })).not.toBeInTheDocument();
+  });
+
+  it('运营管理员看不到管理员身份管理入口', async () => {
+    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'operations@example.com', role: 'operations_admin', bootstrapRequired: false });
+    render(<App />);
+    expect(await screen.findByText('总览占位')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '管理员身份' })).not.toBeInTheDocument();
   });
 
   it('登录成功后跳总览占位页', async () => {
     vi.mocked(adminAuthApi.me)
       .mockResolvedValueOnce(null) // 挂载：anon
-      .mockResolvedValue({ email: 'admin@example.com' }); // 登录后 refresh
+      .mockResolvedValue({ email: 'admin@example.com', role: 'platform_owner', bootstrapRequired: false }); // 登录后 refresh
     render(<App />);
     await screen.findByRole('heading', { name: '管理员登录' });
 
@@ -83,7 +98,7 @@ describe('Admin App 路由骨架', () => {
   });
 
   it('顶栏导航：教师总览页可进入并渲染列表', async () => {
-    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com' });
+    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com', role: 'platform_owner', bootstrapRequired: false });
     vi.mocked(adminTeachersApi.listTeachers).mockResolvedValue({
       items: [{
         id: 'teacher-1',
@@ -105,7 +120,7 @@ describe('Admin App 路由骨架', () => {
   });
 
   it('顶栏导航：反馈看板可进入并渲染完整看板', async () => {
-    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com' });
+    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com', role: 'platform_owner', bootstrapRequired: false });
     vi.mocked(adminFeedbackApi.listFeedback).mockResolvedValue({
       items: [{
         id: 'req-1',
@@ -139,7 +154,7 @@ describe('Admin App 路由骨架', () => {
   });
 
   it('顶栏导航：用量费用看板可进入并渲染', async () => {
-    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com' });
+    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com', role: 'platform_owner', bootstrapRequired: false });
     render(<App />);
     await screen.findByText('总览占位');
 
@@ -150,7 +165,7 @@ describe('Admin App 路由骨架', () => {
   });
 
   it('顶栏导航：系统健康看板可进入并渲染', async () => {
-    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com' });
+    vi.mocked(adminAuthApi.me).mockResolvedValue({ email: 'admin@example.com', role: 'platform_owner', bootstrapRequired: false });
     render(<App />);
     await screen.findByText('总览占位');
 

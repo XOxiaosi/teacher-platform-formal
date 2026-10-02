@@ -16,12 +16,18 @@ import type {
   SumLessonCountInput,
   UpdatePaymentInput,
 } from './types.js';
-import { createLessonLedgerService } from './lesson-ledger-service.js';
+import { advanceStudentLedgerRevision, createLessonLedgerService } from './lesson-ledger-service.js';
 import { matchesPaymentCreatePayload } from './payment-idempotency.js';
 
 class PaymentLedgerRollback extends Error {
   constructor(readonly result: { ok: false; error: CommonError }) {
     super('payment ledger transaction rollback');
+  }
+}
+
+class PaymentServiceTransactionRollback extends Error {
+  constructor(readonly result: { ok: false; error: CommonError }) {
+    super('payment service transaction rollback');
   }
 }
 
@@ -172,6 +178,20 @@ export function createPaymentService(
 
     async updatePayment(input: UpdatePaymentInput) {
       const { prisma, trustedClock } = await resolve();
+      if ('$transaction' in prisma && typeof (prisma as PrismaClient).$transaction === 'function') {
+        try {
+          return await (prisma as PrismaClient).$transaction(async (tx) => {
+            const result = await createPaymentService({ getClient: async () => tx as unknown as PrismaClient, cipher })
+              .updatePayment(input);
+            if (!result.ok) throw new PaymentServiceTransactionRollback(result);
+            return result;
+          });
+        } catch (caught) {
+          if (caught instanceof PaymentServiceTransactionRollback) return caught.result;
+          return err(internalError('更新缴费记录失败'));
+        }
+      }
+
       const existing = await prisma.payment.findUnique({ where: { id: input.paymentId } });
       if (!existing) return err(notFound('缴费记录不存在'));
 
@@ -184,6 +204,15 @@ export function createPaymentService(
       if (!now.ok) return now;
       if (!(now.value instanceof Date) || Number.isNaN(now.value.getTime())) {
         return err(internalError('TrustedClock返回无效时间'));
+      }
+
+      if (input.lessonCount !== undefined && input.lessonCount !== existing.lessonCount) {
+        const revision = await advanceStudentLedgerRevision(
+          prisma as unknown as Prisma.TransactionClient,
+          existing.teacherId,
+          existing.studentId,
+        );
+        if (!revision.ok) return revision;
       }
 
       try {

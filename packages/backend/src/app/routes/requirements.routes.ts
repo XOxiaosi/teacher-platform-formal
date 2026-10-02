@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import type { RequirementService } from '../../features/requirements/index.js';
+import { validationError } from '@teacher-platform/contracts';
+import { teacherSupportItem, type SupportSubmission } from '../../features/requirements/support-feedback-service.js';
 import {
   getTeacherId,
   parseNumber,
@@ -16,6 +18,35 @@ import {
  */
 export function createRequirementRouter(dependencies: { requirements: RequirementService }): Router {
   const router = Router();
+
+  const support = dependencies.requirements.supportFeedback;
+  if (support) {
+    router.post('/support-feedback', async (req, res) => {
+      const teacher = getTeacherId(req);
+      if (!teacher.ok) { sendTeacherError(res, teacher.error); return; }
+      const body = req.body as Record<string, unknown> | undefined;
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['submissionKey', 'title', 'description', 'category', 'shareExcerpt', 'attachmentExcerpt'].includes(key))) {
+        sendTeacherError(res, validationError('反馈内容字段无效', 'body')); return;
+      }
+      const result = await support.submit(teacher.value, body as unknown as SupportSubmission);
+      sendResult(res, result.ok ? { ok: true, value: teacherSupportItem(result.value) } : result, 201);
+    });
+    router.get('/support-feedback', async (req, res) => {
+      const teacher = getTeacherId(req);
+      if (!teacher.ok) { sendTeacherError(res, teacher.error); return; }
+      const result = await support.list(teacher.value, {
+        page: req.query.page === undefined ? undefined : Number(req.query.page),
+        pageSize: req.query.pageSize === undefined ? undefined : Number(req.query.pageSize),
+      });
+      sendResult(res, result.ok ? { ok: true, value: { items: result.value.items.map(teacherSupportItem), total: result.value.total } } : result);
+    });
+    router.get('/support-feedback/:id', async (req, res) => {
+      const teacher = getTeacherId(req);
+      if (!teacher.ok) { sendTeacherError(res, teacher.error); return; }
+      const result = await support.detail(String(req.params.id), teacher.value);
+      sendResult(res, result.ok ? { ok: true, value: teacherSupportItem(result.value) } : result);
+    });
+  }
 
   router.post('/requirements', async (req, res) => {
     const teacher = getTeacherId(req);

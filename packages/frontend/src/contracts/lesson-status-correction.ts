@@ -3,6 +3,7 @@ export type CorrectionStatus = 'attended' | 'absent';
 export type LessonStatusCorrectionPrepareRequest = {
   lessonId: string;
   targetStatus: CorrectionStatus;
+  deductionUnits?: number;
   reason: string;
   clientRequestId: string;
 };
@@ -14,6 +15,7 @@ export type LessonStatusCorrectionConfirmation = {
   studentId: string;
   fromStatus: CorrectionStatus;
   toStatus: CorrectionStatus;
+  deductionUnits?: number;
   reason: string;
   entry?: Record<string, unknown> | null;
 };

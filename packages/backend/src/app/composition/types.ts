@@ -161,6 +161,7 @@ export interface EditRouteDependencies {
 }
 
 export interface FeedbackGenerateRouteDependencies {
+  feedbackLifecycle?: import('../use-cases/feedback-lifecycle.js').FeedbackLifecycle;
   feedbackService: FeedbackService;
   feedbackDraftTasks: FeedbackDraftTaskService;
 }
@@ -173,6 +174,8 @@ export interface MediaRouteDependencies {
   media: import('../../features/media/index.js').MediaAssetService;
   /** 媒体孤儿回收器（阶段二 t3）：定时任务可直接调 runOnce()；缺省未注入时 undefined。 */
   orphanReaper?: import('../../features/media/index.js').MediaOrphanReaper;
+  /** F18 原件到期清理：由宿主监听服务启动并纳入 graceful shutdown。 */
+  retentionWorker?: import('../../features/media/index.js').MediaAssetRetentionWorker;
 }
 
 export interface ProviderRouteDependencies {
@@ -180,6 +183,7 @@ export interface ProviderRouteDependencies {
   providerRouter: ProviderRouterImpl;
   /** ProviderUsage 聚合服务（共享库表，装配期共享库 prisma） */
   providerUsageService: ProviderUsageService;
+  budgetService?: import('../../features/provider-usage/ai-budget-service.js').AiBudgetService;
 }
 
 /** 配置管理可在本机安全模式下存在；绝不代表 runtime 已启用。 */
@@ -188,6 +192,7 @@ export interface ProviderConfigRouteDependencies {
 }
 
 export interface CoreRouteDependencies {
+  teachingPreferences?: ReturnType<typeof import('../../features/teacher-preferences/teacher-preferences-service.js').createTeacherPreferencesService>;
   teachingTasks?: TeachingTaskService;
   teachingRuntimeWorker?: TeachingTaskRuntimeWorker;
   agenda: AgendaRouteDependencies;
@@ -211,5 +216,6 @@ export interface CoreRouteDependencies {
   requirements: RequirementRouteDependencies;
   media?: MediaRouteDependencies;
   providerConfig?: ProviderConfigRouteDependencies;
+  usage?: Pick<ProviderRouteDependencies, 'providerUsageService' | 'budgetService'>;
   provider?: ProviderRouteDependencies;
 }

@@ -6,8 +6,10 @@ import {
   ok,
   validationError,
   versionConflict,
+  type CommonError,
 } from '@teacher-platform/contracts';
 import type { TrustedClock } from '../../shared/trusted-clock/index.js';
+import { advanceStudentLedgerRevision } from './lesson-ledger-service.js';
 import {
   createFieldCipherFromEnv,
   decryptFieldValue,
@@ -24,6 +26,12 @@ import type {
 const PAYMENT_FIELDS = new Set(['amount', 'lessonCount', 'paidAt', 'note']);
 
 type PaymentEditorPrismaClient = PrismaClient | Prisma.TransactionClient;
+
+class PaymentEditorTransactionRollback extends Error {
+  constructor(readonly result: { ok: false; error: CommonError }) {
+    super('payment editor transaction rollback');
+  }
+}
 
 export interface CreatePaymentEditorOptions {
   prisma: PaymentEditorPrismaClient;
@@ -145,6 +153,19 @@ export function createPaymentEditor(options: CreatePaymentEditorOptions): Paymen
 
   return {
     async updatePayment(input) {
+      if ('$transaction' in prisma && typeof (prisma as PrismaClient).$transaction === 'function') {
+        try {
+          return await (prisma as PrismaClient).$transaction(async (tx) => {
+            const result = await createPaymentEditor({ prisma: tx, trustedClock, cipher }).updatePayment(input);
+            if (!result.ok) throw new PaymentEditorTransactionRollback(result);
+            return result;
+          });
+        } catch (caught) {
+          if (caught instanceof PaymentEditorTransactionRollback) return caught.result;
+          return err(internalError('更新缴费记录失败'));
+        }
+      }
+
       const structure = validateStructure(input);
       if (!structure.ok) return structure;
 
@@ -175,6 +196,15 @@ export function createPaymentEditor(options: CreatePaymentEditorOptions): Paymen
         || nextToken.getTime() === before.updatedAtTs.getTime()
       ) {
         return err(internalError('数据库可信版本token不可用'));
+      }
+
+      if (hasOwn(input.changes, 'lessonCount')) {
+        const revision = await advanceStudentLedgerRevision(
+          prisma as Prisma.TransactionClient,
+          input.teacherId,
+          before.studentId,
+        );
+        if (!revision.ok) return revision;
       }
 
       try {

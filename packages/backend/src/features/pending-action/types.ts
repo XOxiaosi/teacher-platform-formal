@@ -6,6 +6,7 @@ export const CONFIRMABLE_ACTION_NAMES = [
   'students.create',
   'feedback.draft.create',
   'scheduling.complete',
+  'lessons.correctStatus',
   'scheduling.cancel',
   'lessons.updateStatus',
   'students.updateStatus',
@@ -23,6 +24,13 @@ export const CONFIRMABLE_ACTION_NAMES = [
   'memos.create',
   'lessons.backfillComplete',
   'lessons.backfillMemberZero',
+  'scheduling.rule.setEnabled',
+  'scheduling.rule.replaceFrom',
+  'scheduling.rule.endFrom',
+  'scheduling.restore',
+  'teacher.preferences.update',
+  'materials.candidate.update',
+  'communications.create',
 ] as const;
 
 export type ConfirmableActionName = (typeof CONFIRMABLE_ACTION_NAMES)[number];
@@ -33,7 +41,10 @@ export type PendingActionTargetType =
   | 'Lesson'
   | 'Payment'
   | 'Memo'
-  | 'ParentFeedback';
+  | 'ParentFeedback'
+  | 'RecurrenceRule'
+  | 'TeacherPreference'
+  | 'CaptureCandidate';
 
 export interface ActionTokenSigner {
   sign(pendingActionId: string): Result<string, CommonError>;

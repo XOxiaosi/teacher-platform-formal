@@ -1,0 +1,7 @@
+{
+  "projectname": "teacher-platform-wechat-entry",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "setting": { "urlCheck": true, "es6": true, "minified": true },
+  "packOptions": { "ignore": [{ "type": "folder", "value": "tests" }, { "type": "folder", "value": "scripts" }] }
+}

@@ -180,7 +180,7 @@ export function CandidateCard({ teacherId, item, captureId, students, onChange }
       {uncertain && <p role="status">尚未取得保存回执，请重试本次确认或刷新材料核对结果。</p>}
       <div className="button-row">
         <button className="button secondary" disabled={busy || uncertain || changedVersion || !draft.text.trim() || draft.text === current.payload.text} onClick={() => void run(async () => applyCandidate(await editCaptureCandidate(captureId, item.id, { version: draftRef.current.baseVersion, text: draftRef.current.text })))}>保存候选修改</button>
-        <button className="button primary" disabled={busy || (!uncertain && (changedVersion || !students.some(student => student.id === draft.studentId) || draft.text !== current.payload.text))} onClick={() => void confirm()}>{uncertain ? '重试本次确认' : '确认归入档案'}</button>
+        <button className="button primary" disabled={busy || (!uncertain && (changedVersion || !draft.text.trim() || !students.some(student => student.id === draft.studentId) || draft.text !== current.payload.text))} onClick={() => void confirm()}>{uncertain ? '重试本次确认' : '确认归入档案'}</button>
         <button className="button secondary" disabled={busy || uncertain || changedVersion || draft.text !== current.payload.text} onClick={() => void run(async () => applyCandidate(await reviewCaptureCandidate(captureId, item.id, { version: draftRef.current.baseVersion, action: 'defer' })))}>暂留</button>
         <button className="button secondary" disabled={busy || uncertain || changedVersion || draft.text !== current.payload.text} onClick={() => void run(async () => applyCandidate(await reviewCaptureCandidate(captureId, item.id, { version: draftRef.current.baseVersion, action: 'reject' })))}>拒绝</button>
       </div>

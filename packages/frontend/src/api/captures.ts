@@ -33,8 +33,10 @@ export interface CaptureTask {
 
 export interface CaptureRecord {
   id: string;
-  sourceType: 'text';
-  sourceChannel: 'web';
+  sourceType: 'text' | 'image' | 'audio';
+  sourceChannel: 'web' | 'wechat';
+  mediaAssetIds?: string[];
+  materialStatus?: 'available' | 'deleted' | 'unavailable';
   rawText: string;
   occurredAt: string;
   createdAt: string;

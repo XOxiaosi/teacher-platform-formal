@@ -1,11 +1,6 @@
 import { Router } from 'express';
 import { validationError, type CommonError, type Result } from '@teacher-platform/contracts';
-import type {
-  Confidence,
-  Importance,
-  StudentRecordCategory,
-  Visibility,
-} from '../../features/student-records/index.js';
+import type { Visibility } from '../../features/student-records/index.js';
 import type { CaptureScoreFromTextUseCase } from '../use-cases/capture-score-from-text/index.js';
 import type { CaptureCommunicationFromTextUseCase } from '../use-cases/capture-communication-from-text/index.js';
 import { getTeacherId, parseNumber, sendResult, sendTeacherError } from './api-helpers.js';
@@ -15,6 +10,13 @@ import {
   COMMUNICATION_PARENT_TYPES,
 } from '../../features/student-communications/index.js';
 import { registerStudentTimelineRoutes } from './student-timeline.routes.js';
+import { registerCommunicationRecordRoutes } from './communication-records.routes.js';
+import {
+  parseDeleteRecordBody,
+  parseCreateRecordBody,
+  parseUpdateRecordBody,
+} from './student-records.record-input.js';
+import { isPlainObject, optionalString, parseOptionalDate, requiredString } from './route-input-validation.js';
 
 export interface StudentRecordsRouteDependencies {
   records: import('../../features/student-records/index.js').StudentRecordsService;
@@ -28,7 +30,6 @@ export interface StudentRecordsRouteDependencies {
 
 const ALLOWED_REVIEW_STATUSES: ReadonlySet<string> = new Set(['confirmed', 'rejected']);
 
-interface CreateRecordBody { category: StudentRecordCategory; summary: string; occurredAt?: Date; structuredData?: Record<string, unknown>; confidence?: Confidence; visibility?: Visibility; importance?: Importance }
 interface AssessmentBody { examName?: string; subject?: string; score?: number; fullScore?: number; examDate?: Date; note?: string; sourceText?: string; summaryOverride?: string }
 interface CorrectBody extends AssessmentBody { oldRecordId: string }
 interface ReviewBody { reviewStatus: 'confirmed' | 'rejected'; visibility?: Visibility; expectedUpdatedAt?: string }
@@ -50,6 +51,7 @@ export function createStudentRecordsRouter(dependencies: StudentRecordsRouteDepe
   });
 
   registerStudentTimelineRoutes(router, dependencies.timeline);
+  registerCommunicationRecordRoutes(router, dependencies.communications);
 
   router.get('/students/:studentId/records', async (req, res) => {
     const teacher = getTeacherId(req);
@@ -75,6 +77,7 @@ export function createStudentRecordsRouter(dependencies: StudentRecordsRouteDepe
       studentId: req.params.studentId,
       category: body.value.category,
       summary: body.value.summary,
+      originalText: body.value.originalText,
       occurredAt: body.value.occurredAt,
       structuredData: body.value.structuredData,
       confidence: body.value.confidence,
@@ -83,6 +86,38 @@ export function createStudentRecordsRouter(dependencies: StudentRecordsRouteDepe
       source: 'manual',
     });
     sendResult(res, result, 201);
+  });
+
+  router.patch('/students/:studentId/records/:recordId', async (req, res) => {
+    const teacher = getTeacherId(req);
+    if (!teacher.ok) return sendTeacherError(res, teacher.error);
+
+    const body = parseUpdateRecordBody(req.body);
+    if (!body.ok) return sendTeacherError(res, body.error);
+
+    const result = await dependencies.records.updateRecord({
+      teacherId: teacher.value,
+      studentId: req.params.studentId,
+      recordId: req.params.recordId,
+      ...body.value,
+    });
+    sendResult(res, result);
+  });
+
+  router.delete('/students/:studentId/records/:recordId', async (req, res) => {
+    const teacher = getTeacherId(req);
+    if (!teacher.ok) return sendTeacherError(res, teacher.error);
+
+    const body = parseDeleteRecordBody(req.body);
+    if (!body.ok) return sendTeacherError(res, body.error);
+
+    const result = await dependencies.records.deleteRecord({
+      teacherId: teacher.value,
+      studentId: req.params.studentId,
+      recordId: req.params.recordId,
+      ...body.value,
+    });
+    sendResult(res, result);
   });
 
   router.post('/students/:studentId/assessments', async (req, res) => {
@@ -200,46 +235,6 @@ export function createStudentRecordsRouter(dependencies: StudentRecordsRouteDepe
   });
 
   return router;
-}
-
-// ---- body 解析 ----
-
-function parseCreateRecordBody(body: unknown): Result<CreateRecordBody, CommonError> {
-  if (!isPlainObject(body)) {
-    return { ok: false, error: validationError('请求体必须是对象', 'body') };
-  }
-
-  const category = requiredString(body.category, 'category');
-  if (!category.ok) return category;
-  const summary = requiredString(body.summary, 'summary');
-  if (!summary.ok) return summary;
-
-  const occurredAt = parseOptionalDate(body.occurredAt, 'occurredAt');
-  if (!occurredAt.ok) return occurredAt;
-
-  if (body.structuredData !== undefined && !isPlainObject(body.structuredData)) {
-    return { ok: false, error: validationError('structuredData 必须是对象', 'structuredData') };
-  }
-
-  const confidence = optionalString(body.confidence, 'confidence');
-  if (!confidence.ok) return confidence;
-  const visibility = optionalString(body.visibility, 'visibility');
-  if (!visibility.ok) return visibility;
-  const importance = optionalString(body.importance, 'importance');
-  if (!importance.ok) return importance;
-
-  return {
-    ok: true,
-    value: {
-      category: category.value as StudentRecordCategory,
-      summary: summary.value,
-      occurredAt: occurredAt.value,
-      structuredData: body.structuredData as Record<string, unknown> | undefined,
-      confidence: confidence.value as Confidence | undefined,
-      visibility: visibility.value as Visibility | undefined,
-      importance: importance.value as Importance | undefined,
-    },
-  };
 }
 
 function parseAssessmentBody(body: unknown): Result<AssessmentBody, CommonError> {
@@ -451,21 +446,6 @@ function isStringArray(value: unknown): value is string[] {
 
 // ---- 基础校验 ----
 
-function requiredString(value: unknown, field: string): Result<string, CommonError> {
-  if (typeof value !== 'string' || value.trim() === '') {
-    return { ok: false, error: validationError(`${field} 必填`, field) };
-  }
-  return { ok: true, value };
-}
-
-function optionalString(value: unknown, field: string): Result<string | undefined, CommonError> {
-  if (value === undefined) return { ok: true, value: undefined };
-  if (typeof value !== 'string') {
-    return { ok: false, error: validationError(`${field} 必须是字符串`, field) };
-  }
-  return { ok: true, value };
-}
-
 function parseOptionalNumber(
   value: unknown,
   field: string,
@@ -475,25 +455,4 @@ function parseOptionalNumber(
     return { ok: false, error: validationError(`${field} 必须是数字`, field) };
   }
   return { ok: true, value };
-}
-
-function parseOptionalDate(
-  value: unknown,
-  field: string,
-): Result<Date | undefined, CommonError> {
-  if (value === undefined) return { ok: true, value: undefined };
-  if (typeof value !== 'string' || value.trim() === '') {
-    return { ok: false, error: validationError(`${field} 必须是带时区的 RFC3339 字符串`, field) };
-  }
-  const parsed = Date.parse(value);
-  if (Number.isNaN(parsed)) {
-    return { ok: false, error: validationError(`${field} 不是有效日期`, field) };
-  }
-  return { ok: true, value: new Date(parsed) };
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }

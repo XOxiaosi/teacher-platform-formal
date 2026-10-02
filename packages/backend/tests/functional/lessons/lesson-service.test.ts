@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { PrismaClient } from '@prisma/client';
+import { createLessonAttendanceBalancePort } from '../../../src/app/composition/lesson-attendance-balance-port.js';
 import { createLessonService } from '../../../src/features/lessons/lesson-service.js';
 
 const prisma = new PrismaClient();
-const service = createLessonService(prisma);
+const service = createLessonService({ getClient: async () => prisma,
+  attendanceBalancePort: createLessonAttendanceBalancePort() });
 
 const TEACHER_ID = 'test-teacher-lessons';
 const OTHER_TEACHER_ID = 'test-teacher-lessons-other';
@@ -12,6 +14,16 @@ async function createTestStudent(name: string) {
   return prisma.student.create({
     data: { teacherId: TEACHER_ID, name, grade: '高三' },
   });
+}
+
+async function addLegacyPurchase(studentId: string) {
+  return prisma.payment.create({ data: {
+    teacherId: TEACHER_ID,
+    studentId,
+    amount: 100,
+    lessonCount: 1,
+    paidAtTs: new Date('2025-03-01T00:00:00Z'),
+  } });
 }
 
 async function createTestSchedule(studentId: string) {
@@ -31,6 +43,7 @@ async function cleanup() {
   const teacherIds = [TEACHER_ID, OTHER_TEACHER_ID];
   await prisma.lesson.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.schedule.deleteMany({ where: { teacherId: { in: teacherIds } } });
+  await prisma.payment.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.student.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.changeLog.deleteMany({ where: { teacherId: { in: teacherIds } } });
 }
@@ -323,11 +336,13 @@ describe('lessonService.updateLesson', () => {
 describe('lessonService.updateLessonStatus', () => {
   it('pending -> attended: 合法', async () => {
     const student = await createTestStudent('张三');
+    await addLegacyPurchase(student.id);
     const schedule = await createTestSchedule(student.id);
     const created = await service.createLesson({
       teacherId: TEACHER_ID, studentId: student.id, scheduleId: schedule.id, date: new Date('2025-03-15'),
     });
     if (!created.ok) return;
+    const revisionBefore = await prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } });
 
     const result = await service.updateLessonStatus({
       lessonId: created.value.id,
@@ -337,10 +352,55 @@ describe('lessonService.updateLessonStatus', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.status).toBe('attended');
+    const revisionAfter = await prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } });
+    expect(revisionAfter.ledgerRevision).toBe(revisionBefore.ledgerRevision + 1);
+  });
+
+  it('余额不足时 pending -> attended 被拒绝且课次保持 pending', async () => {
+    const student = await createTestStudent('无余额学生');
+    const schedule = await createTestSchedule(student.id);
+    const created = await service.createLesson({
+      teacherId: TEACHER_ID, studentId: student.id, scheduleId: schedule.id, date: new Date('2025-03-15'),
+    });
+    if (!created.ok) return;
+    const revisionBefore = await prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } });
+
+    const result = await service.updateLessonStatus({ lessonId: created.value.id, targetStatus: 'attended' });
+
+    expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+    const [persisted, revisionAfter] = await Promise.all([
+      prisma.lesson.findUniqueOrThrow({ where: { id: created.value.id } }),
+      prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } }),
+    ]);
+    expect(persisted.status).toBe('pending');
+    expect(revisionAfter.ledgerRevision).toBe(revisionBefore.ledgerRevision);
+  });
+
+  it('没有注入余额保护时 pending -> attended fail closed', async () => {
+    const student = await createTestStudent('缺少保护依赖学生');
+    await addLegacyPurchase(student.id);
+    const schedule = await createTestSchedule(student.id);
+    const created = await service.createLesson({
+      teacherId: TEACHER_ID, studentId: student.id, scheduleId: schedule.id, date: new Date('2025-03-15'),
+    });
+    if (!created.ok) return;
+    const revisionBefore = await prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } });
+
+    const unguarded = createLessonService(prisma);
+    const result = await unguarded.updateLessonStatus({ lessonId: created.value.id, targetStatus: 'attended' });
+
+    expect(result).toMatchObject({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+    const [persisted, revisionAfter] = await Promise.all([
+      prisma.lesson.findUniqueOrThrow({ where: { id: created.value.id } }),
+      prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } }),
+    ]);
+    expect(persisted.status).toBe('pending');
+    expect(revisionAfter.ledgerRevision).toBe(revisionBefore.ledgerRevision);
   });
 
   it('更新状态时写入 updatedAtTs', async () => {
     const student = await createTestStudent('张三');
+    await addLegacyPurchase(student.id);
     const schedule = await createTestSchedule(student.id);
     const created = await service.createLesson({
       teacherId: TEACHER_ID, studentId: student.id, scheduleId: schedule.id, date: new Date('2025-03-15'),
@@ -360,7 +420,7 @@ describe('lessonService.updateLessonStatus', () => {
     expect(record.updatedAtTs).toBeInstanceOf(Date);
   });
 
-  it('attended -> absent: 合法（回溯）', async () => {
+  it('attended -> absent: 必须走课次状态更正确认', async () => {
     const student = await createTestStudent('张三');
     const schedule = await createTestSchedule(student.id);
     const created = await service.createLesson({
@@ -373,9 +433,7 @@ describe('lessonService.updateLessonStatus', () => {
       targetStatus: 'absent',
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.value.status).toBe('absent');
+    expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', field: 'targetStatus' } });
   });
 
   it('attended -> pending: 非法', async () => {

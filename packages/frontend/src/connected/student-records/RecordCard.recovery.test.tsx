@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { StudentRecordPanel } from './StudentRecordPanel';
 import { deferred, record } from './test-fixtures';
-const mock = vi.hoisted(() => ({ list: vi.fn(), review: vi.fn(), source: vi.fn() }));
-vi.mock('../../api/students', () => ({ listStudentRecords: mock.list, reviewStudentRecord: mock.review, getStudentRecordSource: mock.source }));
+const mock = vi.hoisted(() => ({ list: vi.fn(), review: vi.fn(), source: vi.fn(), delete: vi.fn() }));
+vi.mock('../../api/students', () => ({ listStudentRecords: mock.list, reviewStudentRecord: mock.review, getStudentRecordSource: mock.source, deleteStudentRecord: mock.delete }));
 beforeEach(() => { vi.resetAllMocks(); mock.list.mockResolvedValue({ items: [record()], total: 1 }); });
 const chooseShare = () => fireEvent.change(screen.getByLabelText('调整分享范围'), { target: { value: 'parent_shareable' } });
 describe('record review and visibility recovery', () => {

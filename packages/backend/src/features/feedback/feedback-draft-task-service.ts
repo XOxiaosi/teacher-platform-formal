@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { err, internalError, notFound, ok, validationError, versionConflict, type CommonError } from '@teacher-platform/contracts';
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { createFieldCipherFromEnv, decryptJsonFieldValue, encryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
+import { resolveFeedbackEvidence } from './feedback-evidence-resolver.js';
 import type { CreateFeedbackDraftTaskInput, FeedbackDraftContextExecutor, FeedbackDraftGeneration, FeedbackDraftGeneratorExecutor, FeedbackDraftTaskData, FeedbackDraftTaskService, FeedbackDraftTaskStatus } from './types.js';
 
 type Client = PrismaClient | Prisma.TransactionClient;
@@ -111,6 +112,17 @@ export function createFeedbackDraftTaskService(options: {
     }
   }
 
+  async function finishEvidenceChanged(client: Client, task: TaskRow, runVersion: number, attemptId: string): Promise<FeedbackDraftTaskData> {
+    const problem = { message: '生成前所选依据已变化，请重新整理后生成', code: 'EVIDENCE_CHANGED' };
+    const endedAt = await databaseNow(client);
+    if (!endedAt) return await finishFailure(client, task, runVersion, attemptId, internalError('数据库可信时间不可用'));
+    const finalized = await finalizeAttemptAndTask(client, task, runVersion, attemptId,
+      { status: 'evidence_changed', modelCallEndedAtTs: endedAt, updatedAtTs: endedAt, errorCiphertext: encryptJsonFieldValue(cipher, problem) },
+      { status: 'evidence_changed', retryable: false, errorCiphertext: encryptJsonFieldValue(cipher, problem), version: { increment: 1 }, updatedAtTs: endedAt });
+    if (!finalized) return dto((await owned(client, task.teacherId, task.id))!);
+    return dto((await owned(client, task.teacherId, task.id))!);
+  }
+
   async function reconcileStaleRunning(client: Client, task: TaskRow): Promise<TaskRow> {
     if (task.status !== 'running') return task;
     const attempt = await client.feedbackDraftAttempt.findFirst({ where: { taskId: task.id }, orderBy: { createdAtTs: 'desc' },
@@ -150,10 +162,24 @@ export function createFeedbackDraftTaskService(options: {
       const initial = await options.context.execute({ teacherId, studentId: task.studentId, lessonIds: request.lessonIds, recordIds: request.recordIds });
       if (!initial.ok) return await finishFailure(client, task, runVersion, attempt.id, initial.error);
       const frozen: StoredRequest = { ...request, initialEvidence: initial.value.evidence, windowStart: initial.value.windowStart, windowEnd: initial.value.windowEnd };
-      const frozenAt = await taskUpdatedAt(client);
-      if (!frozenAt) return await finishFailure(client, task, runVersion, attempt.id, internalError('数据库可信时间不可用'));
-      const frozenSaved = await client.feedbackDraftTask.updateMany({ where: { id: task.id, teacherId, status: 'running', version: runVersion }, data: { requestCiphertext: encryptJsonFieldValue(cipher, frozen), updatedAtTs: frozenAt } });
-      if (!frozenSaved.count) return dto((await owned(client, teacherId, task.id))!);
+      const recordEvidence = initial.value.evidence.filter(item => item.type === 'record' || item.type === 'assessment');
+      if (recordEvidence.some(item => !item.id?.trim() || !item.sourceVersion)) {
+        return await finishEvidenceChanged(client, task, runVersion, attempt.id);
+      }
+      const references = recordEvidence.map(item => ({ id: item.id, type: item.type, sourceVersion: item.sourceVersion }));
+      const freezeResult = await client.$transaction(async tx => {
+        const current = await resolveFeedbackEvidence({ client: tx, teacherId, studentId: task.studentId,
+          references, cipher, lock: true });
+        if (!current.ok) return 'evidence_changed' as const;
+        const frozenAt = await taskUpdatedAt(tx);
+        if (!frozenAt) return 'clock_unavailable' as const;
+        const frozenSaved = await tx.feedbackDraftTask.updateMany({ where: { id: task.id, teacherId, status: 'running', version: runVersion },
+          data: { requestCiphertext: encryptJsonFieldValue(cipher, frozen), updatedAtTs: frozenAt } });
+        return frozenSaved.count ? 'saved' as const : 'lost' as const;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      if (freezeResult === 'clock_unavailable') return await finishFailure(client, task, runVersion, attempt.id, internalError('数据库可信时间不可用'));
+      if (freezeResult === 'evidence_changed') return await finishEvidenceChanged(client, task, runVersion, attempt.id);
+      if (freezeResult === 'lost') return dto((await owned(client, teacherId, task.id))!);
       const evidenceSelection = request.lessonIds !== undefined
         ? { lessonIds: request.lessonIds }
         : { recordIds: request.recordIds ?? initial.value.evidence.map(item => item.id) };
@@ -170,14 +196,7 @@ export function createFeedbackDraftTaskService(options: {
         return !next || next.sourceVersion !== item.sourceVersion;
       });
       if (changed) {
-        const problem = { message: '生成期间依据已变化，请核对后重试', code: 'EVIDENCE_CHANGED' };
-        const endedAt = await databaseNow(client);
-        if (!endedAt) return await finishFailure(client, task, runVersion, attempt.id, internalError('数据库可信时间不可用'));
-        const finalized = await finalizeAttemptAndTask(client, task, runVersion, attempt.id,
-          { status: 'evidence_changed', modelCallEndedAtTs: endedAt, updatedAtTs: endedAt, errorCiphertext: encryptJsonFieldValue(cipher, problem) },
-          { status: 'evidence_changed', retryable: false, errorCiphertext: encryptJsonFieldValue(cipher, problem), version: { increment: 1 }, updatedAtTs: endedAt });
-        if (!finalized) return dto((await owned(client, teacherId, task.id))!);
-        return dto((await owned(client, teacherId, task.id))!);
+        return await finishEvidenceChanged(client, task, runVersion, attempt.id);
       }
       const draft = { title: request.title?.trim() || generated.value.title, content: request.content?.trim() || generated.value.content };
       const generation: FeedbackDraftGeneration = { lessonIds: generated.value.lessonIds, evidence: generated.value.evidence,
@@ -251,7 +270,12 @@ export function createFeedbackDraftTaskService(options: {
     },
     async get(input) {
       const client = await getClient(); const task = await owned(client, input.teacherId, input.taskId);
-      return task ? ok(dto(await reconcileStaleRunning(client, task))) : err(notFound('反馈草稿任务不存在'));
+      // Saved reports and their evidence snapshots are durable history, but the
+      // draft task is only an internal generation artifact. Do not expose its
+      // original request or generation payload through a guessed task ID.
+      return task && !task.savedFeedbackId
+        ? ok(dto(await reconcileStaleRunning(client, task)))
+        : err(notFound('反馈草稿任务不存在'));
     },
     async retry(input) {
       const client = await getClient();

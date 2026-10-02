@@ -37,6 +37,16 @@ npm run test:governance
 
 实现复用浏览器标准能力，没有新增运行依赖；安装行为参考 [Microsoft Edge 官方 PWA 文档](https://learn.microsoft.com/en-us/microsoft-edge/progressive-web-apps/ux)，更新生命周期参考 [web.dev 更新说明](https://web.dev/learn/pwa/update)（核对 2026-10-02）。没有复制第三方实现；构建时生成的书本图标由本项目绘制。Windows 11 真实安装、启动、退出、升级和卸载的验收状态以 PROJECT_LOG 为准。
 
+### 微信小程序入口准备
+
+`clients/wechat-mini-program` 提供原生入口与固定业务域名的网页容器，复用正式教师账号登录和微信连接页面。入口不接受任意跳转地址，不内置账号、AppID或假域名。取得真实小程序 AppID 和获准的 HTTPS 业务域名后执行：
+
+```sh
+node clients/wechat-mini-program/scripts/prepare.mjs <真实AppID> <获准HTTPS业务域名>
+```
+
+产物在忽略目录 `.local/wechat-mini-program`，由微信开发者工具导入。该命令只准备本地产物，不上传、审核或发布；主体资质、业务域名配置、同机连接与真机微信验收仍须分别完成。API 入口参考微信官方 [miniprogram-demo](https://github.com/wechat-miniprogram/miniprogram-demo/tree/0fe5c7df8e90582dd0b89e283df7fe32e04413f9)（MIT，核对2026-10-02），本实现未复制第三方代码。
+
 ### 黑苹果 Docker 部署
 
 生产容器配置位于 `compose.yaml` 与 `deploy/`。部署前在源码根目录准备权限受限的 `.env`，至少包含 `WEB_PORT`、`POSTGRES_PASSWORD`、`ACTION_TOKEN_SECRET`、`ENCRYPTION_KEY`、`MEDIA_ENCRYPTION_KEY`、`PROVIDER_KEY_ENCRYPTION_KEY`、`ADMIN_EMAIL` 和 `ADMIN_PASSWORD_HASH`；绝不复制本地 `.env`、`.data`、真实教师数据库或平台模型凭据。首次部署在空白 PostgreSQL 上执行已有迁移，不运行合成账号/学生 seed。Nginx 通过 HTTPS 服务教师端 `/` 和管理端 `/admin/`，证书仅由部署主机保管；自签证书首次访问时浏览器会提示信任。数据库只在 Compose 私有网络开放，数据库和媒体文件均保存于持久卷，模型与微信默认关闭。
@@ -49,6 +59,8 @@ docker compose ps
 部署前应检查所选主机端口，并通过 `/api/v1/health/ready` 核验数据库就绪。初始管理员只用于签发教师邀请，不是教师账号；不可用默认弱密码或本地验收账号部署。
 
 正式服务器启用 AI 时，使用 `deploy/compose.ai.yaml` 叠加配置。它选择含固定 DSH 源码、锁定依赖与平台桥接脚本的 `backend-ai` 镜像。将 `DEEPSEEK_API_KEY_HOST_FILE` 设置为服务器源码目录外、权限 0600 的凭据文件绝对路径；文件仅含 `DEEPSEEK_API_KEY=...`，由 Compose 只读挂载，不能写入镜像或 Git。DSH 会话复用现有持久卷的 `/app/.data/dsh-sessions`；微信默认关闭。任务运行器在启动后恢复数据库中仍有效的安全排队任务；已被后续消息替代或结果不确定的任务会保留可见错误，不自动确认或重放写入。
+
+启用真实模型前，还须在管理端“用量 → 额度与费用上限”核对模型、教师/平台每日上限和供应商计价。项目不预设未决定的商业额度；配置缺失或额度不足时暂停新的模型调用，已有资料仍可用。每次调用先持久预占，未知结果保留预留，费用按所配价格估算而非教师账单；跨日未核实或供应商用量超出预占时进入人工凭证核对。核对与配置都有管理员确认及同事务审计，不能通过重启释放未知消耗。
 
 ```sh
 docker compose -f compose.yaml -f deploy/compose.ai.yaml up -d --build backend web

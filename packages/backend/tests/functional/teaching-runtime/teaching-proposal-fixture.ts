@@ -26,8 +26,8 @@ export async function setupProposal(prisma: PrismaClient) {
   const transaction = createConfirmationTransactionPort({ rawPrisma: prisma });
   const confirm = createConfirmPendingActionUseCase({ actionTokenSigner: signer, transaction });
   async function prepare(name = 'scheduling.prepare', args: unknown = { day: '2090-09-23', start: '10:00', end: '12:00',
-    participants: [students[0].id], format: '一对一', location: '合成教室', recurrence: 'once' }) {
-    const received = await tasks.receiveMessage({ teacherId, conversationId, clientRequestId: randomUUID(), message: '准备已明确日期的课程与备忘' });
+    participants: [students[0].id], format: '一对一', location: '合成教室', recurrence: 'once' }, message = '准备已明确日期的课程与备忘') {
+    const received = await tasks.receiveMessage({ teacherId, conversationId, clientRequestId: randomUUID(), message });
     if (!received.ok) throw new Error('receipt');
     const driver: TeachingRuntimeDriver = { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
       const prepared = await input.tools.execute(name, args);

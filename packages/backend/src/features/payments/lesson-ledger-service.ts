@@ -1,19 +1,27 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, notFound, ok, validationError, versionConflict, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
-import { createFieldCipherFromEnv, decryptFieldValue, encryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
+import { createFieldCipherFromEnv, encryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { createChangelogService } from '../../shared/changelog/index.js';
 import type {
   ConfirmLedgerAdjustmentInput,
   CreateLedgerAdjustmentInput,
-  LedgerAdjustmentConfirmationData,
-  LessonLedgerBalance,
-  LessonLedgerEntryData,
   LessonLedgerService,
-  PreparedLedgerAdjustmentData,
   RecordPurchaseLedgerInput,
   RecordLessonStatusTransitionInput,
 } from './types.js';
+import {
+  attendanceTransitionPlan,
+  calculateBalanceFor,
+  clientFor,
+  isUnique,
+  ledgerAudit,
+  preparedAdjustment,
+  sameAdjustment,
+  toConfirmation,
+  toEntry,
+  validateAdjustment,
+} from './lesson-ledger-internals.js';
 
 type LedgerPrismaClient = PrismaClient | Prisma.TransactionClient;
 
@@ -23,9 +31,49 @@ class LedgerTransactionRollback<T> extends Error {
   }
 }
 
+function isRootPrismaClient(prisma: LedgerPrismaClient): prisma is PrismaClient {
+  return '$transaction' in prisma && typeof (prisma as PrismaClient).$transaction === 'function';
+}
+
+async function transactLedgerMutation<T>(
+  prisma: PrismaClient,
+  work: (tx: Prisma.TransactionClient) => Promise<Result<T, CommonError>>,
+  failureMessage: string,
+): Promise<Result<T, CommonError>> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const result = await work(tx);
+      if (!result.ok) throw new LedgerTransactionRollback(result);
+      return result;
+    });
+  } catch (caught) {
+    if (caught instanceof LedgerTransactionRollback) return (caught as LedgerTransactionRollback<T>).result;
+    return err(internalError(failureMessage));
+  }
+}
+
 export interface LessonLedgerServiceOptions {
   getClient: () => Promise<LedgerPrismaClient>;
   cipher?: FieldCipher;
+}
+
+/**
+ * Bumps a per-student row inside the caller's transaction before it reads a
+ * balance. Concurrent ledger writers then serialize on one row; Serializable
+ * transactions that waited on an older revision receive a serialization error
+ * instead of validating a stale balance snapshot.
+ */
+export async function advanceStudentLedgerRevision(
+  tx: Prisma.TransactionClient,
+  teacherId: string,
+  studentId: string,
+): Promise<Result<void, CommonError>> {
+  const updated = await tx.$executeRaw`
+    UPDATE "Student"
+    SET "ledgerRevision" = "ledgerRevision" + 1
+    WHERE "id" = ${studentId} AND "teacherId" = ${teacherId}
+  `;
+  return updated === 1 ? ok(undefined) : err(notFound('学生不存在'));
 }
 
 function isOptions(value: LedgerPrismaClient | LessonLedgerServiceOptions): value is LessonLedgerServiceOptions {
@@ -61,6 +109,15 @@ export function createLessonLedgerService(
     },
     async recordPurchase(input: RecordPurchaseLedgerInput) {
       const { prisma, clock } = await client();
+      if (isRootPrismaClient(prisma)) {
+        return transactLedgerMutation(
+          prisma,
+          (tx) => createLessonLedgerService({ getClient: async () => tx, cipher }).recordPurchase(input),
+          '购课流水写入失败',
+        );
+      }
+      const revision = await advanceStudentLedgerRevision(prisma as Prisma.TransactionClient, input.teacherId, input.studentId);
+      if (!revision.ok) return revision;
       const payment = await prisma.payment.findFirst({
         where: { id: input.paymentId, teacherId: input.teacherId, studentId: input.studentId },
         select: { id: true, lessonCount: true, amount: true },
@@ -93,6 +150,20 @@ export function createLessonLedgerService(
 
     async recordAttendanceDeduction({ teacherId, lessonId }) {
       const { prisma, clock } = await client();
+      if (isRootPrismaClient(prisma)) {
+        return transactLedgerMutation(prisma, async (tx) => {
+          const lesson = await tx.lesson.findFirst({
+            where: { id: lessonId, teacherId },
+            select: { id: true, studentId: true, status: true, billingExempt: true },
+          });
+          if (!lesson) return err(notFound('课次不存在'));
+          if (lesson.status === 'attended' && !lesson.billingExempt) {
+            const revision = await advanceStudentLedgerRevision(tx, teacherId, lesson.studentId);
+            if (!revision.ok) return revision;
+          }
+          return createLessonLedgerService({ getClient: async () => tx, cipher }).recordAttendanceDeduction({ teacherId, lessonId });
+        }, '课时扣减写入失败');
+      }
       const lesson = await prisma.lesson.findFirst({
         where: { id: lessonId, teacherId },
         select: { id: true, studentId: true, status: true, billingExempt: true },
@@ -132,10 +203,69 @@ export function createLessonLedgerService(
       }
     },
 
+    async recordConfirmedCompletionDeduction({ teacherId, lessonId, deductionUnits }) {
+      if (!Number.isSafeInteger(deductionUnits) || deductionUnits < 1 || deductionUnits > 2_147_483_647) {
+        return err(validationError('本次扣课量必须是正整数', 'deductionUnits'));
+      }
+      const { prisma, clock } = await client();
+      if (isRootPrismaClient(prisma)) {
+        return transactLedgerMutation(prisma, async (tx) => {
+          const lesson = await tx.lesson.findFirst({
+            where: { id: lessonId, teacherId },
+            select: { studentId: true, status: true, billingExempt: true },
+          });
+          if (!lesson) return err(notFound('课次不存在'));
+          if (lesson.status === 'attended' && !lesson.billingExempt) {
+            const revision = await advanceStudentLedgerRevision(tx, teacherId, lesson.studentId);
+            if (!revision.ok) return revision;
+          }
+          return createLessonLedgerService({ getClient: async () => tx, cipher })
+            .recordConfirmedCompletionDeduction({ teacherId, lessonId, deductionUnits });
+        }, '课时扣减写入失败');
+      }
+      const lesson = await prisma.lesson.findFirst({
+        where: { id: lessonId, teacherId },
+        select: { id: true, studentId: true, status: true, billingExempt: true },
+      });
+      if (!lesson) return err(notFound('课次不存在'));
+      if (lesson.status !== 'attended' || lesson.billingExempt) {
+        return err(validationError('仅已确认出勤且需要扣课的课次可以写入扣课流水', 'lessonId'));
+      }
+      const existing = await prisma.lessonLedgerEntry.findFirst({
+        where: { teacherId, lessonId, entryType: { in: ['attendance_deduction', 'attendance_reversal'] } },
+      });
+      if (existing) return err(versionConflict());
+      const now = await clock.now();
+      if (!now.ok || !(now.value instanceof Date) || Number.isNaN(now.value.getTime())) {
+        return now.ok ? err(internalError('TrustedClock返回无效时间')) : now;
+      }
+      try {
+        const entry = await prisma.lessonLedgerEntry.create({
+          data: {
+            teacherId,
+            studentId: lesson.studentId,
+            entryType: 'attendance_deduction',
+            lessonDelta: -deductionUnits,
+            lessonId,
+            reasonCiphertext: encryptFieldValue(cipher, `教师确认本次扣课 ${deductionUnits} 次`),
+            createdAtTs: now.value,
+          },
+        });
+        const audit = await createChangelogService(prisma, cipher).recordChange({
+          teacherId, module: 'payments', action: 'create', targetType: 'LessonLedgerEntry', targetId: entry.id,
+          before: null, after: ledgerAudit(entry), source: 'manual',
+        });
+        if (!audit.ok) return err(internalError('课时账本审计写入失败'));
+        return ok(toEntry(entry, cipher));
+      } catch (caught) {
+        if (isUnique(caught)) return err(versionConflict());
+        return err(internalError('课时扣减写入失败'));
+      }
+    },
+
     async recordLessonStatusTransition(input: RecordLessonStatusTransitionInput) {
       const { prisma, clock } = await client();
-      const plan = attendanceTransitionPlan(input);
-      if (!plan.ok) return plan;
+      if (isRootPrismaClient(prisma)) return err(validationError('课次状态流水必须与状态更正放在同一事务中', 'lessonId'));
       // The caller changes status with a compare-and-set in the same
       // transaction. Checking its new state here prevents this helper being
       // used as a free-standing ledger writer.
@@ -145,9 +275,12 @@ export function createLessonLedgerService(
       });
       if (!lesson) return err(notFound('课次不存在'));
       if (lesson.billingExempt) return ok(null);
+      const plan = attendanceTransitionPlan(input);
+      if (!plan.ok) return plan;
       // Older lessons can predate T-017 and are counted by the compatibility
       // projection. They have no deduction entry to reverse, so changing one
       // to absent must not invent a positive ledger balance.
+      let transition = plan.value;
       if (plan.value.entryType === 'attendance_reversal') {
         const priorDelta = await prisma.lessonLedgerEntry.aggregate({
           where: {
@@ -158,6 +291,11 @@ export function createLessonLedgerService(
           _sum: { lessonDelta: true },
         });
         if ((priorDelta._sum.lessonDelta ?? 0) >= 0) return ok(null);
+        const reversalUnits = -(priorDelta._sum.lessonDelta ?? 0);
+        if (!Number.isSafeInteger(reversalUnits) || reversalUnits > 2_147_483_647) {
+          return err(validationError('原扣课记录超出可回退范围，请人工核对课时账本', 'lessonId'));
+        }
+        transition = { ...plan.value, lessonDelta: reversalUnits, reason: `课次状态由完成改为缺席，回退 ${reversalUnits} 课时` };
       }
       const now = await clock.now();
       if (!now.ok || !(now.value instanceof Date) || Number.isNaN(now.value.getTime())) {
@@ -168,10 +306,10 @@ export function createLessonLedgerService(
           data: {
             teacherId: input.teacherId,
             studentId: lesson.studentId,
-            entryType: plan.value.entryType,
-            lessonDelta: plan.value.lessonDelta,
+            entryType: transition.entryType,
+            lessonDelta: transition.lessonDelta,
             lessonId: lesson.id,
-            reasonCiphertext: encryptFieldValue(cipher, input.reason ?? plan.value.reason),
+            reasonCiphertext: encryptFieldValue(cipher, input.reason ?? transition.reason),
             statusCorrectionConfirmationId: input.statusCorrectionConfirmationId ?? null,
             createdAtTs: now.value,
           },
@@ -253,6 +391,8 @@ export function createLessonLedgerService(
           return ok({ confirmation: toConfirmation(confirmation, cipher), balance });
         }
         if (confirmation.status !== 'pending') return err(validationError('该课时调整不能确认', 'confirmationId'));
+        const revision = await advanceStudentLedgerRevision(tx as Prisma.TransactionClient, teacherId, confirmation.studentId);
+        if (!revision.ok) return revision;
         const { clock } = await clientFor(tx);
         const now = await clock.now();
         if (!now.ok || !(now.value instanceof Date) || Number.isNaN(now.value?.getTime())) {
@@ -303,10 +443,6 @@ export function createLessonLedgerService(
   };
 }
 
-async function clientFor(prisma: LedgerPrismaClient) {
-  return { prisma, clock: createDatabaseTrustedClock(prisma) };
-}
-
 /**
  * A service can be injected with an outer TransactionClient. In that case a
  * failed Result must stay an exception so the caller cannot commit partial
@@ -333,92 +469,4 @@ async function transactLedger<T>(
     }
     throw caught;
   }
-}
-
-async function calculateBalanceFor(
-  prisma: LedgerPrismaClient,
-  teacherId: string,
-  studentId: string,
-): Promise<LessonLedgerBalance> {
-  const [entries, legacyPayments, legacyLessons] = await Promise.all([
-    prisma.lessonLedgerEntry.findMany({ where: { teacherId, studentId }, select: { entryType: true, lessonDelta: true } }),
-    prisma.payment.aggregate({ where: { teacherId, studentId, lessonLedgerEntries: { none: {} } }, _sum: { lessonCount: true } }),
-    prisma.lesson.count({ where: { teacherId, studentId, status: 'attended', billingExempt: false,
-      lessonLedgerEntries: { none: {} } } }),
-  ]);
-  const legacyPurchased = legacyPayments._sum.lessonCount ?? 0;
-  const purchased = legacyPurchased + entries.filter((x) => x.entryType === 'purchase').reduce((sum, x) => sum + x.lessonDelta, 0);
-  const attended = legacyLessons - entries
-    .filter((x) => x.entryType === 'attendance_deduction' || x.entryType === 'attendance_reversal')
-    .reduce((sum, x) => sum + x.lessonDelta, 0);
-  const adjustments = entries
-    .filter((x) => !['purchase', 'attendance_deduction', 'attendance_reversal'].includes(x.entryType))
-    .reduce((sum, x) => sum + x.lessonDelta, 0);
-  return { purchased, attended, adjustments, remaining: purchased - attended + adjustments };
-}
-
-function sameAdjustment(row: any, input: CreateLedgerAdjustmentInput, cipher: FieldCipher | undefined) {
-  return row.studentId === input.studentId
-    && row.entryType === input.entryType
-    && row.lessonDelta === input.lessonDelta
-    && decryptFieldValue(cipher, row.reasonCiphertext) === input.reason;
-}
-
-function preparedAdjustment(
-  confirmation: any,
-  balanceBefore: LessonLedgerBalance,
-  cipher: FieldCipher | undefined,
-): PreparedLedgerAdjustmentData {
-  const delta = confirmation.status === 'pending' ? confirmation.lessonDelta : 0;
-  return {
-    confirmation: toConfirmation(confirmation, cipher),
-    balanceBefore,
-    balanceAfter: {
-      ...balanceBefore,
-      adjustments: balanceBefore.adjustments + delta,
-      remaining: balanceBefore.remaining + delta,
-    },
-  };
-}
-
-function validateAdjustment(input: CreateLedgerAdjustmentInput) {
-  if (!input.studentId?.trim()) return err(validationError('studentId 必填', 'studentId'));
-  if (!input.clientRequestId?.trim()) return err(validationError('clientRequestId 必填', 'clientRequestId'));
-  if (!input.reason?.trim()) return err(validationError('调整原因必填', 'reason'));
-  if (
-    !Number.isSafeInteger(input.lessonDelta)
-    || input.lessonDelta === 0
-    || input.lessonDelta < -2_147_483_648
-    || input.lessonDelta > 2_147_483_647
-  ) return err(validationError('课时调整必须是非零整数', 'lessonDelta'));
-  if (!['refund', 'gift', 'manual_adjustment'].includes(input.entryType)) return err(validationError('不支持的账本类型', 'entryType'));
-  if (input.entryType === 'refund' && input.lessonDelta >= 0) return err(validationError('退款课时必须为负数', 'lessonDelta'));
-  if (input.entryType === 'gift' && input.lessonDelta <= 0) return err(validationError('赠课课时必须为正数', 'lessonDelta'));
-  return ok(true);
-}
-
-function isUnique(error: unknown) {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
-}
-
-function ledgerAudit(entry: { studentId: string; entryType: string; lessonDelta: number; paymentId?: string | null; lessonId?: string | null; adjustmentConfirmationId?: string | null; statusCorrectionConfirmationId?: string | null }) {
-  return { studentId: entry.studentId, entryType: entry.entryType, lessonDelta: entry.lessonDelta, paymentId: entry.paymentId ?? null, lessonId: entry.lessonId ?? null, adjustmentConfirmationId: entry.adjustmentConfirmationId ?? null, statusCorrectionConfirmationId: entry.statusCorrectionConfirmationId ?? null };
-}
-
-function attendanceTransitionPlan(input: RecordLessonStatusTransitionInput) {
-  if (input.fromStatus === 'attended' && input.toStatus === 'absent') {
-    return ok({ entryType: 'attendance_reversal' as const, lessonDelta: 1, reason: '课次状态由完成改为缺席，回退 1 课时' });
-  }
-  if (input.fromStatus === 'absent' && input.toStatus === 'attended') {
-    return ok({ entryType: 'attendance_deduction' as const, lessonDelta: -1, reason: '课次状态由缺席改为完成，补扣 1 课时' });
-  }
-  return err(validationError('课次状态账本只接受完成与缺席之间的更正', 'status'));
-}
-
-function toEntry(row: any, cipher: FieldCipher | undefined): LessonLedgerEntryData {
-  return { id: row.id, teacherId: row.teacherId, studentId: row.studentId, entryType: row.entryType, lessonDelta: row.lessonDelta, amount: row.amount ?? null, reason: row.reasonCiphertext == null ? null : decryptFieldValue(cipher, row.reasonCiphertext), paymentId: row.paymentId ?? null, lessonId: row.lessonId ?? null, adjustmentConfirmationId: row.adjustmentConfirmationId ?? null, statusCorrectionConfirmationId: row.statusCorrectionConfirmationId ?? null, clientRequestId: row.clientRequestId ?? null, createdAt: row.createdAtTs };
-}
-
-function toConfirmation(row: any, cipher: FieldCipher | undefined): LedgerAdjustmentConfirmationData {
-  return { id: row.id, teacherId: row.teacherId, studentId: row.studentId, entryType: row.entryType, lessonDelta: row.lessonDelta, reason: decryptFieldValue(cipher, row.reasonCiphertext), clientRequestId: row.clientRequestId, status: row.status, confirmedAt: row.confirmedAtTs ?? null, createdAt: row.createdAtTs, updatedAt: row.updatedAtTs, entry: row.ledgerEntry ? toEntry(row.ledgerEntry, cipher) : null };
 }

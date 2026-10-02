@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createDshBudgetBridge, type DshBudgetService } from '../../../src/app/teaching-runtime/dsh-budget-bridge.js';
+import { boundedTextRequest, budgetedStream, createHostBudgetBridge, settledUsage } from '../../../../../scripts/dsh-host-budget.js';
+import type { DshHostBudgetCall, DshHostRunRequest } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
+
+const policy = { model: 'synthetic-only', version: 1, maxInputTokens: 10000, maxOutputTokens: 800 };
+const request: DshHostRunRequest = { sessionId: 'session-a', executionId: 'execution-a', sessionRoot: '/synthetic',
+  resume: false, message: '查询资料', model: policy.model, tools: [], history: [], budget: policy };
+const options = { provider: 'deepseek-official', model: policy.model, maxTokens: policy.maxOutputTokens,
+  messages: [{ role: 'user', content: [{ type: 'text', text: '查询资料' }] }] };
+const serialize = (value: unknown) => value;
+const call = (type: DshHostBudgetCall['type'], callId: number, usage?: DshHostBudgetCall['usage']) => ({ type, callId,
+  sessionId: request.sessionId, executionId: request.executionId, ...(type === 'budget_settle' ? { usage } : {}) });
+async function collect(stream: AsyncIterable<unknown>) { const chunks = []; for await (const chunk of stream) chunks.push(chunk); return chunks; }
+function fixture() {
+  const reserve = vi.fn(async () => ({})); const settle = vi.fn(async () => ({ state: 'reported' }));
+  const parent = createDshBudgetBridge({ service: { reserve, settle } as unknown as DshBudgetService,
+    teacherId: 'teacher-a', sessionId: request.sessionId, executionId: request.executionId, policy });
+  const frames: DshHostBudgetCall[] = [];
+  const host = createHostBudgetBridge(request, frame => {
+    frames.push(frame);
+    void parent.handle(frame as unknown as Record<string, unknown>).then(response => host.receive(response), () => host.fail());
+  });
+  return { parent, host, reserve, settle, frames };
+}
+const usage = { inputTokens: 20, cacheReadTokens: 80, outputTokens: 30, reasoningTokens: 25, totalTokens: 130 };
+
+describe('per-provider-call durable budget bridge', () => {
+  it('does not enter the actual stream until reservation acknowledgement and settles cached input once', async () => {
+    const f = fixture(); let allow!: () => void;
+    f.reserve.mockImplementationOnce(() => new Promise(resolve => { allow = () => resolve({}); }));
+    const next = vi.fn(async function* () { yield { type: 'usage', usage }; yield { type: 'finish', reason: { kind: 'stop' } }; });
+    const running = collect(budgetedStream(policy, f.host, serialize)(options, next));
+    await vi.waitFor(() => expect(f.reserve).toHaveBeenCalledTimes(1)); expect(next).not.toHaveBeenCalled(); allow();
+    await running;
+    expect(f.settle).toHaveBeenCalledWith(f.reserve.mock.calls[0][0].id, 'teacher-a', { promptTokens: 100, completionTokens: 30 });
+    expect(f.frames.map(frame => frame.type)).toEqual(['budget_reserve', 'budget_settle']);
+  });
+  it('assigns a new reservation to each attempt and across resumed host invocations', async () => {
+    const f = fixture(); const next = async function* () { yield { type: 'finish', reason: { kind: 'error' } }; };
+    await collect(budgetedStream(policy, f.host, serialize)(options, next));
+    await collect(budgetedStream(policy, f.host, serialize)(options, next));
+    const another = fixture(); await collect(budgetedStream(policy, another.host, serialize)(options, next));
+    const ids = [...f.reserve.mock.calls, ...another.reserve.mock.calls].map(([entry]) => entry.id);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids[0]).toMatch(/:1$/); expect(ids[1]).toMatch(/:2$/);
+    expect(f.settle.mock.calls.every(args => args[2] === null)).toBe(true);
+  });
+  it.each(['missing', 'throw', 'cancelled', 'mismatch', 'post-finish', 'duplicate-usage'])('holds the full reserve for %s usage/outcome', async kind => {
+    const f = fixture(); const controller = new AbortController();
+    const stream = budgetedStream(policy, f.host, serialize)({ ...options, signal: controller.signal }, async function* () {
+      if (kind !== 'missing') yield { type: 'usage', usage: kind === 'mismatch' ? { ...usage, totalTokens: 1 } : usage };
+      if (kind === 'duplicate-usage') yield { type: 'usage', usage };
+      if (kind === 'throw') throw new Error('provider interrupted');
+      if (kind === 'cancelled') controller.abort();
+      yield { type: 'finish', reason: { kind: 'stop' } };
+      if (kind === 'post-finish') yield { type: 'text-delta', text: 'late' };
+    });
+    if (kind === 'throw') await expect(collect(stream)).rejects.toThrow('provider interrupted'); else await collect(stream);
+    expect(f.settle).toHaveBeenCalledWith(expect.any(String), 'teacher-a', null);
+  });
+  it('does not call or reserve a model for oversized input, hidden image blocks, or a forged cap', async () => {
+    const f = fixture(); const next = vi.fn(async function* () {});
+    const over = { ...options, messages: [{ role: 'user', content: [{ type: 'text', text: '字'.repeat(10000) }] }] };
+    await expect(collect(budgetedStream(policy, f.host, serialize)(over, next))).rejects.toThrow('DSH_BUDGET_INPUT_TOO_LARGE');
+    expect(f.reserve).not.toHaveBeenCalled(); expect(next).not.toHaveBeenCalled();
+    expect(over.messages[0].content[0].text.length).toBe(10000);
+    expect(() => boundedTextRequest({ ...options, maxTokens: 5000 }, policy, serialize)).toThrow();
+    expect(() => boundedTextRequest({ ...options, messages: [{ content: [{ type: 'tool-result', content: [{ type: 'image' }] }] }] }, policy, serialize)).toThrow();
+  });
+  it('blocks later calls when reserve or settlement fails and never exposes failure internals to the host', async () => {
+    const f = fixture(); f.settle.mockRejectedValueOnce(new Error('synthetic-db-password'));
+    const next = vi.fn(async function* () { yield { type: 'usage', usage }; yield { type: 'finish', reason: { kind: 'stop' } }; });
+    await expect(collect(budgetedStream(policy, f.host, serialize)(options, next))).rejects.toThrow('DSH_BUDGET_UNAVAILABLE');
+    await expect(collect(budgetedStream(policy, f.host, serialize)(options, next))).rejects.toThrow('DSH_BUDGET_UNAVAILABLE');
+    expect(f.reserve).toHaveBeenCalledTimes(1); expect(next).toHaveBeenCalledTimes(1); expect(f.parent.pending).toBe(true);
+  });
+  it('rejects identity forgery and duplicate/out-of-order budget frames', async () => {
+    const f = fixture();
+    await expect(f.parent.handle({ ...call('budget_reserve', 1), teacherId: 'teacher-b' })).rejects.toThrow();
+    expect(f.reserve).not.toHaveBeenCalled();
+    const valid = fixture(); await valid.parent.handle(call('budget_reserve', 1));
+    await expect(valid.parent.handle(call('budget_reserve', 1))).rejects.toThrow();
+    expect(valid.reserve).toHaveBeenCalledTimes(1); expect(valid.settle).not.toHaveBeenCalled();
+  });
+  it('stops all later requests from this host immediately after an overrun is reported', async () => {
+    const f = fixture(); f.settle.mockResolvedValueOnce({ state: 'overrun' });
+    await f.parent.handle(call('budget_reserve', 1));
+    await expect(f.parent.handle(call('budget_settle', 1, { promptTokens: 10001, completionTokens: 20 }))).rejects.toThrow('超出本次预占');
+    await expect(f.parent.handle(call('budget_reserve', 2))).rejects.toThrow();
+    expect(f.reserve).toHaveBeenCalledTimes(1);
+    expect(f.parent.pending).toBe(false);
+    expect(f.parent.usage).toMatchObject({ modelCalls: 1, inputTokens: 10001, outputTokens: 20, usageStatus: 'reported' });
+  });
+  it('retains an earlier unknown call when a later call settles precisely', async () => {
+    const f = fixture(); expect(f.parent.usage).toBeNull();
+    await f.parent.handle(call('budget_reserve', 1));
+    f.settle.mockResolvedValueOnce({ state: 'unknown' }); await f.parent.handle(call('budget_settle', 1, null));
+    await f.parent.handle(call('budget_reserve', 2)); await f.parent.handle(call('budget_settle', 2, { promptTokens: 3, completionTokens: 2 }));
+    expect(f.parent.pending).toBe(false);
+    expect(f.parent.usage).toMatchObject({ modelCalls: null, inputTokens: null, outputTokens: null, usageStatus: 'unknown' });
+  });
+  it('requires exact authoritative totals and does not double-count reasoning', () => {
+    expect(settledUsage(usage)).toEqual({ promptTokens: 100, completionTokens: 30 });
+    expect(settledUsage({ ...usage, totalTokens: undefined })).toBeNull();
+    expect(settledUsage({ ...usage, inputTokens: -1 })).toBeNull();
+  });
+});

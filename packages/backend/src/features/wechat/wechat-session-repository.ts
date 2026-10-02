@@ -9,6 +9,7 @@ export interface WechatSessionRepository {
   remove(teacherId: string): Promise<Result<void, CommonError>>;
   list(): Promise<Array<{ teacherId: string; session: IlinkSession }>>;
   hasBinding(teacherId: string): Promise<boolean>;
+  getBindingId(teacherId: string): Promise<string | null>;
 }
 /** Credentials are encrypted at rest and never returned through the identity DTO. */
 export function createWechatSessionRepository(prisma: PrismaClient, cipher: FieldCipher): WechatSessionRepository {
@@ -53,5 +54,9 @@ export function createWechatSessionRepository(prisma: PrismaClient, cipher: Fiel
       });
     },
     async hasBinding(teacherId) { return !!await prisma.channelIdentity.findFirst({ where: { teacherId, platform: 'wechat', teacher: { status: 'active' } }, select: { id: true } }); },
+    async getBindingId(teacherId) {
+      const row = await prisma.channelIdentity.findFirst({ where: { teacherId, platform: 'wechat', teacher: { status: 'active' } }, select: { id: true } });
+      return row?.id ?? null;
+    },
   };
 }

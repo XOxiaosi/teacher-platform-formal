@@ -8,6 +8,9 @@ import { TeacherDetailPage } from '../pages/TeacherDetailPage';
 import { FeedbackBoardPage } from '../pages/FeedbackBoardPage';
 import { AdminUsagePage } from '../pages/AdminUsagePage';
 import { HealthPage } from '../pages/HealthPage';
+import { AdminBootstrapPage } from '../pages/AdminBootstrapPage';
+import { AdminAcceptInvitationPage } from '../pages/AdminAcceptInvitationPage';
+import { AdminIdentitiesPage } from '../pages/AdminIdentitiesPage';
 
 /**
  * 后台管理根组件（packages/admin，state-based 路由，与教师端同风格无 react-router）。
@@ -30,8 +33,9 @@ type AdminRoute =
   | { kind: 'teacher-detail'; teacherId: string };
 
 function AdminAppContent() {
-  const { status } = useAdminAuth();
+  const { status, role, bootstrapRequired } = useAdminAuth();
   const [route, setRoute] = useState<AdminRoute>({ kind: 'page', page: 'overview' });
+  const invitationToken = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('invite');
 
   const navigate = (page: AdminNavItem['key']) => setRoute({ kind: 'page', page });
 
@@ -61,6 +65,15 @@ function AdminAppContent() {
     );
   }
 
+  if (status === 'authed' && bootstrapRequired) return <AdminBootstrapPage />;
+
+  if (status === 'anon' && invitationToken) {
+    return <AdminAcceptInvitationPage token={invitationToken} onGoToLogin={() => {
+      window.history.replaceState(null, '', window.location.pathname);
+      setRoute({ kind: 'login' });
+    }} />;
+  }
+
   if (status === 'anon' || route.kind === 'login') {
     return <AdminLoginPage onSuccess={() => setRoute({ kind: 'page', page: 'overview' })} />;
   }
@@ -85,6 +98,7 @@ function AdminAppContent() {
       {route.page === 'feedback' ? <FeedbackBoardPage /> : null}
       {route.page === 'usage' ? <AdminUsagePage /> : null}
       {route.page === 'health' ? <HealthPage /> : null}
+      {route.page === 'identities' && role === 'platform_owner' ? <AdminIdentitiesPage /> : null}
     </AdminShell>
   );
 }

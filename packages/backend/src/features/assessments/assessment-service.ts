@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { Prisma } from '@prisma/client';
-import { ok, err, notFound, validationError, internalError } from '@teacher-platform/contracts';
+import { ok, err, notFound, validationError, internalError, versionConflict } from '@teacher-platform/contracts';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import {
   createFieldCipherFromEnv,
@@ -26,6 +26,8 @@ import type {
 } from './types.js';
 
 type AssessmentPrismaClient = PrismaClient | Prisma.TransactionClient;
+
+class AssessmentRecordChangedError extends Error {}
 
 function assessmentMutationError(error: unknown, fallbackMessage: string) {
   if (
@@ -150,7 +152,7 @@ export function createAssessmentService(
     async correctScoreRecord(input: CorrectScoreRecordInput) {
       const prisma = await getClient();
       const oldRecord = await prisma.studentRecord.findFirst({
-        where: { id: input.oldRecordId, teacherId: input.teacherId },
+        where: { id: input.oldRecordId, teacherId: input.teacherId, redactedAtTs: null },
       });
       if (!oldRecord) return err(notFound('成绩记录不存在'));
       if (oldRecord.category !== 'assessment') {
@@ -165,9 +167,23 @@ export function createAssessmentService(
 
       const now = await requireTrustedNow(prisma);
       if (!now.ok) return now;
+      const correctedAt = new Date(Math.max(now.value.getTime(), oldRecord.updatedAtTs.getTime() + 1));
 
       try {
         const created = await (prisma as PrismaClient).$transaction(async (tx) => {
+          const changed = await tx.studentRecord.updateMany({
+            where: {
+              id: input.oldRecordId,
+              teacherId: input.teacherId,
+              studentId: oldRecord.studentId,
+              updatedAtTs: oldRecord.updatedAtTs,
+              reviewStatus: oldRecord.reviewStatus,
+              redactedAtTs: null,
+            },
+            data: { reviewStatus: 'superseded', updatedAtTs: correctedAt },
+          });
+          if (changed.count !== 1) throw new AssessmentRecordChangedError();
+
           const newRecord = await createScoreRecordInternal(
             tx,
             {
@@ -184,16 +200,11 @@ export function createAssessmentService(
               sourceText: input.sourceText,
               summaryOverride: input.summaryOverride,
             },
-            now.value,
+            correctedAt,
             input.oldRecordId,
             cipher,
             changelogFactory,
           );
-
-          await tx.studentRecord.update({
-            where: { id: input.oldRecordId },
-            data: { reviewStatus: 'superseded', updatedAtTs: now.value },
-          });
           await requireChangelogWrite(changelogFactory(tx).recordChange({
             teacherId: input.teacherId,
             module: 'student-records',
@@ -210,6 +221,7 @@ export function createAssessmentService(
 
         return ok(created);
       } catch (error) {
+        if (error instanceof AssessmentRecordChangedError) return err(versionConflict());
         return err(assessmentMutationError(error, '纠正成绩记录失败'));
       }
     },
@@ -228,6 +240,7 @@ export function createAssessmentService(
         teacherId: input.teacherId,
         studentId: input.studentId,
         category: 'assessment',
+        redactedAtTs: null,
       };
       const skip = (page - 1) * pageSize;
 
@@ -264,7 +277,7 @@ export function createAssessmentService(
     async getOwnedDetail(input: GetOwnedDetailInput) {
       const prisma = await getClient();
       const record = await prisma.studentRecord.findFirst({
-        where: { id: input.studentRecordId, teacherId: input.teacherId },
+        where: { id: input.studentRecordId, teacherId: input.teacherId, redactedAtTs: null },
         select: { id: true },
       });
       if (!record) return err(notFound('成绩记录不存在'));

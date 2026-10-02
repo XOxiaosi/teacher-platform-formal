@@ -97,6 +97,8 @@ export interface CreateRecordInput {
   studentId: string;
   category: StudentRecordCategory;
   summary: string;
+  /** Exact teacher-authored input kept as immutable source evidence for manual entries. */
+  originalText?: string;
   occurredAt?: Date;
   sourceRecordId?: string;
   structuredData?: Record<string, unknown>;
@@ -146,6 +148,36 @@ export interface SupersedeRecordInput {
   };
 }
 
+// ---- 修订正式学生记录：输入 ----
+export interface UpdateRecordInput {
+  teacherId: string;
+  studentId: string;
+  recordId: string;
+  expectedUpdatedAt: string;
+  category?: StudentRecordCategory;
+  summary?: string;
+  occurredAt?: Date;
+  structuredData?: Record<string, unknown> | null;
+  importance?: Importance;
+}
+
+// ---- 删除正式记录：输入 / 回执 ----
+export interface DeleteRecordInput {
+  teacherId: string;
+  studentId: string;
+  recordId: string;
+  expectedUpdatedAt: string;
+  idempotencyKey: string;
+}
+
+export interface DeleteRecordData {
+  recordId: string;
+  studentId: string;
+  redactedAt: string;
+  redactedRecordIds: string[];
+  replayed: boolean;
+}
+
 // ---- 学生记录数据（与 Prisma 模型对应） ----
 export interface StudentRecordData {
   id: string;
@@ -173,5 +205,7 @@ export interface StudentRecordsService {
     input: ListRecordsByStudentInput,
   ): Promise<Result<{ items: StudentRecordData[]; total: number }, CommonError>>;
   reviewRecord(input: ReviewRecordInput): Promise<Result<StudentRecordData, CommonError>>;
+  updateRecord(input: UpdateRecordInput): Promise<Result<StudentRecordData, CommonError>>;
   supersedeRecord(input: SupersedeRecordInput): Promise<Result<StudentRecordData, CommonError>>;
+  deleteRecord(input: DeleteRecordInput): Promise<Result<DeleteRecordData, CommonError>>;
 }

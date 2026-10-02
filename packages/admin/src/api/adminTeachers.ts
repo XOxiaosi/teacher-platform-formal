@@ -55,6 +55,7 @@ export interface AdminTeacherAggregates {
 
 export interface AdminTeacherDetail {
   teacher: AdminTeacherListItem;
+  capabilities?: { businessMetrics: boolean; backup: boolean; restore: boolean };
   /** 单库聚合 5s 超时 → 返回部分指标并标记 degraded（设计 §2.1） */
   aggregates: AdminTeacherAggregates | null;
   degraded: boolean;

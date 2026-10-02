@@ -13,6 +13,7 @@ export interface AuthContextValue {
   displayName: string | null;
   error: string | null;
   refresh: () => Promise<void>;
+  syncDisplayNameFromSavedProfile: (profile: { id: string; displayName: string }) => boolean;
   logout: () => Promise<void>;
 }
 
@@ -23,6 +24,7 @@ const ANON_CONTEXT: AuthContextValue = {
   displayName: null,
   error: null,
   refresh: async () => undefined,
+  syncDisplayNameFromSavedProfile: () => false,
   logout: async () => undefined,
 };
 
@@ -67,6 +69,15 @@ export function TeacherProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const syncDisplayNameFromSavedProfile = useCallback((profile: { id: string; displayName: string }) => {
+    const current = identityRef.current;
+    if (!mountedRef.current || !current || current.teacherId !== profile.id) return false;
+    const nextIdentity = { ...current, displayName: profile.displayName };
+    identityRef.current = nextIdentity;
+    setIdentity(nextIdentity);
+    return true;
+  }, []);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -105,6 +116,7 @@ export function TeacherProvider({ children }: { children: ReactNode }) {
     displayName: status === 'authed' && identity ? identity.displayName : null,
     error,
     refresh,
+    syncDisplayNameFromSavedProfile,
     logout: handleLogout,
   };
 

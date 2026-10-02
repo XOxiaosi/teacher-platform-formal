@@ -1,4 +1,12 @@
 import { apiRequest, ApiError } from './client';
+import type { FeedbackHistory, SavedFeedback } from '../contracts/feedback-lifecycle';
+export type { FeedbackHistory, FeedbackHistorySnapshot, SavedFeedback } from '../contracts/feedback-lifecycle';
+export function getFeedbackHistory(teacherId: string, feedbackId: string, page = 1): Promise<FeedbackHistory> {
+  return apiRequest(`/feedback/${encodeURIComponent(feedbackId)}/history?page=${page}`, { method: 'GET', teacherId });
+}
+export function changeFeedbackStatus(teacherId: string, feedbackId: string, body: { clientRequestId: string; expectedUpdatedAt: string; status: 'reviewed' | 'sent' | 'archived'; sentAt?: string }): Promise<unknown> {
+  return apiRequest(`/feedback/${encodeURIComponent(feedbackId)}/status`, { method: 'POST', teacherId, body });
+}
 import type {
   EditReceipt,
   EditRequest,
@@ -77,23 +85,6 @@ export function updateFeedbackContent(
 }
 
 // ---- 保存与列表 ----
-
-export interface SavedFeedback {
-  id: string;
-  teacherId: string;
-  studentId: string;
-  lessonId: string | null;
-  title: string;
-  content: string;
-  status: 'draft' | 'reviewed' | 'sent' | 'archived';
-  channel: string | null;
-  parentName: string | null;
-  sentAt: string | null;
-  moderationFlagged: boolean | null;
-  moderationReasons: string[] | null;
-  createdAt: string;
-  updatedAt: string;
-}
 
 export interface FeedbackSnapshotData {
   feedbackId: string;

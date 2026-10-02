@@ -1,0 +1,6 @@
+{
+  "pages": ["pages/connect/index", "pages/workspace/index"],
+  "window": { "navigationBarTitleText": "教师工作平台", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black", "backgroundColor": "#f5f7f6" },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

@@ -1,10 +1,13 @@
 import { ok, err, internalError, type CommonError, type Result } from '@teacher-platform/contracts';
 import type { TrustedClock } from '../../shared/trusted-clock/index.js';
+import type { createWechatMediaReceiver } from './ilink-media.js';
 interface ConversationCreator {
   createConversation(input: { teacherId: string }): Promise<Result<{ id: string }, CommonError>>;
+  getOrCreateCurrentConversation?(input: { teacherId: string }): Promise<Result<{ id: string }, CommonError>>;
 }
 
 interface AgentConversePort {
+  recordMaterial?(input: { teacherId: string; conversationId: string; clientRequestId: string; message: string; reply: string; assetIds: string[] }): Promise<Result<{ reply: string }, CommonError>>;
   execute(input: {
     teacherId: string;
     conversationId: string;
@@ -50,6 +53,12 @@ export function createWechatConversationResolver(options: {
     teacherId: string;
     externalConversationId: string;
   }) {
+    // Formal web and WeChat use one durable current conversation. Historical
+    // channel mappings remain intact for audit and are never silently migrated.
+    if (runtimeOwner === 'dsh-v1' && conversationService.getOrCreateCurrentConversation) {
+      const current = await conversationService.getOrCreateCurrentConversation({ teacherId: input.teacherId });
+      return current.ok ? ok(current.value.id) : current;
+    }
     // 1. 查映射：外部会话 → 平台 Conversation（复用；多发送方各自独立会话）
     const found = await channelConversations.findMapping({
       channel: 'wechat',
@@ -118,6 +127,7 @@ export interface CreateWechatAgentLoopOptions {
   agentConverse: AgentConversePort;
   conversationResolver: WechatConversationResolver;
   confirmationCommands?: WechatConfirmationCommandPort;
+  mediaReceiver?: ReturnType<typeof createWechatMediaReceiver>;
   /** worker 在 HTTP 请求外运行：装配线注入教师库上下文（缺省透传）。 */
   runInTeacherContext?: <T>(teacherId: string, fn: () => Promise<T>) => Promise<T>;
 }
@@ -137,6 +147,13 @@ export function createWechatAgentLoop(options: CreateWechatAgentLoopOptions): We
           externalConversationId: message.fromExternalUserId,
         });
         if (!conversation.ok) return conversation;
+        if (message.messageType === 'media') {
+          if (!options.mediaReceiver || !options.agentConverse.recordMaterial) return ok({ reply: '微信材料接收暂不可用，图片和语音尚未识别或保存。请保留原件，并在网页提交或补充文字继续。' });
+          const received = await options.mediaReceiver.receive(teacherId, message);
+          if (!received.ok) return received;
+          return options.agentConverse.recordMaterial({ teacherId, conversationId: conversation.value,
+            clientRequestId: deriveClientRequestId(message.externalMessageId, botId), ...received.value });
+        }
         const command = message.messageType === 'text' ? message.text.trim().match(/^(待确认|确认|查看)(?:\s+([A-Za-z0-9_-]{8,128}))?$/u) : null;
         if (command) {
           if (command[1] === '待确认') {
@@ -194,14 +211,17 @@ export function channelMessageRowToInbound(row: {
   fromExternalUserId: string;
   toExternalUserId: string | null;
   contentText: string;
+  contentType?: string;
+  channelIdentityId?: string | null;
 }): NormalizedInboundMessage {
   return {
     channel: 'wechat',
     externalMessageId: row.externalMessageId,
     fromExternalUserId: row.fromExternalUserId,
+    ...(row.channelIdentityId ? { channelIdentityId: row.channelIdentityId } : {}),
     ...(row.toExternalUserId ? { toExternalUserId: row.toExternalUserId } : {}),
     conversationType: 'private',
-    messageType: 'text',
+    messageType: row.contentType === 'media' ? 'media' : 'text',
     text: row.contentText,
   };
 }

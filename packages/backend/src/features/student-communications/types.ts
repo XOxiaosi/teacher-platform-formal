@@ -49,6 +49,8 @@ export interface StudentRecordData {
 
 // ---- 创建家长沟通记录：输入 ----
 export interface CreateCommunicationRecordInput {
+  clientRequestId?: string;
+  relatedRecordId?: string;
   teacherId: string;
   studentId: string;
   occurredAt?: Date;
@@ -68,6 +70,7 @@ export interface CreateCommunicationRecordInput {
 
 // ---- 更新家长沟通明细：输入 ----
 export interface UpdateCommunicationDetailInput {
+  expectedUpdatedAt?: Date;
   teacherId: string;
   studentId: string;
   recordId: string;
@@ -92,6 +95,7 @@ export interface GetOwnedDetailInput {
 
 // ---- 接口契约 ----
 export interface CommunicationService {
+  listRecords(input: { teacherId: string; studentId: string; page?: number }): Promise<Result<{ items: { record: StudentRecordData; detail: CommunicationDetailData }[]; total: number }, CommonError>>;
   createCommunicationRecord(
     input: CreateCommunicationRecordInput,
   ): Promise<Result<{ record: StudentRecordData; detail: CommunicationDetailData }, CommonError>>;

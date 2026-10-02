@@ -1,16 +1,21 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceSupport } from './WorkspaceSupport';
 import type { PreviewActions } from './PreviewApp';
 import { createDemoData } from './data';
 
-function Harness({ connected = false }: { connected?: boolean }) {
+function Harness({ connected = false, connectedTeachingPreferences, connectedSupportFeedback }: {
+  connected?: boolean;
+  connectedTeachingPreferences?: ReactNode;
+  connectedSupportFeedback?: ReactNode;
+}) {
   const [data, setData] = useState(createDemoData);
   const [ui, setUi] = useState<Record<string, unknown>>({});
   const [visible, setVisible] = useState(true);
   const actions: PreviewActions = { connected, data, setData, ui, setUi, open: vi.fn(), close: vi.fn(), toast: vi.fn(), complete: vi.fn(), saveSchedule: vi.fn(), cancelSchedule: vi.fn(), saveRule: vi.fn(), replaceRuleFrom: vi.fn(), setRuleEnabled: vi.fn(), addPayment: vi.fn() };
-  return <><button onClick={() => setVisible(!visible)}>切换页面</button>{visible && <WorkspaceSupport actions={actions} />}</>;
+  return <><button onClick={() => setVisible(!visible)}>切换页面</button>{visible && <WorkspaceSupport actions={actions}
+    connectedTeachingPreferences={connectedTeachingPreferences} connectedSupportFeedback={connectedSupportFeedback} />}</>;
 }
 
 describe('WorkspaceSupport', () => {
@@ -41,11 +46,10 @@ describe('WorkspaceSupport', () => {
     fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
     expect(screen.getByLabelText('具体情况')).toHaveValue('保存后尚未显示。');
   });
-  it('does not offer simulated writes in a connected workspace', () => {
-    render(<Harness connected />);
-    fireEvent.click(screen.getByText('记录一个使用问题'));
-    expect(screen.getByText(/教学偏好管理接口尚未接入/)).toBeInTheDocument();
-    expect(screen.getByText(/问题反馈服务尚未接入/)).toBeInTheDocument();
+  it('renders formal settings content only through supplied slots', () => {
+    render(<Harness connected connectedTeachingPreferences={<div>正式教学偏好界面</div>} connectedSupportFeedback={<div>正式问题反馈界面</div>} />);
+    expect(screen.getByText('正式教学偏好界面')).toBeInTheDocument();
+    expect(screen.getByText('正式问题反馈界面')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '保存演示偏好' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('问题标题')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '打开微信连接 →' })).toHaveAttribute('href', '#/settings/wechat');

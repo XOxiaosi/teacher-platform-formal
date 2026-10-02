@@ -12,6 +12,7 @@ import {
   type IlinkHttpClient,
 } from './ilink-transport.js';
 import type { NormalizedInboundMessage, WechatDriverStatus, WechatProviderDriver } from './types.js';
+import { extractIlinkMedia } from './ilink-media.js';
 
 /**
  * iLink 入站长轮询驱动（W0 协议冻结，对齐 openhanako `lib/bridge/wechat-adapter.ts` pollLoop）。
@@ -82,16 +83,17 @@ function readString(value: unknown): string | undefined {
  */
 export function extractIlinkText(itemList: unknown): string {
   if (!Array.isArray(itemList)) return '';
+  const fragments: string[] = [];
   for (const item of itemList) {
     if (!isRecord(item)) continue;
     if (item.type === ILINK_ITEM_TYPE_TEXT && isRecord(item.text_item) && typeof item.text_item.text === 'string') {
-      return item.text_item.text;
+      fragments.push(item.text_item.text);
     }
     if (item.type === ILINK_ITEM_TYPE_VOICE && isRecord(item.voice_item) && typeof item.voice_item.text === 'string') {
-      return item.voice_item.text;
+      fragments.push(item.voice_item.text);
     }
   }
-  return '';
+  return fragments.join('\n');
 }
 
 /**
@@ -100,13 +102,15 @@ export function extractIlinkText(itemList: unknown): string {
  * 全部可哈希组件为空 → undefined（无 ID 且无内容，无法判定重投）。
  */
 export function deriveIlinkExternalMessageId(msg: Record<string, unknown>): string | undefined {
-  const stableId = readString(msg.msg_id) ?? readString(msg.message_id) ?? readString(msg.client_id);
+  const numericId = typeof msg.message_id === 'number' && Number.isSafeInteger(msg.message_id) ? String(msg.message_id) : undefined;
+  const stableId = readString(msg.msg_id) ?? readString(msg.message_id) ?? numericId ?? readString(msg.client_id);
   if (stableId) return stableId;
   const parts = [
     msg.from_user_id ?? '',
     msg.to_user_id ?? '',
-    msg.create_time ?? msg.ts ?? '',
+    msg.create_time_ms ?? msg.create_time ?? msg.ts ?? '',
     extractIlinkText(msg.item_list),
+    ...(extractIlinkMedia(msg.item_list).length ? [JSON.stringify(extractIlinkMedia(msg.item_list))] : []),
   ];
   if (!parts.some((part) => typeof part === 'string' && part.trim() !== '')) return undefined;
   return createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 32);
@@ -122,7 +126,8 @@ export function parseIlinkInboundMessage(raw: unknown): NormalizedInboundMessage
   if (!externalMessageId) return null;
 
   const text = extractIlinkText(raw.item_list);
-  if (!text) return null; // W0 仅文本（含语音转文字）；图片/文件/视频 → S3 媒体线
+  const media = extractIlinkMedia(raw.item_list);
+  if (!text && !media.length) return null;
 
   const to = readString(raw.to_user_id);
   const message: NormalizedInboundMessage = {
@@ -130,9 +135,10 @@ export function parseIlinkInboundMessage(raw: unknown): NormalizedInboundMessage
     externalMessageId,
     fromExternalUserId: from,
     ...(to ? { toExternalUserId: to } : {}),
-    conversationType: 'private', // iLink 个人号私聊（群聊不在范围，D37 §2）
-    messageType: 'text',
-    text,
+    conversationType: readString(raw.group_id) ? 'group' : 'private',
+    messageType: media.length ? 'media' : 'text',
+    text: media.length ? `微信材料（${media.length} 份，尚未识别）${text ? `\n随附文字或微信转写（待核对）：\n${text}` : ''}` : text,
+    ...(media.length ? { media } : {}),
   };
   const contextToken = readString(raw.context_token);
   if (contextToken) {

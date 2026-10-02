@@ -18,7 +18,7 @@ export type RecurrenceRule = {
 };
 export type Payment = { id: string; studentId: string; amount: number; lessons: number; date: string };
 export type Memo = { id: string; text: string; done: boolean };
-export type Feedback = { id: string; studentId: string; title: string; content: string; updatedAt: string; status?: '草稿' | '已核对' | '已发送' };
+export type Feedback = { id: string; studentId: string; title: string; content: string; updatedAt: string; version?: string; sentAt?: string | null; status?: '草稿' | '已核对' | '已发送' | '已归档' };
 export type CompletionRecord = { id: string; scheduleId: string; studentId: string; date: string; before: number; after: number };
 export type ScheduleRevision = { id: string; scheduleId: string; changedAt: string; before: Schedule; after: Schedule };
 export type DemoData = {

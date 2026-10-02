@@ -63,7 +63,7 @@ export async function createCommunicationRecordInternal(
   const record = await prisma.studentRecord.create({ data: {
     teacherId: input.teacherId, studentId: input.studentId, sourceRecordId: sourceId,
     category: 'parent_communication', occurredAtTs: input.occurredAt ?? now,
-    summary: encryptedSummary, structuredData: Prisma.JsonNull, confidence: 'medium',
+    summary: encryptedSummary, structuredData: input.relatedRecordId ? { relatedRecordId: input.relatedRecordId } : Prisma.JsonNull, confidence: 'medium',
     reviewStatus, visibility, importance: 'normal', supersedesId: null,
     createdAtTs: now, updatedAtTs: now,
   } });
@@ -106,7 +106,7 @@ export async function createCommunicationRecordInternal(
   return { record: toStudentRecordData(record, cipher), detail: toCommunicationDetailData(detail, cipher) };
 }
 
-function toStudentRecordData(record: any, cipher: FieldCipher | undefined): StudentRecordData {
+export function toStudentRecordData(record: any, cipher: FieldCipher | undefined): StudentRecordData {
   return {
     id: record.id, teacherId: record.teacherId, studentId: record.studentId,
     sourceRecordId: record.sourceRecordId, category: record.category,

@@ -98,6 +98,67 @@ export function listStudentRecords(
   });
 }
 
+export interface CreateStudentRecordBody {
+  category: string;
+  summary: string;
+  originalText: string;
+  occurredAt?: string;
+  importance?: 'normal' | 'important' | 'critical';
+}
+
+export function createStudentRecord(
+  teacherId: string,
+  studentId: string,
+  body: CreateStudentRecordBody,
+): Promise<StudentRecordItem> {
+  return apiRequest(`/students/${encodeURIComponent(studentId)}/records`, {
+    method: 'POST', teacherId, body,
+  });
+}
+
+export interface UpdateStudentRecordBody {
+  expectedUpdatedAt: string;
+  category?: string;
+  summary?: string;
+  occurredAt?: string;
+  importance?: 'normal' | 'important' | 'critical';
+}
+
+export function updateStudentRecord(
+  teacherId: string,
+  studentId: string,
+  recordId: string,
+  body: UpdateStudentRecordBody,
+): Promise<StudentRecordItem> {
+  return apiRequest(`/students/${encodeURIComponent(studentId)}/records/${encodeURIComponent(recordId)}`, {
+    method: 'PATCH', teacherId, body,
+  });
+}
+
+export interface DeleteStudentRecordBody {
+  expectedUpdatedAt: string;
+  idempotencyKey: string;
+}
+
+export interface DeleteStudentRecordReceipt {
+  recordId: string;
+  studentId: string;
+  redactedAt: string;
+  redactedRecordIds: string[];
+  replayed: boolean;
+}
+
+export function deleteStudentRecord(
+  teacherId: string,
+  studentId: string,
+  recordId: string,
+  body: DeleteStudentRecordBody,
+): Promise<DeleteStudentRecordReceipt> {
+  return apiRequest(`/students/${encodeURIComponent(studentId)}/records/${encodeURIComponent(recordId)}`, {
+    method: 'DELETE', teacherId, body,
+  });
+}
+
 export function reviewStudentRecord(
   teacherId: string,
   studentId: string,

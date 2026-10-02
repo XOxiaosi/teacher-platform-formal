@@ -304,7 +304,8 @@ describe('PaymentEditor owner CAS', () => {
   });
 
   it('同一expected并发且都已读取before时恰好一胜一冲突', async () => {
-    const { payment } = await createFixture();
+    const { payment, student } = await createFixture();
+    const revisionBefore = await prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } });
     let calls = 0;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -323,13 +324,13 @@ describe('PaymentEditor owner CAS', () => {
         teacherId: TEACHER_A,
         paymentId: payment.id,
         expectedUpdatedAt: payment.updatedAtTs,
-        changes: { amount: 3100 },
+        changes: { amount: 3100, lessonCount: 21 },
       }),
       editor.updatePayment({
         teacherId: TEACHER_A,
         paymentId: payment.id,
         expectedUpdatedAt: payment.updatedAtTs,
-        changes: { amount: 3200 },
+        changes: { amount: 3200, lessonCount: 22 },
       }),
     ]);
 
@@ -339,6 +340,9 @@ describe('PaymentEditor owner CAS', () => {
     ]);
     const persisted = await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
     expect([3100, 3200]).toContain(persisted.amount);
+    expect([21, 22]).toContain(persisted.lessonCount);
     expect(persisted.updatedAtTs).toEqual(NEXT_TOKEN);
+    const revisionAfter = await prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } });
+    expect(revisionAfter.ledgerRevision).toBe(revisionBefore.ledgerRevision + 1);
   });
 });

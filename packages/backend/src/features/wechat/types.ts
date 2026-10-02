@@ -73,7 +73,7 @@ export interface ChannelIdentityService {
   resolveChannelBinding(input: {
     platform: string;
     externalUserId: string;
-  }): Promise<Result<{ teacherId: string; providerChannelId: string | null } | null, CommonError>>;
+  }): Promise<Result<{ teacherId: string; providerChannelId: string | null; channelIdentityId: string } | null, CommonError>>;
   listByTeacher(input: { teacherId: string; platform?: string }): Promise<Result<ChannelIdentityDto[], CommonError>>;
 }
 
@@ -122,23 +122,33 @@ export interface WechatIlinkConfig {
 // ── S2 入站消息（t13，设计 p7-wechat-ilink-design.md §4）──────────────────────
 
 /** 标准化入站消息（供应商无关；业务层只消费本形状，不感知 webhook/长轮询差异）。 */
+export interface WechatMediaItem {
+  kind: 'image' | 'audio' | 'file' | 'video';
+  filename?: string;
+  source: { fullUrl?: string; encryptedQuery?: string; aesKey?: string; imageHexKey?: string };
+}
 export interface NormalizedInboundMessage {
   channel: 'wechat';
   externalMessageId: string;
   fromExternalUserId: string;
+  /** Server-attested binding captured by the active connection, never supplied by the user. */
+  channelIdentityId?: string;
   toExternalUserId?: string;
   conversationType: 'private' | 'group';
-  messageType: 'text';
+  messageType: 'text' | 'media';
   text: string;
+  /** Provider references remain server-side and must never enter model input or logs. */
+  media?: WechatMediaItem[];
   /** provider opaque 上下文，不进模型/工具参数。 */
   replyContext?: unknown;
 }
 
-export type ChannelMessageStatus = 'new' | 'queued' | 'processed' | 'sending' | 'sent' | 'failed';
+export type ChannelMessageStatus = 'new' | 'queued' | 'processing' | 'processed' | 'sending' | 'sent' | 'failed';
 
 export interface ChannelMessageDto {
   id: string;
   teacherId: string | null;
+  channelIdentityId?: string | null;
   channel: string;
   externalMessageId: string;
   fromExternalUserId: string;
@@ -148,6 +158,8 @@ export interface ChannelMessageDto {
   contentText: string;
   status: ChannelMessageStatus;
   errorMsg: string | null;
+  processingStartedAtTs: Date | null;
+  processingLeaseUntilTs: Date | null;
   processedAtTs: Date | null;
   createdAtTs: Date;
 }
@@ -157,19 +169,26 @@ export interface ChannelMessageService {
   /** claim：插入 status=new；同 externalMessageId 已存在 → duplicate=true（不重复落行）。 */
   claim(input: {
     channel: string;
+    teacherId?: string;
     externalMessageId: string;
     fromExternalUserId: string;
+    channelIdentityId?: string;
     toExternalUserId?: string;
     contentType?: string;
     contentText: string;
   }): Promise<Result<{ row: ChannelMessageDto; duplicate: boolean }, CommonError>>;
   markQueued(id: string): Promise<Result<ChannelMessageDto, CommonError>>;
+  /** Atomically claim one queued inbound row for a worker lease. */
+  claimProcessing(id: string, leaseMs: number): Promise<Result<{ row: ChannelMessageDto; claimed: boolean }, CommonError>>;
+  heartbeatProcessing(id: string, processingStartedAtTs: Date, leaseMs: number): Promise<Result<boolean, CommonError>>;
+  /** Requeue only the exact expired processing lease observed by recovery. */
+  recoverProcessing(id: string, processingStartedAtTs: Date, now: Date): Promise<Result<boolean, CommonError>>;
   /** 未绑定挂起：status 回到 new（不处理，等 S3 恢复扫描）。 */
-  markPending(id: string): Promise<Result<ChannelMessageDto, CommonError>>;
+  markPending(id: string, processingStartedAtTs: Date): Promise<Result<ChannelMessageDto, CommonError>>;
   /** 处理完成：status=processed + teacherId + processedAtTs（TrustedClock 时间由调用方传入）。 */
-  markProcessed(id: string, input: { teacherId: string; processedAt: Date }): Promise<Result<ChannelMessageDto, CommonError>>;
+  markProcessed(id: string, input: { teacherId: string; processedAt: Date; processingStartedAtTs: Date }): Promise<Result<ChannelMessageDto, CommonError>>;
   /** 处理失败：status=failed + errorMsg（可重试依据；幂等键防重复由 AgentExecution claim 保证）。 */
-  markFailed(id: string, input?: { errorMsg?: string }): Promise<Result<ChannelMessageDto, CommonError>>;
+  markFailed(id: string, input: { errorMsg: string; expectedStatus: 'new' | 'queued' | 'processing'; processingStartedAtTs?: Date | null }): Promise<Result<ChannelMessageDto, CommonError>>;
   getByExternalMessageId(channel: string, externalMessageId: string): Promise<Result<ChannelMessageDto | null, CommonError>>;
   /**
    * 出站发送前占位。只有 state=claimed 的调用者可以触发网络发送；sent 表示已完成重放，
@@ -191,8 +210,8 @@ export interface ChannelMessageService {
     errorMsg?: string;
     processedAt: Date;
   }): Promise<Result<ChannelMessageDto, CommonError>>;
-  /** 恢复扫描：status=new 的挂起消息列表（limit 上限）。 */
-  listPending(): Promise<Result<ChannelMessageDto[], CommonError>>;
+  /** 恢复扫描：未绑定消息、陈旧队列消息与租约过期的处理中消息（只含入站）。 */
+  listPending(input: { queuedBefore: Date; now: Date }): Promise<Result<ChannelMessageDto[], CommonError>>;
 }
 
 /** 消息队列端口（阶段一进程内实现；接口预留 Redis Streams / RabbitMQ 迁移，业务零改动）。 */
@@ -209,7 +228,7 @@ export interface InboundMessageService {
   receiveWebhook(msg: NormalizedInboundMessage): Promise<Result<{ accepted: boolean; duplicate: boolean }, CommonError>>;
   /** 队列 worker 处理：解析 teacherId → 未绑定挂起（status=new）；已绑定 → Agent 闭环 → processed + TrustedClock。 */
   processMessage(msg: NormalizedInboundMessage): Promise<Result<{
-    status: 'unbound' | 'processed' | 'already' | 'failed';
+    status: 'unbound' | 'processed' | 'already' | 'failed' | 'in_progress';
   }, CommonError>>;
 }
 
@@ -286,6 +305,7 @@ export interface WechatConfirmationCommandPort {
 export interface WechatOutboundSender {
   sendReply(input: {
     teacherId: string;
+    channelIdentityId?: string;
     targetExternalUserId: string;
     text: string;
     correlationId: string;

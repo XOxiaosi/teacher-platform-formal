@@ -9,3 +9,12 @@
 .capture-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
 .capture-inbox .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 680px) { .capture-inbox { padding: 16px; } .capture-layout { grid-template-columns: minmax(0, 1fr); } }
+.material-upload { margin: 10px 0; max-width: 100%; }
+.material-upload-content { padding: 14px; background: #f7f8fa; border: 1px solid #e2e6ec; border-radius: 12px; display: grid; gap: 12px; font-size: 14px; }
+.material-upload-content label { display: grid; gap: 6px; min-width: 0; }
+.material-upload-content input { max-width: 100%; }
+.material-upload-content textarea { min-height: 80px; width: 100%; border: 1px solid #cbd3de; border-radius: 6px; padding: 8px; }
+.material-upload-content ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.material-upload-content li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; overflow-wrap: anywhere; }
+.material-originals { display: grid; gap: 8px; margin: 12px 0; }
+.assistant-welcome > .material-upload, .assistant-conversation > .material-upload { width: min(100%, 800px); align-self: center; padding-inline: 16px; }

@@ -4,6 +4,7 @@ export { validateLessonTransition } from './state-machine.js';
 export type { CreateLessonRecordEditorOptions } from './lesson-record-editor.js';
 export type {
   LessonService,
+  LessonAttendanceBalancePort,
   LessonRecordEditor,
   LessonRecordChanges,
   LessonRecordEdit,

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, normalize, posix, relative } from 'node:path';
 import { err, internalError, notFound, ok, validationError } from '@teacher-platform/contracts';
 import type { CreateStorageOptions, DeleteFileInput, ReadFileInput, SaveFileInput, StorageService } from './types.js';
@@ -78,7 +78,47 @@ export function createStorage(options: CreateStorageOptions): StorageService {
         return err(internalError(`删除文件失败：${errorMessage(error)}`));
       }
     },
+
+    async list(input: { prefix: string }) {
+      const prefix = buildListPrefix(input.prefix);
+      if (!prefix.ok) return prefix;
+      if (backend) {
+        try {
+          const keys = await backend.list(prefix.value);
+          if (keys.some((key) => !key.startsWith(prefix.value))) {
+            return err(validationError('存储列表返回了前缀之外的对象', 'prefix'));
+          }
+          return ok(keys);
+        } catch (error) {
+          return err(mapBackendError(error, '列出文件失败'));
+        }
+      }
+
+      const path = resolveInsideRoot(options.rootDir, prefix.value);
+      if (!path.ok) return path;
+      try {
+        const entries = await readdir(path.value, { withFileTypes: true });
+        return ok(entries.filter((entry) => entry.isFile()).map((entry) => `${prefix.value}${entry.name}`));
+      } catch (error) {
+        if (isNotFound(error)) return ok([]);
+        return err(internalError(`列出文件失败：${errorMessage(error)}`));
+      }
+    },
   };
+}
+
+function buildListPrefix(prefix: string) {
+  if (typeof prefix !== 'string' || prefix.length === 0 || !prefix.endsWith('/')) {
+    return err(validationError('列表前缀必须是非空目录前缀', 'prefix'));
+  }
+  if (prefix.includes('\\') || prefix.startsWith('/') || /^[A-Za-z]:/.test(prefix)) {
+    return err(validationError('列表前缀必须是安全的相对路径', 'prefix'));
+  }
+  const normalized = posix.normalize(prefix);
+  if (normalized !== prefix || prefix.split('/').includes('..') || prefix.split('/').filter(Boolean).length < 2) {
+    return err(validationError('列表前缀范围过宽或路径非法', 'prefix'));
+  }
+  return ok(prefix);
 }
 
 function buildFileRef(input: SaveFileInput) {

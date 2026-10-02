@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { getAdminUsageSummary, type AdminUsageSummary, type AdminUsageSummaryRow } from '../api/adminUsage';
 import '../styles/admin.css';
 import '../styles/admin-usage.css';
+import { AdminBudgetPanel } from './AdminBudgetPanel';
+import { AdminUsageCostReport } from './AdminUsageCostReport';
 
 const RANGES = [
   { key: '7d', label: '近 7 天', days: 7 },
@@ -64,6 +66,9 @@ export function AdminUsagePage() {
         <h2>用量费用看板</h2>
         <p>按时间和教师查看模型用量。未知或估算用量单独说明，失败与取消的请求也可能产生费用。</p>
       </header>
+
+      <AdminBudgetPanel />
+      <AdminUsageCostReport />
 
       <div className="page-card admin-usage-card">
         <div className="admin-list-toolbar admin-usage-toolbar">

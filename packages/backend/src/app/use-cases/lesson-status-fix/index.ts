@@ -4,10 +4,13 @@ export type {
   ConfirmedLessonStatusCorrectionData,
   ConfirmLessonStatusCorrectionInput,
   CorrectableLessonStatus,
+  ExecuteConfirmedLessonStatusCorrectionInput,
+  LessonStatusCorrectionPreviewData,
   LessonStatusFixFactory,
   LessonStatusCorrectionConfirmationData,
   LessonStatusFixUseCase,
   PlannedLessonLedgerEntry,
   PreparedLessonStatusCorrectionData,
+  PreviewLessonStatusCorrectionInput,
   PrepareLessonStatusCorrectionInput,
 } from './types.js';

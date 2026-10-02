@@ -12,6 +12,7 @@ import {
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import type { ModerationAdapter } from '../../shared/platform-services/index.js';
 import type { Logger } from '../../shared/logger/index.js';
+import { createSupportFeedbackService, type SupportFeedbackService } from './support-feedback-service.js';
 import {
   REQUIREMENT_CATEGORIES,
   REQUIREMENT_PRIORITIES,
@@ -112,6 +113,7 @@ export interface RequirementData {
 }
 
 export interface RequirementService {
+  supportFeedback?: SupportFeedbackService;
   createRequirement(input: CreateRequirementInput): Promise<Result<RequirementData, CommonError>>;
   getRequirement(input: { requirementId: string; teacherId?: string }): Promise<Result<RequirementData, CommonError>>;
   listRequirements(input: ListRequirementsInput): Promise<Result<{ items: RequirementData[]; total: number }, CommonError>>;
@@ -184,7 +186,9 @@ export function createRequirementService(
   }
 
   return {
+    supportFeedback: createSupportFeedbackService(getClient),
     async createRequirement(input) {
+      if (input.sourceType === 'support_form') return err(validationError('请通过问题反馈入口提交', 'sourceType'));
       // 写路径强制 owner：教师创建的需求必须归属当前教师，不允许创建平台级记录（平台级由平台/管理员维护）
       if (!input.teacherId || input.teacherId.trim() === '') {
         return err(validationError('缺少归属教师', 'teacherId'));
@@ -327,6 +331,12 @@ export function createRequirementService(
     },
 
     async updateRequirement(input) {
+      const allowed = new Set(['sourceType', 'contextSummary', 'parsedIntent', 'category', 'priority', 'status', 'linkedDesignDoc', 'linkedTaskId', 'linkedCommitSha']);
+      if (!input.changes || typeof input.changes !== 'object' || Array.isArray(input.changes)
+        || Object.entries(input.changes).some(([key, value]) => !allowed.has(key) || typeof value !== 'string')) {
+        return err(validationError('修改字段及其值必须符合允许的字符串格式', 'changes'));
+      }
+      if (input.changes.sourceType === 'support_form') return err(validationError('不能更改为问题反馈来源', 'sourceType'));
       const trimmed = input.expectedUpdatedAt.trim();
       const parsed = Date.parse(trimmed);
       if (!/^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,9})?([Zz]|[+-]\d{2}:\d{2})$/.test(trimmed) || Number.isNaN(parsed)) {
@@ -344,7 +354,7 @@ export function createRequirementService(
           teacherId: input.teacherId,
         },
       });
-      if (!existing) return err(notFound('需求记录不存在'));
+      if (!existing || existing.sourceType === 'support_form') return err(notFound('需求记录不存在'));
       if (parsed !== existing.updatedAtTs.getTime()) {
         return err(versionConflict());
       }
@@ -412,6 +422,9 @@ function toRequirementData(record: {
   createdAtTs: Date;
   updatedAtTs: Date;
 }): RequirementData {
+  // Formal support links belong to the administrator view, including when
+  // the same record is read through the legacy teacher API.
+  const hideSupportLinks = record.sourceType === 'support_form';
   return {
     id: record.id,
     teacherId: record.teacherId,
@@ -425,9 +438,9 @@ function toRequirementData(record: {
     category: record.category,
     priority: record.priority,
     status: record.status,
-    linkedDesignDoc: record.linkedDesignDoc,
-    linkedTaskId: record.linkedTaskId,
-    linkedCommitSha: record.linkedCommitSha,
+    linkedDesignDoc: hideSupportLinks ? null : record.linkedDesignDoc,
+    linkedTaskId: hideSupportLinks ? null : record.linkedTaskId,
+    linkedCommitSha: hideSupportLinks ? null : record.linkedCommitSha,
     moderationFlagged: record.moderationFlagged,
     moderationReasons: Array.isArray(record.moderationReasons)
       ? (record.moderationReasons as string[])

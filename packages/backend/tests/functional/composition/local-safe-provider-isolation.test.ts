@@ -70,7 +70,7 @@ describe.sequential('L0 local-safe provider isolation', () => {
     }
   });
 
-  it('完整 createApp 装配不读取 provider 配置；不挂 runtime/usage，但装配静态配置管理', async () => {
+  it('完整 createApp 装配不读取 provider 配置；保留鉴权用量查询但不启用模型网络', async () => {
     const providerFindMany = vi.fn(async () => {
       throw new Error('local-safe must not read provider configuration');
     });
@@ -95,7 +95,11 @@ describe.sequential('L0 local-safe provider isolation', () => {
     });
     // x-teacher-id 让请求越过 coreGuard：若任一路由仍被挂载，会得到其自身鉴权/业务响应而非 404。
     expect((await request(app).get('/api/v1/admin/teachers').set('x-teacher-id', 'teacher-safe')).status).toBe(404);
-    expect((await request(app).get('/api/v1/usage/summary').set('x-teacher-id', 'teacher-safe')).status).toBe(404);
+    expect(dependencies.usage?.providerUsageService).toBeDefined();
+    // Formal mode never accepts the development-only identity header.
+    setEnv('NODE_ENV', 'production');
+    expect((await request(app).get('/api/v1/usage/summary').set('x-teacher-id', 'teacher-safe')).status).toBe(401);
+    expect((await request(app).get('/api/v1/usage/budget').set('x-teacher-id', 'teacher-safe')).status).toBe(401);
     expect(providerFindMany).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
   });

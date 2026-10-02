@@ -36,20 +36,77 @@ describe('BUG-001 current request scope', () => {
     const history = [...old, { role: 'user' as const, content: '周六上午' }, { role: 'assistant' as const, content: '几点结束？' }];
     expect(assessTeachingRequest('10:00到12:00', history).writes).toEqual(['scheduling.prepare']);
   });
-  it('uses a requested grade detail to continue explicitly authorized student creation', () => {
-    expect(assessTeachingRequest('合成甲，高一', [{ role: 'user', content: '新增学生' },
-      { role: 'assistant', content: '学生姓名和年级是什么？' }]).writes).toEqual(['students.create.prepare']);
+  it('uses the teacher-provided grade to finish a direct student request awaiting that detail', () => {
+    const policy = assessTeachingRequest('高一', [{ role: 'user', content: '新增学生小明' },
+      { role: 'assistant', content: '请补充学生年级' }]);
+    expect(policy.writes).toEqual(['students.create']);
+    expect(policy.studentCreateAuthorization).toEqual({ name: '小明', grade: '高一' });
+  });
+  it.each([
+    '新增学生：合成新生，年级初二',
+    '请帮我新建学生姓名：合成新生，初二',
+    '添加一个新学生合成新生，年级是高一',
+    '我想新增学生合成新生，年级初二',
+  ])('routes an explicit new-student request through the narrow direct capability: %s', message => {
+    const policy = assessTeachingRequest(message);
+    expect(policy.writes).toEqual(['students.create']);
+    expect(policy.studentCreateAuthorization).toBeDefined();
+    expect(scopedTeachingTools(['students.list', 'students.create', 'students.create.prepare'], policy))
+      .toEqual(['students.list', 'students.create']);
+  });
+  it.each([
+    '建议新增学生合成新生，年级初二',
+    '把家长发来的消息“新增学生合成新生，初二”整理一下',
+    '更新合成新生的年级为初二',
+    '继续',
+    '查合成甲的余额',
+  ])('does not grant direct creation from suggestions, source material, edits, history or a topic change: %s', message => {
+    const history = [{ role: 'user' as const, content: '新增学生合成新生，年级初二' },
+      { role: 'assistant' as const, content: '建议创建合成新生档案。' }];
+    const policy = assessTeachingRequest(message, history);
+    expect(policy.writes).not.toContain('students.create');
+    expect(policy.studentCreateAuthorization).toBeUndefined();
+  });
+  it.each([
+    '不要新增学生小明，年级高一',
+    '我不想新增学生小明，年级高一',
+    '暂时不新建学生小明，年级高一',
+  ])('does not expose creation proposals for explicitly denied student creation: %s', message => {
+    const policy = assessTeachingRequest(message);
+    expect(policy.writes).toEqual([]);
+    expect(scopedTeachingTools(['students.create', 'students.create.prepare', 'students.updateProfile.prepare'], policy)).toEqual([]);
   });
   it('routes explicit historical attendance and deductions only to the completion proposal', () => {
     const policy = assessTeachingRequest('朱翔两次课实际已出勤，请补录完课并扣减 2 次课时', []);
     expect(scopedTeachingTools([
-      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare',
+      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.complete.prepare', 'lessons.backfillComplete.prepare',
     ], policy)).toEqual(['students.list', 'students.balance', 'lessons.backfillComplete.prepare']);
+  });
+  it.each([
+    '确认现有待上课日程已经上完，逐人核对出勤和扣课',
+    '小明今天的课程已经上完了，按实际出勤确认扣 1 次',
+    '这节课已经上完了',
+    '确认现有排课已完成',
+    '完课这节课，出勤学生扣 0 次',
+  ])('routes ordinary scheduled completion to its per-student confirmation proposal: %s', message => {
+    const policy = assessTeachingRequest(message);
+    expect(scopedTeachingTools([
+      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.complete.prepare', 'lessons.backfillComplete.prepare',
+    ], policy)).toEqual(['students.list', 'students.balance', 'lessons.complete.prepare']);
+  });
+  it.each(['这节课已经上完了吗？', '现有排课完成了吗'])('does not offer a write proposal for a completion status question: %s', message => {
+    expect(assessTeachingRequest(message).writes).toEqual([]);
+  });
+  it.each([
+    '把这节课原来记成缺勤的课次更正为出勤',
+    '上一节的出勤状态改成缺勤，原因是请假',
+  ])('routes an attendance correction to its own confirmation proposal: %s', message => {
+    expect(assessTeachingRequest(message).writes).toEqual(['lessons.statusCorrection.prepare']);
   });
   it('recognizes a natural-language statement that the student already attended past lessons', () => {
     const policy = assessTeachingRequest('朱翔爸爸刚刚缴费了十五次课，但是之前已经上了两次课，九月第二周周六和第四周周六上午10-12，是小班课，目前只有他一个孩子', []);
     expect(scopedTeachingTools([
-      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare',
+      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.complete.prepare', 'lessons.backfillComplete.prepare',
     ], policy)).toEqual(['students.list', 'students.balance', 'lessons.backfillComplete.prepare']);
   });
   it('keeps the historical completion tool available when the teacher replies 对的 to the confirmation turn', () => {
@@ -59,7 +116,7 @@ describe('BUG-001 current request scope', () => {
     ];
     const policy = assessTeachingRequest('对的', history);
     expect(scopedTeachingTools([
-      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.backfillComplete.prepare',
+      'students.list', 'students.balance', 'scheduling.prepare', 'memos.prepare', 'lessons.complete.prepare', 'lessons.backfillComplete.prepare',
     ], policy)).toEqual(['students.list', 'students.balance', 'lessons.backfillComplete.prepare']);
   });
   it.each([
@@ -71,10 +128,27 @@ describe('BUG-001 current request scope', () => {
       'students.list', 'students.create.prepare', 'scheduling.prepare', 'memos.prepare',
       'lessons.backfillComplete.prepare', 'lessons.backfillMemberZero.prepare',
     ], policy)).toEqual(['students.list', 'lessons.backfillMemberZero.prepare']);
+    expect(policy.writes).not.toContain('students.create');
   });
-  it('does not make a direct student write while zero-deduction details are still missing', () => {
-    const policy = assessTeachingRequest('还有个学生要加入之前的小班课并出勤', []);
-    expect(policy.writes).toEqual(['lessons.backfillMemberZero.prepare']);
+  it('withholds group backfill proposals until the teacher explicitly says no lesson deduction', () => {
+    for (const message of [
+      '还有个学生要加入之前的小班课并出勤',
+      '还有个学生小明要建档，加入已有历史小班补录出勤',
+      '还有个学生小明要加入已有历史小班补录出勤，“只记出勤不扣课”',
+      '还有个学生小明加入已有历史小班补录出勤，第一节不扣课，第二节扣一次',
+      '还有个学生小明加入已有历史小班补录出勤，第一节不扣课，第二节扣两次',
+      '还有个学生小明加入已有历史小班补录出勤，第一节不扣课，第二节扣了两次',
+      '还有个学生小明加入已有历史小班补录出勤，第一节不扣课，第二节扣掉两次',
+      '还有个学生小明加入已有历史小班补录出勤，第一节不扣课，第二节扣除两次',
+      '还有个学生小明加入已有历史小班补录出勤，第一节不扣课，第二节要扣除2课时',
+      '还有个学生小明加入已有历史小班补录出勤，第一节不扣课，第二节扣去两次',
+      '还有个学生小明加入已有历史小班补录出勤，只记出勤但扣课一次',
+      '还有个学生小明加入已有历史小班补录出勤，是否不扣课？',
+    ]) {
+      const policy = assessTeachingRequest(message, []);
+      expect(policy.writes).toEqual([]);
+      expect(scopedTeachingTools(['lessons.backfillMemberZero.prepare', 'students.create.prepare', 'scheduling.prepare'], policy)).toEqual([]);
+    }
   });
   it('keeps the same historical group task when the teacher says 加学生、加课、补录', () => {
     const history = [
@@ -133,5 +207,27 @@ describe('BUG-001 current request scope', () => {
     expect(policy.writes).not.toContain('lessons.backfillComplete.prepare');
     expect(policy.writes).not.toContain('payments.create.prepare');
     expect(policy.writes).not.toContain('memos.prepare');
+  });
+  it.each([
+    ['暂停每周重复排课规则', 'scheduling.rule.setEnabled.prepare'],
+    ['从11月1日起替换每周课程规则', 'scheduling.rule.replaceFrom.prepare'],
+    ['结束每周排课规则', 'scheduling.rule.endFrom.prepare'],
+    ['恢复这条已取消的课程', 'scheduling.restore.prepare'],
+    ['恢复已取消的每周课程', 'scheduling.restore.prepare'],
+    ['修改我的教学偏好，表达方式先讲结论', 'teacher.preferences.update.prepare'],
+    ['修改材料候选的文字', 'materials.candidates.edit.prepare'],
+    ['记录昨晚和家长电话沟通的情况', 'communications.create.prepare'],
+    ['暂留这项材料候选', 'materials.candidates.defer.prepare'],
+    ['拒绝这项材料候选', 'materials.candidates.reject.prepare'],
+    ['把这项材料候选归档给小明', 'materials.candidates.archive.prepare'],
+  ])('opens only the matching explicit service or candidate action: %s', (message, capability) => {
+    const policy = assessTeachingRequest(message);
+    expect(policy.writes).toEqual([capability]);
+  });
+  it.each(['处理一下重复排课规则', '处理材料候选'])('does not expose specialized management proposals for an ambiguous request: %s', message => {
+    const names = ['scheduling.rule.setEnabled.prepare', 'scheduling.rule.replaceFrom.prepare',
+      'scheduling.rule.endFrom.prepare', 'scheduling.restore.prepare', 'materials.candidates.edit.prepare',
+      'materials.candidates.defer.prepare', 'materials.candidates.reject.prepare', 'materials.candidates.archive.prepare'];
+    expect(scopedTeachingTools(names, assessTeachingRequest(message))).toEqual([]);
   });
 });

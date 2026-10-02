@@ -175,14 +175,14 @@ describe('W0 契约：入站归一化（parseIlinkInboundMessage / 文本提取 
     ).toBeNull();
   });
 
-  it('无文本（仅图片/文件/视频，S3 媒体线）→ null（W0 只处理文本）', () => {
+  it('图片消息保留为待处理材料，不再静默丢弃', () => {
     expect(
       parseIlinkInboundMessage({
         from_user_id: 'wx-user-1',
         msg_id: 'm2',
         item_list: [{ type: 2, image_item: { media: { encrypt_query_param: 'x' } } }],
       }),
-    ).toBeNull();
+    ).toMatchObject({ messageType: 'media', text: '微信材料（1 份，尚未识别）', media: [{ kind: 'image', source: { encryptedQuery: 'x' } }] });
   });
 
   it('语音转文字（voice_item.text）→ 提取为文本（openhanako extractText 同款）', () => {
@@ -194,7 +194,9 @@ describe('W0 契约：入站归一化（parseIlinkInboundMessage / 文本提取 
       msg_id: 'm3',
       item_list: [{ type: 3, voice_item: { text: '语音转文字内容' } }],
     });
-    expect(message?.text).toBe('语音转文字内容');
+    expect(message?.messageType).toBe('media');
+    expect(message?.text).toContain('语音转文字内容');
+    expect(message?.text).toContain('待核对');
   });
 
   it('externalMessageId 派生：msg_id 优先；缺省 → 确定性 sha256 哈希（同内容同 ID，异内容异 ID）', () => {

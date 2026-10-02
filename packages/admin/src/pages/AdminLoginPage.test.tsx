@@ -61,7 +61,7 @@ describe('AdminLoginPage', () => {
     const onSuccess = vi.fn();
     vi.mocked(adminAuthApi.me)
       .mockResolvedValueOnce(null) // 挂载
-      .mockResolvedValue({ email: 'admin@example.com' }); // 登录后 refresh
+      .mockResolvedValue({ email: 'admin@example.com', role: 'platform_owner', bootstrapRequired: false }); // 登录后 refresh
     renderLoginPage(onSuccess);
     await screen.findByLabelText('邮箱');
 

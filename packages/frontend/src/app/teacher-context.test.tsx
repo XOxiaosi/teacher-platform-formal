@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeacherProvider, useAuth } from './teacher-context';
 import * as authApi from '../api/auth';
@@ -24,7 +24,7 @@ vi.mock('../api/client', async (importOriginal) => {
   };
 });
 
-const demoMe: MeData = { id: 'teacher-1', email: 'a@b.com', displayName: '张三' };
+const demoMe: MeData = { id: 'teacher-1', email: 'a@b.com', displayName: '张三', updatedAtTs: '2026-10-03T00:00:00.000Z' };
 
 function Probe() {
   const { status, teacherId, email, displayName, error } = useAuth();
@@ -108,6 +108,37 @@ describe('TeacherProvider session 化', () => {
 
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authed'));
     expect(screen.getByTestId('teacherId')).toHaveTextContent('teacher-1');
+  });
+
+  it('只用同一账号的已保存资料回执同步显示姓名，不重载身份或改邮箱', async () => {
+    vi.mocked(authApi.me).mockResolvedValue(demoMe);
+
+    function SavedProfileProbe() {
+      const { syncDisplayNameFromSavedProfile } = useAuth();
+      return (
+        <div>
+          <Probe />
+          <button type="button" onClick={() => syncDisplayNameFromSavedProfile({ id: 'teacher-1', displayName: '新姓名' })}>同步保存姓名</button>
+          <button type="button" onClick={() => syncDisplayNameFromSavedProfile({ id: 'teacher-2', displayName: '错误姓名' })}>同步其他账号</button>
+        </div>
+      );
+    }
+
+    render(<TeacherProvider><SavedProfileProbe /></TeacherProvider>);
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authed'));
+    fireEvent.click(screen.getByRole('button', { name: '同步保存姓名' }));
+
+    await waitFor(() => expect(screen.getByTestId('displayName')).toHaveTextContent('新姓名'));
+    expect(screen.getByTestId('status')).toHaveTextContent('authed');
+    expect(screen.getByTestId('teacherId')).toHaveTextContent('teacher-1');
+    expect(screen.getByTestId('email')).toHaveTextContent('a@b.com');
+    expect(screen.getByTestId('displayName')).toHaveTextContent('新姓名');
+    expect(authApi.me).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '同步其他账号' }));
+    expect(screen.getByTestId('displayName')).toHaveTextContent('新姓名');
+    expect(screen.getByTestId('teacherId')).toHaveTextContent('teacher-1');
+    expect(screen.getByTestId('email')).toHaveTextContent('a@b.com');
   });
 
   it('logout 调用 auth logout 并转 anon（best-effort）', async () => {

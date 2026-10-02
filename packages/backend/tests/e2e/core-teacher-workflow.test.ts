@@ -116,6 +116,7 @@ describe('核心教师工作流端到端', () => {
       teacherId: TEACHER_ID,
       lessonId: completed.value.lesson.id,
       targetStatus: 'attended',
+      deductionUnits: 1,
       reason: '端到端考勤恢复',
       clientRequestId: 'core-status-fix-0002',
     });

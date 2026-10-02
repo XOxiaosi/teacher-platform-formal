@@ -2,7 +2,7 @@ import { Router } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import type { Logger } from '../../shared/logger/index.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
-import { runWithRequestDb, type DatabaseClientPool } from '../../shared/database-pool/index.js';
+import { getRequestDb, runWithRequestDb, type DatabaseClientPool } from '../../shared/database-pool/index.js';
 import { runAsTeacher } from '../../shared/ai-client/index.js';
 import { createFieldCipherFromEnv } from '../../shared/field-encryption/index.js';
 import type { AuthService } from '../../features/auth/index.js';
@@ -24,10 +24,13 @@ import { createIlinkLoginProvider } from '../../features/wechat/ilink-login-prov
 import { createWechatConnectionService } from '../../features/wechat/wechat-connection-service.js';
 import { createWechatConnectionRouter } from '../../features/wechat/wechat-connection.routes.js';
 import { createWechatSessionRepository } from '../../features/wechat/wechat-session-repository.js';
+import { createWechatMediaReceiver } from '../../features/wechat/ilink-media.js';
+import { createWechatMessageHistory } from '../../features/wechat/wechat-message-history.js';
 import { createWechatSessionRuntime } from '../../features/wechat/wechat-session-runtime.js';
 import { createWechatTeachingTaskAgent } from '../teaching-runtime/wechat-teaching-task-agent.js';
 import { createWechatConfirmationCommands } from '../teaching-runtime/wechat-confirmation-commands.js';
 import type { CoreRouteDependencies } from './types.js';
+import { classifyPersistedWechatExecution, type PersistedWechatExecutionState } from '../../features/wechat/recovery-scanner.js';
 
 /**
  * WeChat iLink 装配工厂（P8 t20 装配 + P9 W0 真实 transport，设计 p7-wechat-ilink-design.md §12）。
@@ -125,6 +128,7 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
     agentConverse: teachingTaskAgent,
     conversationResolver,
     confirmationCommands,
+    mediaReceiver: coreDeps.media ? createWechatMediaReceiver({ media: coreDeps.media.media, capture: coreDeps.capture.capture }) : undefined,
     runInTeacherContext,
   });
 
@@ -147,6 +151,47 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
     agentLoop,
     outbound,
   });
+
+  async function inspectPersistedMessage(input: { teacherId: string; clientRequestId: string }): Promise<PersistedWechatExecutionState> {
+    return runInTeacherContext(input.teacherId, async () => {
+      const tenantDb = pool ? getRequestDb()?.client : prisma;
+      if (!tenantDb) throw new Error('教师数据库上下文暂不可用');
+      const execution = await tenantDb.agentExecution.findUnique({
+        where: { teacherId_clientRequestId: { teacherId: input.teacherId, clientRequestId: input.clientRequestId } },
+        include: { task: { include: { steps: true } } },
+      });
+      if (!execution) return 'absent';
+      const task = execution.task;
+      if (!task) return 'uncertain';
+      const clockRows = await tenantDb.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS "now"`;
+      const now = clockRows[0]?.now;
+      if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error('教学执行可信时间不可用');
+      // A live task lease always wins over a reply event: it means the runtime
+      // still owns the task, so recovery must leave the channel row untouched.
+      if (task.leaseToken && task.leaseExpiresAtTs && task.leaseExpiresAtTs > now) return 'active';
+      if (task.currentExecutionId !== execution.id) return 'uncertain';
+      const assistantReply = await tenantDb.conversationTurn.findFirst({
+        where: { teacherId: input.teacherId, executionId: execution.id, role: 'assistant', eventKind: 'assistant_message',
+          redactedAtTs: null, invalidatedAtTs: null },
+        select: { id: true },
+      });
+      return classifyPersistedWechatExecution({
+        execution: { id: execution.id, status: execution.status, stage: execution.stage },
+        task: {
+          currentExecutionId: task.currentExecutionId,
+          status: task.status,
+          attemptCount: task.attemptCount,
+          steps: task.steps,
+          resumeFromVersion: task.resumeFromVersion,
+          resumeExecutionId: task.resumeExecutionId,
+          leaseToken: task.leaseToken,
+          leaseExpiresAtTs: task.leaseExpiresAtTs,
+        },
+        assistantReplyExists: assistantReply !== null,
+      }, now);
+    });
+  }
+
   const recoveryScanner = createWechatUnboundRecoveryScanner({
     channelMessageService,
     identityService,
@@ -154,13 +199,14 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
     clock,
     intervalMs: config.recoveryIntervalMs,
     maxPendingMs: config.unboundMaxPendingMs,
+    inspectPersistedMessage,
   });
 
   const connectionService = createWechatConnectionService({
     provider: createIlinkLoginProvider(), repository: sessionRepository, ttlMs: config.stateTtlMs,
     maxAttempts: config.maxStateKeys, activate: sessions.activate, deactivate: sessions.deactivate, runtimeStatus: sessions.status,
   });
-  const loginRouter = createWechatConnectionRouter(authService, connectionService);
+  const loginRouter = createWechatConnectionRouter(authService, connectionService, createWechatMessageHistory(prisma));
   const messageRouter = createWechatMessageRouter({
     config,
     inboundService,

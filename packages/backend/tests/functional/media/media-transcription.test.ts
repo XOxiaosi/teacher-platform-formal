@@ -23,12 +23,14 @@ import express from 'express';
 import request from 'supertest';
 import { createStorage } from '../../../src/shared/storage/index.js';
 import { createJobStore } from '../../../src/shared/background-jobs/index.js';
-import { createPlatformServices } from '../../../src/shared/platform-services/index.js';
+import { createPlatformServices, providerError } from '../../../src/shared/platform-services/index.js';
 import {
   createMediaAssetService,
   createMediaFileCipher,
   PHASE2_MAX_AUDIO_BYTES,
 } from '../../../src/features/media/index.js';
+import { createMediaAssetRetention } from '../../../src/features/media/media-asset-retention.js';
+import { MATERIAL_CHUNK_BYTES } from '../../../src/features/media/material-file-operations.js';
 import { createMediaRouter } from '../../../src/app/routes/media.routes.js';
 import { createStudentSourceRecordService } from '../../../src/features/student-records/index.js';
 import type { AuthService } from '../../../src/features/auth/index.js';
@@ -248,6 +250,101 @@ describe('t6：audio 上传白名单（魔数 + 30MB）', () => {
 });
 
 describe('t6：异步转写作业（提交/轮询/状态机/owner 隔离）', () => {
+  it('重试时重新读取全部加密分块，且每次尝试都重新取得并释放租户连接', async () => {
+    const content = Buffer.concat([MP3_ID3, Buffer.alloc(MATERIAL_CHUNK_BYTES + 47, 0x43)]);
+    const calls: Buffer[] = [];
+    const tenantAcquires: string[] = [];
+    const tenantReleases: string[] = [];
+    const jobsForChunkedAsset = createJobStore({ jobIdPrefix: 'transc_chunk_' });
+    const chunkedService = createMediaAssetService({
+      getClient: async () => prisma,
+      withTenantClient: async (teacherId, operation) => {
+        tenantAcquires.push(teacherId);
+        try { return await operation(prisma); }
+        finally { tenantReleases.push(teacherId); }
+      },
+      storage: createStorage({ rootDir: tempRoot }), mediaCipher: cipher, jobs: jobsForChunkedAsset,
+      transcriptionMaxAttempts: 2, transcriptionBackoffBaseMs: 0,
+      platformServices: { asr: {
+        provider: 'synthetic-retry',
+        async transcribe(input) {
+          calls.push(Buffer.from(input.content));
+          if (calls.length === 1) throw providerError('rate_limited', 429, 'synthetic retry', true);
+          return { text: '完整分块音频已转写' };
+        },
+      } },
+    });
+    async function* body() {
+      for (let offset = 0; offset < content.length; offset += 97_531) yield content.subarray(offset, offset + 97_531);
+    }
+    const uploaded = await chunkedService.uploadStream({ teacherId: TEACHER, clientRequestId: `asr-chunk-${randomBytes(8).toString('hex')}`, mediaType: 'audio', content: body() });
+    expect(uploaded.ok).toBe(true); if (!uploaded.ok) return;
+    const row = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: uploaded.value.id } });
+    expect(row.chunkPaths).toHaveLength(2);
+
+    const submitted = await chunkedService.submitTranscription(TEACHER, uploaded.value.id);
+    expect(submitted.ok).toBe(true); if (!submitted.ok) return;
+    const deadline = Date.now() + 5000;
+    let completed: Awaited<ReturnType<typeof chunkedService.getTranscription>> | undefined;
+    while (Date.now() < deadline) {
+      completed = await chunkedService.getTranscription(TEACHER, uploaded.value.id);
+      if (completed.ok && completed.value.transcriptionStatus === 'completed') break;
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 20));
+    }
+    expect(completed).toMatchObject({ ok: true, value: { transcriptionStatus: 'completed', transcriptionText: '完整分块音频已转写' } });
+    expect(calls).toHaveLength(2);
+    expect(calls.every(value => value.equals(content))).toBe(true);
+    expect(tenantAcquires).toEqual([TEACHER, TEACHER]);
+    expect(tenantReleases).toEqual([TEACHER, TEACHER]);
+    expect(jobsForChunkedAsset.get(submitted.value.jobId)?.status).toBe('succeeded');
+  });
+
+  it('原件在 ASR 提供方处理中到期后，CAS 阻止旧作业写回转写结果', async () => {
+    const content = Buffer.concat([MP3_ID3, Buffer.alloc(MATERIAL_CHUNK_BYTES + 23, 0x24)]);
+    const jobsForExpiringAsset = createJobStore({ jobIdPrefix: 'asr_expire_' });
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    let release!: () => void;
+    const proceed = new Promise<void>(resolve => { release = resolve; });
+    const tenantAcquires: string[] = [];
+    const tenantReleases: string[] = [];
+    const expiringService = createMediaAssetService({
+      getClient: async () => prisma,
+      withTenantClient: async (teacherId, operation) => {
+        tenantAcquires.push(teacherId);
+        try { return await operation(prisma); }
+        finally { tenantReleases.push(teacherId); }
+      },
+      storage: createStorage({ rootDir: tempRoot }), mediaCipher: cipher, jobs: jobsForExpiringAsset,
+      platformServices: { asr: {
+        provider: 'synthetic-gated',
+        async transcribe() { entered(); await proceed; return { text: '过期后不得回写' }; },
+      } },
+    });
+    async function* body() { yield content; }
+    const uploaded = await expiringService.uploadStream({ teacherId: TEACHER, clientRequestId: `asr-expire-${randomBytes(8).toString('hex')}`, mediaType: 'audio', content: body() });
+    expect(uploaded.ok).toBe(true); if (!uploaded.ok) return;
+    const submitted = await expiringService.submitTranscription(TEACHER, uploaded.value.id);
+    expect(submitted.ok).toBe(true); if (!submitted.ok) return;
+    await started;
+    const now = (await prisma.$queryRaw<{ now: Date }[]>`SELECT statement_timestamp() AS "now"`)[0].now;
+    await prisma.mediaAsset.update({ where: { id: uploaded.value.id }, data: { createdAtTs: new Date(now.getTime() - 24 * 60 * 60 * 1000 - 10_000) } });
+    const swept = await createMediaAssetRetention({ storage: createStorage({ rootDir: tempRoot }) }).runOnce(prisma);
+    expect(swept).toMatchObject({ ok: true, value: { deleted: 1, errors: 0 } });
+    release();
+
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && jobsForExpiringAsset.get(submitted.value.jobId)?.status === 'running') {
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 10));
+    }
+    expect(jobsForExpiringAsset.get(submitted.value.jobId)?.status).toBe('failed');
+    expect(tenantAcquires).toEqual([TEACHER]);
+    expect(tenantReleases).toEqual([TEACHER]);
+    expect(await prisma.mediaAsset.findUniqueOrThrow({ where: { id: uploaded.value.id } })).toMatchObject({
+      originalRetentionStatus: 'deleted', originalPath: '', chunkPaths: [], transcriptionStatus: 'pending', transcriptionText: null,
+    });
+  });
+
   it('提交 → 202 pending + jobId；轮询 → completed + 占位文本 + 作业 succeeded', async () => {
     const assetId = await uploadAudio('submit1');
     const submitted = await service.submitTranscription(TEACHER, assetId);

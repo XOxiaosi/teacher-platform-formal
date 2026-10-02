@@ -7,6 +7,9 @@ import { extractToolCallIds, toAgentTurnDtos } from '../../../src/app/routes/con
 import { createTeachingRegistry } from '../../../src/app/teaching-runtime/create-teaching-registry.js';
 import { parseCreateCandidate } from '../../../src/app/confirmation/teaching-create-actions.js';
 import { createSchedulingWebService } from '../../../src/features/scheduling-web/index.js';
+import { createTeacherPreferencesService } from '../../../src/features/teacher-preferences/teacher-preferences-service.js';
+import { createCaptureService } from '../../../src/features/capture/index.js';
+import { createCommunicationService } from '../../../src/features/student-communications/index.js';
 
 import { cipher, setupProposal } from './teaching-proposal-fixture.js';
 
@@ -17,6 +20,79 @@ afterAll(async () => { await database?.cleanup(); });
 const setup = () => setupProposal(prisma);
 
 describe('CHAT-003 proposal to teacher confirmation', () => {
+  it('replays a material-candidate proposal through the central adapter', async () => {
+    const s = await setup();
+    const capture = await createCaptureService({ prisma, cipher }).createText({
+      teacherId: s.teacherId, clientRequestId: randomUUID(), text: '本周阅读第四章',
+      candidates: [{ text: '本周完成第四章阅读' }],
+    });
+    expect(capture.ok).toBe(true);
+    if (!capture.ok) return;
+    const candidate = capture.value.capture.candidates[0]!;
+    const args = { eventId: capture.value.capture.id, candidateId: candidate.id, version: candidate.version, text: '本周读完第四章' };
+    const message = '修改这项材料候选的文字';
+    expect((await s.prepare('materials.candidates.edit.prepare', args, message)).result.ok).toBe(true);
+    expect((await s.prepare('materials.candidates.edit.prepare', args, message)).result.ok).toBe(true);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'materials.candidate.update' } })).toBe(1);
+  });
+
+  it('updates teaching preferences through the shared pending-action confirmation transaction', async () => {
+    const s = await setup();
+    const message = '修改我的教学偏好，表达方式先讲结论';
+    const args = { background: '初中数学教师', expression: '先讲结论' };
+    expect((await s.prepare('teacher.preferences.update.prepare', args, message)).result.ok).toBe(true);
+    expect(await prisma.teacherWorkspacePreference.findUnique({ where: { teacherId: s.teacherId } })).toBeNull();
+    const card = await s.card();
+    expect(card.action.pendingAction).toMatchObject({ actionName: 'teacher.preferences.update',
+      targetType: 'TeacherPreference', targetId: s.teacherId });
+    expect(card.action.pendingAction.parameters).toMatchObject({ ...args, expectedRevision: 0 });
+    const saved = await s.confirm.confirm(card.input);
+    expect(saved.ok).toBe(true);
+    expect(await createTeacherPreferencesService({ getClient: async () => prisma, cipher }).get(s.teacherId))
+      .toEqual({ ok: true, value: { ...args, revision: 1 } });
+    expect(await s.confirm.confirm(card.input)).toEqual(saved);
+    expect(await prisma.teacherWorkspacePreference.findUniqueOrThrow({ where: { teacherId: s.teacherId } }))
+      .toMatchObject({ teachingRevision: 1 });
+  });
+
+  it('saves a communication only after shared confirmation and replays without duplicating the record', async () => {
+    const s = await setup();
+    const args = {
+      studentId: s.students[0].id,
+      occurredAt: '2026-09-30T09:00:00+08:00',
+      summary: '家长询问本周学习情况',
+      direction: 'two_way',
+      channel: 'wechat',
+      parentType: 'normal',
+      parentConcerns: ['最近作业耗时较长'],
+      teacherResponses: ['已说明分段练习的方法'],
+      agreements: ['本周减少重复题量'],
+      followUps: ['下周复盘作业时间'],
+      nextContactAtTs: '2026-10-09T18:00:00+08:00',
+      relatedRecordId: undefined,
+      sourceText: '教师原话：家长询问本周学习情况，我说明了分段练习的方法。',
+    };
+    const message = '记录这次已经完成的家长微信沟通';
+    expect((await s.prepare('communications.create.prepare', args, message)).result.ok).toBe(true);
+    expect(await prisma.studentRecord.count({ where: { teacherId: s.teacherId, category: 'parent_communication' } })).toBe(0);
+    const card = await s.card();
+    expect(card.action.pendingAction).toMatchObject({ actionName: 'communications.create',
+      targetType: 'Student', targetId: s.students[0].id });
+    const confirmed = await s.confirm.confirm(card.input);
+    expect(confirmed.ok).toBe(true);
+    expect(await s.confirm.confirm(card.input)).toEqual(confirmed);
+    expect(await prisma.studentRecord.count({ where: { teacherId: s.teacherId, category: 'parent_communication' } })).toBe(1);
+    expect(await prisma.communicationDetail.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    const history = await createCommunicationService({ getClient: async () => prisma, cipher }).listRecords({
+      teacherId: s.teacherId, studentId: s.students[0].id,
+    });
+    expect(history).toMatchObject({ ok: true, value: { total: 1, items: [{
+      record: { reviewStatus: 'candidate', visibility: 'needs_review', summary: args.summary },
+      detail: { direction: 'two_way', channel: 'wechat', parentConcerns: args.parentConcerns,
+        teacherResponses: args.teacherResponses, agreements: args.agreements, followUps: args.followUps },
+    }] } });
+  });
+
   it('prepares a sourced student record, confirms once, and reads the candidate back', async () => {
     const s = await setup();
     const args = { studentId: s.students[0].id, category: 'lesson_observation', summary: '本节能独立完成基础题',

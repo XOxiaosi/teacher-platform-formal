@@ -68,7 +68,7 @@ describe('lessonStatusFixUseCase prepare/confirm', () => {
     });
     const useCase = createLessonStatusFixUseCase(prisma);
 
-    const prepared = await useCase.prepareLessonStatusCorrection({ teacherId: TEACHER_ID, lessonId: lesson.id, targetStatus: 'attended', reason: '考勤录入更正', clientRequestId: 'lesson-status-fix-0002' });
+    const prepared = await useCase.prepareLessonStatusCorrection({ teacherId: TEACHER_ID, lessonId: lesson.id, targetStatus: 'attended', deductionUnits: 1, reason: '考勤录入更正', clientRequestId: 'lesson-status-fix-0002' });
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) return;
     const result = await useCase.confirmLessonStatusCorrection({ teacherId: TEACHER_ID, confirmationId: prepared.value.confirmation.id });
@@ -87,7 +87,7 @@ describe('lessonStatusFixUseCase prepare/confirm', () => {
     const lesson = await createLesson(student.id, new Date('2025-03-20T10:00:00'), 'absent');
     await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: student.id, amount: 3000, lessonCount: 20, paidAtTs: new Date('2025-03-01') } });
     const useCase = createLessonStatusFixUseCase(prisma);
-    const input = { teacherId: TEACHER_ID, lessonId: lesson.id, targetStatus: 'attended' as const, reason: '并发重试', clientRequestId: 'lesson-status-fix-concurrent-0001' };
+    const input = { teacherId: TEACHER_ID, lessonId: lesson.id, targetStatus: 'attended' as const, deductionUnits: 1, reason: '并发重试', clientRequestId: 'lesson-status-fix-concurrent-0001' };
     const prepared = await Promise.all([useCase.prepareLessonStatusCorrection(input), useCase.prepareLessonStatusCorrection(input)]);
     expect(prepared.every((result) => result.ok)).toBe(true);
     const first = prepared[0];

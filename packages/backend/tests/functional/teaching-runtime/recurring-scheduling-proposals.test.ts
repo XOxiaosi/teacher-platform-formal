@@ -135,7 +135,23 @@ describe('recurring scheduling proposals', () => {
     expect(await prisma.recurrenceRule.findUniqueOrThrow({ where: { id: newRule.id } })).toMatchObject({ endDate: new Date('2090-09-28T00:00:00.000Z') });
   });
 
-  it('restores a cancelled occurrence on confirmation and rolls back the claim when a conflict appears', async () => {
+  it('restores a cancelled occurrence on confirmation and replays its receipt', async () => {
+    const s = await setup();
+    const cancelled = await createCancelledOccurrence(s);
+    const prepared = await propose(s, 'scheduling.restore.prepare', { scheduleId: cancelled.id });
+    expect(prepared).toMatchObject({ ok: true, value: { saved: false, status: 'pending_confirmation' } });
+    if (!prepared.ok) return;
+    const action = await prisma.pendingAction.findUniqueOrThrow({ where: { id: prepared.value.pendingActionId } });
+    expect(await prisma.schedule.findUniqueOrThrow({ where: { id: cancelled.id } })).toMatchObject({ status: 'cancelled' });
+    const confirmed = await confirmProposal(s, action.id);
+    expect(confirmed).toMatchObject({ ok: true, value: { result: { summary: '已恢复这次课程', references: [{ type: 'Schedule', id: cancelled.id }] } } });
+    expect(await prisma.schedule.findUniqueOrThrow({ where: { id: cancelled.id } })).toMatchObject({ status: 'planned' });
+    expect(await confirmProposal(s, action.id)).toEqual(confirmed);
+    expect(await prisma.schedulingWebMutationReceipt.count({ where: { teacherId: s.teacherId,
+      clientRequestId: `agent-confirmed:${action.id}` } })).toBe(1);
+  });
+
+  it('rolls back the confirmation claim when restoring a cancelled occurrence would conflict', async () => {
     const s = await setup();
     const cancelled = await createCancelledOccurrence(s);
     const prepared = await propose(s, 'scheduling.restore.prepare', { scheduleId: cancelled.id });

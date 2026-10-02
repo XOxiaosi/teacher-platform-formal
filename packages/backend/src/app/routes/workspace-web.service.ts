@@ -6,6 +6,7 @@ import { createStudentService } from '../../features/students/index.js';
 import { createFeedbackService } from '../../features/feedback/index.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { createFieldCipherFromEnv, decryptFieldValue, encryptFieldValue } from '../../shared/field-encryption/index.js';
+import { executeWorkspaceNote } from '../use-cases/workspace-notes.js';
 
 class Rejected extends Error { constructor(readonly detail: CommonError) { super(detail.message); } }
 function unwrap<T>(result: Result<T, CommonError>): T { if (!result.ok) throw new Rejected(result.error); return result.value; }
@@ -24,10 +25,12 @@ function dateLabel(value: Date) {
   const p = (type: string) => parts.find((part) => part.type === type)!.value;
   return `${p('year')}-${p('month')}-${p('day')}`;
 }
+const preferenceProjection = { teacherId: true, studioName: true, modelChoice: true, wechatChannel: true, updatedAtTs: true } as const;
 
 export function createWorkspaceWebService(options: { getClient: () => Promise<PrismaClient> }) {
   const cipher = createFieldCipherFromEnv();
   async function execute(tx: Prisma.TransactionClient, teacherId: string, operation: string, body: Record<string, unknown>): Promise<unknown> {
+    if (operation === 'memo-save' || operation === 'review-save') return unwrap(await executeWorkspaceNote(tx, teacherId, operation, body));
     if (operation === 'students') return unwrap(await createStudentService(tx).createStudent({ teacherId, name: text(body, 'name', 120), grade: text(body, 'grade', 120) }));
     if (operation === 'feedback') return unwrap(await createFeedbackService({ prisma: tx, cipher }).createFeedback({ teacherId, studentId: text(body, 'studentId', 128), title: text(body, 'title', 300), content: text(body, 'content') }));
     if (operation === 'memos') return unwrap(await createMemoService({ prisma: tx, cipher }).createMemo({ teacherId, title: text(body, 'text', 1000), content: text(body, 'text', 1000), source: 'manual' }));
@@ -56,7 +59,7 @@ export function createWorkspaceWebService(options: { getClient: () => Promise<Pr
       const current = await tx.teacherWorkspacePreference.findUnique({ where: { teacherId } });
       if ((current?.updatedAtTs.toISOString() ?? null) !== (body.expectedUpdatedAt ?? null)) throw new Rejected({ ...versionConflict(), message: '设置已变化，请刷新后重试' });
       const now = unwrap(await createDatabaseTrustedClock(tx).now());
-      return tx.teacherWorkspacePreference.upsert({ where: { teacherId }, create: { teacherId, ...data, updatedAtTs: now }, update: { ...data, updatedAtTs: now } });
+      return tx.teacherWorkspacePreference.upsert({ where: { teacherId }, create: { teacherId, ...data, updatedAtTs: now }, update: { ...data, updatedAtTs: now }, select: preferenceProjection });
     }
     throw new Rejected(validationError('不支持的操作'));
   }
@@ -65,7 +68,7 @@ export function createWorkspaceWebService(options: { getClient: () => Promise<Pr
       try {
         const prisma = await options.getClient();
         const now = unwrap(await createDatabaseTrustedClock(prisma).now());
-        const preferences = await prisma.teacherWorkspacePreference.findUnique({ where: { teacherId } });
+        const preferences = await prisma.teacherWorkspacePreference.findUnique({ where: { teacherId }, select: preferenceProjection });
         const memos = unwrap(await createMemoService({ prisma, cipher }).listMemos({ teacherId, page: 1, pageSize: 10000 }));
         if (memos.total > memos.items.length) throw new Rejected(validationError('备忘数量超过本次加载上限，请联系维护人员。'));
         return ok({ businessDate: dateLabel(now), preferences, memos: memos.items });

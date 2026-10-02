@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { err, internalError, notFound, ok, validationError, type Result, type CommonError } from '@teacher-platform/contracts';
+import { err, internalError, ok, validationError, type Result, type CommonError } from '@teacher-platform/contracts';
 import { createSchedulingCommandService, SchedulingCommandRollback, type RecurrenceRuleInput } from '../../features/scheduling-commands/index.js';
 import { parseRfc3339Instant } from '../../features/feedback/rfc3339-instant.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';

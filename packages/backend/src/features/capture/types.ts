@@ -17,7 +17,9 @@ export interface CaptureCandidateView {
   confidence: null;
 }
 export interface CaptureView {
-  id: string; sourceType: 'text'; sourceChannel: 'web'; rawText: string;
+  id: string; sourceType: 'text' | 'image' | 'audio'; sourceChannel: 'web' | 'wechat'; rawText: string;
+  mediaAssetIds?: string[];
+  materialStatus?: 'available' | 'deleted' | 'unavailable';
   occurredAt: Date; createdAt: Date; task: { id: string; status: string; processorVersion: string };
   confirmedRecordId: string | null;
   /** Legacy first-candidate projection; multi-item callers must use candidates. */
@@ -43,6 +45,7 @@ export interface ConfirmedCaptureRecordView {
   replayed: boolean;
 }
 export interface CaptureService {
+  createMaterial(input: { teacherId: string; clientRequestId: string; assetIds: string[]; text: string; sourceChannel?: 'web' | 'wechat' }): Promise<Result<{ capture: CaptureView; replayed: boolean }, CommonError>>;
   createText(input: { teacherId: string; clientRequestId: string; text: string; candidates?: { text: string }[] }): Promise<Result<{ capture: CaptureView; replayed: boolean }, CommonError>>;
   list(input: { teacherId: string; cursor?: string; limit?: number }): Promise<Result<{ items: CaptureView[]; nextCursor: string | null }, CommonError>>;
   editCandidate(input: CaptureCandidateIdentity & { text: string }): Promise<Result<CaptureView, CommonError>>;
@@ -59,4 +62,5 @@ export interface CreateCaptureServiceOptions {
   cipher?: FieldCipher;
   /** Test-only failure seam; production must not inject an external deleter. */
   deletionExecutor?: () => Promise<void>;
+  deleteMaterialOriginals?: (teacherId: string, assetIds: string[]) => Promise<Result<{ deleted: number }, CommonError>>;
 }

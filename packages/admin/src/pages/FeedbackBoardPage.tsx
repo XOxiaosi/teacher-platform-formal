@@ -10,51 +10,15 @@ import {
   type FeedbackStatus,
   type FeedbackSummary,
 } from '../api/adminFeedback';
-import { formatDateTime } from '../shared/date-format';
+
 import '../styles/admin.css';
 import '../styles/feedback-board.css';
+import { FeedbackReplyDraftProvider } from './FeedbackReplyEditor';
 
 const PAGE_SIZE = 10;
 
-const STATUS_OPTIONS: FeedbackStatus[] = ['new', 'triaged', 'in_progress', 'done', 'archived'];
-const PRIORITY_OPTIONS: FeedbackPriority[] = ['low', 'normal', 'high', 'urgent'];
-const CATEGORY_OPTIONS: FeedbackCategory[] = [
-  'feature',
-  'improvement',
-  'bug_report',
-  'ux',
-  'performance',
-  'privacy',
-  'other',
-];
-
-/** 状态流转方向（new → triaged → in_progress → done）；archived 为终态不展示流转按钮。 */
-const FLOW_ORDER: FeedbackStatus[] = ['new', 'triaged', 'in_progress', 'done'];
-
-const statusLabels: Record<FeedbackStatus, string> = {
-  new: '待处理',
-  triaged: '评估中',
-  in_progress: '已排期',
-  done: '已完成',
-  archived: '已关闭',
-};
-
-const priorityLabels: Record<FeedbackPriority, string> = {
-  low: '低',
-  normal: '普通',
-  high: '高',
-  urgent: '紧急',
-};
-
-const categoryLabels: Record<FeedbackCategory, string> = {
-  feature: '功能',
-  improvement: '改进',
-  bug_report: '缺陷',
-  ux: '体验',
-  performance: '性能',
-  privacy: '隐私',
-  other: '其他',
-};
+import { FeedbackRow, truncate, type LinkDraft } from './FeedbackBoardRow';
+import { STATUS_OPTIONS, PRIORITY_OPTIONS, CATEGORY_OPTIONS, statusLabels, priorityLabels, categoryLabels } from './feedback-board-labels';
 
 export function FeedbackBoardPage() {
   const [items, setItems] = useState<FeedbackBoardItem[]>([]);
@@ -195,11 +159,11 @@ export function FeedbackBoardPage() {
   const hasActiveFilter = statusFilter !== '' || categoryFilter !== '' || priorityFilter !== '';
 
   return (
-    <section className="admin-page feedback-board-page">
+    <FeedbackReplyDraftProvider><section className="admin-page feedback-board-page">
       <header className="page-hero">
         <p className="eyebrow">后台管理 · 反馈</p>
         <h2>反馈看板</h2>
-        <p>集中查看教师提交的用户反馈（UserRequirement），按状态/分类/优先级筛选、评估与排期。</p>
+        <p>集中查看教师主动提交的问题，按状态、分类和优先级筛选，记录处理进展并回复。</p>
       </header>
 
       {toast ? <p className="admin-action-toast feedback-toast" role="status">{toast}</p> : null}
@@ -289,6 +253,7 @@ export function FeedbackBoardPage() {
                     onToggle={() => setExpandedId((current) => (current === item.id ? null : item.id))}
                     onStatusChange={(next) => void handleStatusChange(item, next)}
                     onSaveLinks={(draft) => void handleSaveLinks(item, draft)}
+                    onReplySaved={(updated) => setItems(old => old.map(row => row.id === updated.id ? updated : row))}
                   />
                 ))}
               </tbody>
@@ -310,7 +275,7 @@ export function FeedbackBoardPage() {
 
         {actionError ? <p className="admin-error feedback-action-error" role="alert">{actionError}</p> : null}
       </div>
-    </section>
+    </section></FeedbackReplyDraftProvider>
   );
 }
 
@@ -402,249 +367,6 @@ function DistributionList({
       )}
     </div>
   );
-}
-
-/** 关联工件草稿（与 FeedbackBoardItem.linked* 同语义，输入框值用空串表示「无」）。 */
-interface LinkDraft {
-  linkedDesignDoc: string;
-  linkedTaskId: string;
-  linkedCommitSha: string;
-}
-
-interface FeedbackRowProps {
-  item: FeedbackBoardItem;
-  expanded: boolean;
-  updating: boolean;
-  onToggle: () => void;
-  onStatusChange: (next: FeedbackStatus) => void;
-  onSaveLinks: (draft: LinkDraft) => void;
-}
-
-function FeedbackRow({ item, expanded, updating, onToggle, onStatusChange, onSaveLinks }: FeedbackRowProps) {
-  const nextStatuses = nextFlowStatuses(item.status);
-  return (
-    <>
-      <tr className="feedback-row">
-        <td data-label="时间"><time dateTime={item.occurredAtTs}>{formatDateTime(item.occurredAtTs)}</time></td>
-        <td data-label="原话" className="feedback-quote-cell">{truncate(item.verbatimQuote, 40)}</td>
-        <td data-label="意图" className="feedback-intent-cell">{item.parsedIntent ?? '—'}</td>
-        <td data-label="分类"><span className="feedback-category">{categoryLabel(item.category)}</span></td>
-        <td data-label="优先级"><PriorityBadge priority={item.priority} /></td>
-        <td data-label="状态"><StatusBadge status={item.status} /></td>
-        <td data-label="操作">
-          <button type="button" className="secondary-action feedback-toggle" onClick={onToggle}>
-            {expanded ? '收起' : '详情'}
-          </button>
-        </td>
-      </tr>
-      {expanded ? (
-        <tr className="feedback-detail-row">
-          <td colSpan={7}>
-            <FeedbackDetail
-              item={item}
-              updating={updating}
-              nextStatuses={nextStatuses}
-              onStatusChange={onStatusChange}
-              onSaveLinks={onSaveLinks}
-            />
-          </td>
-        </tr>
-      ) : null}
-    </>
-  );
-}
-
-function FeedbackDetail({
-  item,
-  updating,
-  nextStatuses,
-  onStatusChange,
-  onSaveLinks,
-}: {
-  item: FeedbackBoardItem;
-  updating: boolean;
-  nextStatuses: FeedbackStatus[];
-  onStatusChange: (next: FeedbackStatus) => void;
-  onSaveLinks: (draft: LinkDraft) => void;
-}) {
-  return (
-    <div className="feedback-detail">
-      <dl className="feedback-detail-dl">
-        <div>
-          <dt>原话</dt>
-          <dd className="feedback-verbatim">{item.verbatimQuote}</dd>
-        </div>
-        <div>
-          <dt>上下文摘要</dt>
-          <dd>{item.contextSummary ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>解析意图</dt>
-          <dd>{item.parsedIntent ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>发生时间</dt>
-          <dd><time dateTime={item.occurredAtTs}>{formatDateTime(item.occurredAtTs)}</time></dd>
-        </div>
-        <div>
-          <dt>来源</dt>
-          <dd>{sourceText(item)}</dd>
-        </div>
-        <div>
-          <dt>创建 / 更新</dt>
-          <dd>{formatDateTime(item.createdAtTs)} / {formatDateTime(item.updatedAtTs)}</dd>
-        </div>
-        <div>
-          <dt>关联</dt>
-          <dd>{linkedText(item)}</dd>
-        </div>
-      </dl>
-
-      <LinkEditor item={item} updating={updating} onSaveLinks={onSaveLinks} />
-
-      <div className="feedback-flow-actions">
-        <span className="admin-action-tip">状态流转（审计：feedback.triage/.schedule/.complete）：</span>
-        {nextStatuses.length === 0 ? (
-          <span className="muted">当前状态已为终态（{statusLabels[item.status as FeedbackStatus] ?? item.status}）。</span>
-        ) : (
-          nextStatuses.map((next) => (
-            <button
-              key={next}
-              type="button"
-              className="secondary-action"
-              disabled={updating}
-              onClick={() => onStatusChange(next)}
-            >
-              {updating ? '处理中…' : statusLabels[next]}
-            </button>
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** 关联工件编辑器：设计文档/任务 ID/提交 SHA 三个输入 + 保存（空值 = 清除关联；无变更时按钮禁用）。 */
-function LinkEditor({
-  item,
-  updating,
-  onSaveLinks,
-}: {
-  item: FeedbackBoardItem;
-  updating: boolean;
-  onSaveLinks: (draft: LinkDraft) => void;
-}) {
-  const [draft, setDraft] = useState<LinkDraft>(linkDraftOf(item));
-
-  // 保存成功后列表已重载（item 值变化）→ 草稿同步回最新值
-  useEffect(() => {
-    setDraft(linkDraftOf(item));
-  }, [item.id, item.linkedDesignDoc, item.linkedTaskId, item.linkedCommitSha]);
-
-  const dirty =
-    draft.linkedDesignDoc !== (item.linkedDesignDoc ?? '')
-    || draft.linkedTaskId !== (item.linkedTaskId ?? '')
-    || draft.linkedCommitSha !== (item.linkedCommitSha ?? '');
-
-  function updateField(field: keyof LinkDraft, value: string) {
-    setDraft((current) => ({ ...current, [field]: value }));
-  }
-
-  return (
-    <div className="feedback-link-editor" aria-label="关联工件">
-      <h4>关联工件（设计文档 / 任务 / 提交；留空并保存 = 清除该项关联）</h4>
-      <div className="feedback-link-fields">
-        <label htmlFor={`link-doc-${item.id}`}>
-          设计文档
-          <input
-            id={`link-doc-${item.id}`}
-            type="text"
-            value={draft.linkedDesignDoc}
-            onChange={(event) => updateField('linkedDesignDoc', event.target.value)}
-            placeholder="docs/xxx.md"
-            disabled={updating}
-          />
-        </label>
-        <label htmlFor={`link-task-${item.id}`}>
-          任务 ID
-          <input
-            id={`link-task-${item.id}`}
-            type="text"
-            value={draft.linkedTaskId}
-            onChange={(event) => updateField('linkedTaskId', event.target.value)}
-            placeholder="T-101"
-            disabled={updating}
-          />
-        </label>
-        <label htmlFor={`link-commit-${item.id}`}>
-          提交 SHA
-          <input
-            id={`link-commit-${item.id}`}
-            type="text"
-            value={draft.linkedCommitSha}
-            onChange={(event) => updateField('linkedCommitSha', event.target.value)}
-            placeholder="abc1234"
-            disabled={updating}
-          />
-        </label>
-      </div>
-      <button
-        type="button"
-        className="secondary-action feedback-link-save"
-        disabled={updating || !dirty}
-        onClick={() => onSaveLinks(draft)}
-      >
-        {updating ? '保存中…' : '保存关联'}
-      </button>
-    </div>
-  );
-}
-
-function linkDraftOf(item: FeedbackBoardItem): LinkDraft {
-  return {
-    linkedDesignDoc: item.linkedDesignDoc ?? '',
-    linkedTaskId: item.linkedTaskId ?? '',
-    linkedCommitSha: item.linkedCommitSha ?? '',
-  };
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const label = statusLabels[status as FeedbackStatus] ?? status;
-  return <span className={`status-badge feedback-status--${status}`}>{label}</span>;
-}
-
-function PriorityBadge({ priority }: { priority: string }) {
-  const label = priorityLabels[priority as FeedbackPriority] ?? priority;
-  return <span className={`status-badge feedback-priority--${priority}`}>{label}</span>;
-}
-
-/** 返回当前状态之后可流转的目标状态（按 FLOW_ORDER 顺序，跳过终态 archived）。 */
-function nextFlowStatuses(current: string): FeedbackStatus[] {
-  const currentIndex = FLOW_ORDER.indexOf(current as FeedbackStatus);
-  if (currentIndex === -1) return [];
-  return FLOW_ORDER.slice(currentIndex + 1);
-}
-
-function sourceText(item: FeedbackBoardItem): string {
-  const parts = [item.sourceType ?? '平台级', item.sourceDbName ?? '', item.sourceTurnId ?? ''].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : '—';
-}
-
-function linkedText(item: FeedbackBoardItem): string {
-  const parts = [
-    item.linkedDesignDoc ? `设计：${item.linkedDesignDoc}` : '',
-    item.linkedTaskId ? `任务：${item.linkedTaskId}` : '',
-    item.linkedCommitSha ? `提交：${item.linkedCommitSha}` : '',
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join('，') : '—';
-}
-
-function categoryLabel(category: string): string {
-  return categoryLabels[category as FeedbackCategory] ?? category;
-}
-
-function truncate(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max)}…` : value;
 }
 
 function messageOf(error: unknown): string {

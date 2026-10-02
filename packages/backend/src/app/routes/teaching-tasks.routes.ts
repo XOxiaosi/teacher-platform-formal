@@ -40,6 +40,14 @@ export function createTeachingTaskRouter(
     });
   });
 
+  router.post('/teaching-conversations/current', async (req, res) => {
+    const teacherId = requireTeacher(req, res);
+    if (!teacherId) return;
+    const result = await service.getOrCreateCurrentConversation({ teacherId });
+    if (!result.ok) return sendError(res, result.error);
+    res.json({ ok: true, data: result.value });
+  });
+
   router.post('/teaching-conversations', async (req, res) => {
     const teacherId = requireTeacher(req, res);
     if (!teacherId) return;

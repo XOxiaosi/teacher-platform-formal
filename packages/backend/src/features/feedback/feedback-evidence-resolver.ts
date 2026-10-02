@@ -74,7 +74,7 @@ export async function resolveFeedbackEvidence(input: {
   }
   const records = await input.client.studentRecord.findMany({ where: {
     id: { in: ids }, teacherId: input.teacherId, studentId: input.studentId,
-    reviewStatus: 'confirmed', visibility: 'parent_shareable',
+    reviewStatus: 'confirmed', visibility: 'parent_shareable', redactedAtTs: null,
   }, include: feedbackRecordInclude });
   if (records.length !== ids.length) return err(versionConflict());
   const byId = new Map(records.map(record => [record.id, record]));

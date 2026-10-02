@@ -57,4 +57,11 @@ describe('connected teaching preference destination', () => {
     await waitFor(() => expect(requests.filter(request => request.method === 'GET')).toHaveLength(2));
     expect(screen.getByRole('button', { name: '保存教学偏好' })).toBeDisabled();
   });
+
+  it('mounts the formal desktop settings component through the settings slot', async () => {
+    location.hash = '#/settings/desktop';
+    render(<ConnectedWorkspace />);
+    expect(await screen.findByRole('heading', { name: '设备与应用' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '在设备上打开工作室' })).toBeInTheDocument();
+  });
 });

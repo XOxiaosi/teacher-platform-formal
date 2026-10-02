@@ -43,7 +43,7 @@ export function getTeachingRuntimeAvailability(
 }
 
 export function createTeachingConversation(teacherId: string): Promise<{ id: string; createdAt: string }> {
-  return apiRequest('/teaching-conversations', { method: 'POST', teacherId });
+  return apiRequest('/teaching-conversations/current', { method: 'POST', teacherId });
 }
 
 export function sendTeachingTaskMessage(

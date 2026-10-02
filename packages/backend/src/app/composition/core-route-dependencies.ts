@@ -16,6 +16,7 @@ import { createAgentExecutionService } from '../../features/agent-execution/inde
 import { createTeachingTaskService } from '../../features/teaching-tasks/index.js';
 import { createMemoService } from '../../features/memos/index.js';
 import { createFeedbackDraftTaskService, createFeedbackService } from '../../features/feedback/index.js';
+import { createFeedbackLifecycle } from '../use-cases/feedback-lifecycle.js';
 import {
   createPendingActionAgendaReader,
   createPendingActionService,
@@ -31,13 +32,12 @@ import type { ProviderConfigRow } from '../../shared/ai-client/provider-router.j
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { createClientProvider } from '../../shared/database-pool/index.js';
 import { createLogger } from '../../shared/logger/index.js';
-import { createAppStorage } from '../../shared/storage/index.js';
 import { createJobStore } from '../../shared/background-jobs/index.js';
-import { createPlatformServices } from '../../shared/platform-services/index.js';
 import { createBalanceCalcUseCase } from '../use-cases/balance-calc/index.js';
 import { createStudentProfileUseCase } from '../use-cases/student-profile/index.js';
 import { createPlannedScheduleUseCase } from '../use-cases/create-planned-schedule/index.js';
 import { createScheduleCompleteUseCase } from '../use-cases/schedule-complete/index.js';
+import { createLessonCompletionUseCase } from '../use-cases/lesson-completion/index.js';
 import { createDailyReviewAssembleUseCase } from '../use-cases/daily-review-assemble/index.js';
 import { createSaveRawInputUseCase } from '../use-cases/save-raw-input/index.js';
 import { createConfirmPendingActionUseCase } from '../use-cases/confirm-pending-action/index.js';
@@ -53,11 +53,17 @@ import { createLessonStatusFixUseCase } from '../use-cases/lesson-status-fix/ind
 import { createAssembleParentFeedbackContextUseCase } from '../use-cases/assemble-parent-feedback-context/index.js';
 import { createCaptureScoreFromTextUseCase } from '../use-cases/capture-score-from-text/index.js';
 import { createCommunicationService } from '../../features/student-communications/index.js';
+import { redactCommunicationCreateReceipts } from '../../features/student-communications/communication-receipts.js';
 import { createRequirementService } from '../../features/requirements/index.js';
 import { createProviderConfigService } from '../../features/provider-configs/index.js';
 import { createProviderUsageService, type ProviderUsageService } from '../../features/provider-usage/index.js';
+import { createAiBudgetService } from '../../features/provider-usage/ai-budget-service.js';
 import { createMediaAssetService } from '../../features/media/index.js';
+import { createMediaAssetRetention, createMediaAssetRetentionWorker } from '../../features/media/index.js';
 import { createCaptureService } from '../../features/capture/index.js';
+import { redactCaptureSources } from '../../features/capture/capture-record-redaction.js';
+import { isSafeAdminDatabaseName } from '../../features/admin/teacher-overview.js';
+import { createTeacherPreferencesService } from '../../features/teacher-preferences/teacher-preferences-service.js';
 import {
   createMediaFileCipherFromEnv,
   createMediaOrphanReaper,
@@ -72,6 +78,8 @@ import { createAgendaQuery } from '../agenda/index.js';
 import { createConfiguredRealDshDriver } from './real-dsh-config.js';
 import { createTeachingTaskRuntimeWorker } from '../teaching-runtime/teaching-task-runtime-worker.js';
 import { createTeachingTaskRuntimeRecovery } from '../teaching-runtime/teaching-task-runtime-recovery.js';
+import { createAppStorageForMode, createPlatformServicesForMode } from './platform-services-assembly.js';
+import { createMediaTenantClientRunner } from './media-tenant-context.js';
 import { createUnavailableTeachingRuntime, toTaskRuntimeAvailability } from '../teaching-runtime/runtime-driver.js';
 import type {
   CoreRouteDependencies,
@@ -80,22 +88,7 @@ import type {
   PendingActionDependencies,
 } from './types.js';
 
-/** local-safe 复用 platform-services 的默认关闭分支，不向供应商工厂透传真实 env。 */
-export function createPlatformServicesForMode(
-  localSafeMode: boolean,
-  env: NodeJS.ProcessEnv = process.env,
-) {
-  return createPlatformServices(localSafeMode ? {} : env);
-}
-
-/** local-safe 丢弃所有 storage env，复用 createAppStorage 的受控本地默认值。 */
-export function createAppStorageForMode(
-  localSafeMode: boolean,
-  env: NodeJS.ProcessEnv = process.env,
-  rootDir = '.data',
-) {
-  return createAppStorage(localSafeMode ? {} : env, rootDir);
-}
+export { createAppStorageForMode, createPlatformServicesForMode };
 
 export function createCoreRouteDependencies(
   prisma: PrismaClient,
@@ -114,8 +107,9 @@ export function createCoreRouteDependencies(
   // P8 phase-3 批1：字段加密 cipher 统一装配（ENCRYPTION_KEY env；未配置 → undefined 惰性 SAFETY_BLOCK）
   const fieldCipher = createFieldCipherFromEnv();
   let providerUsageService: ProviderUsageService | undefined;
+  const budgetService = createAiBudgetService(options?.rawPrisma ?? prisma);
   const configuredTeachingDriver = options?.teachingRuntimeDriver
-    ?? createConfiguredRealDshDriver(() => providerUsageService);
+    ?? createConfiguredRealDshDriver(() => providerUsageService, process.env, budgetService);
   const teachingRuntimeAvailability = options?.teachingRuntimeWorker
     ? toTaskRuntimeAvailability(options.teachingRuntimeWorker.availability)
     : configuredTeachingDriver
@@ -148,11 +142,18 @@ export function createCoreRouteDependencies(
           tasks: teachingTasks,
           cipher: fieldCipher,
           actionTokenSigner: options?.confirmation?.actionTokenSigner,
+          teacherServiceQueries: () => providerUsageService ? {
+            providerUsage: providerUsageService,
+            budget: budgetService,
+            runtimeAvailability: () => teachingRuntimeAvailability === 'available' ? 'ready'
+              : teachingRuntimeAvailability === 'test_only' ? 'test' : 'unavailable',
+          } : undefined,
         },
       })
       : undefined);
   const students = createStudentService({ getClient: clientProvider.getClient });
-  const studentRecords = createStudentRecordsService({ getClient: clientProvider.getClient, cipher: fieldCipher });
+  const studentRecords = createStudentRecordsService({ getClient: clientProvider.getClient,
+    cipher: fieldCipher, deletionCallbacks: { redactCommunicationCreateReceipts, redactCaptureSources } });
   const studentSources = createStudentSourceRecordService({ getClient: clientProvider.getClient, cipher: fieldCipher });
   const assessments = createAssessmentService({ getClient: clientProvider.getClient, cipher: fieldCipher });
   const studentTimeline = createStudentTimelineService({ getClient: clientProvider.getClient, cipher: fieldCipher });
@@ -160,7 +161,7 @@ export function createCoreRouteDependencies(
   const schedulingWeb = createSchedulingWebService({
     getClient: clientProvider.getClient,
     cipher: fieldCipher,
-    completionFactory: (completionOptions) => createScheduleCompleteUseCase(completionOptions),
+    completionFactory: (completionOptions) => createLessonCompletionUseCase(completionOptions),
   });
   const workspaceWeb = createWorkspaceWebRouter({ getClient: clientProvider.getClient });
   const memos = createMemoService({ prisma, getClient: clientProvider.getClient, cipher: fieldCipher });
@@ -208,9 +209,8 @@ export function createCoreRouteDependencies(
       return rows as unknown as ProviderConfigRow[];
     },
   });
-  providerUsageService = (!localSafeMode || configuredTeachingDriver !== undefined)
-    ? createProviderUsageService({ prisma })
-    : undefined;
+  // Reading saved usage must remain available when all model networking is off.
+  providerUsageService = createProviderUsageService({ prisma: options?.rawPrisma ?? prisma });
   const usageLogger = options?.logger ?? createLogger();
   const aiClient = defaultAiProvider
     ? localSafeMode
@@ -245,7 +245,7 @@ export function createCoreRouteDependencies(
   const captureScoreFromText = aiClient
     ? createCaptureScoreFromTextUseCase({ prisma, aiClient, assessments, getClient: clientProvider.getClient })
     : undefined;
-  const platformServices = createPlatformServicesForMode(localSafeMode);
+  const platformServices = createPlatformServicesForMode(localSafeMode, process.env, budgetService);
   const communicationModeration = platformServices.moderation?.provider === 'local'
     ? platformServices.moderation
     : undefined;
@@ -276,6 +276,7 @@ export function createCoreRouteDependencies(
   // 未启用 → {}（asr 缺省，媒体服务占位降级，基线零破坏）；真实 ASR 供应商待用户确认后启用
   const media = createMediaAssetService({
     getClient: clientProvider.getClient,
+    withTenantClient: createMediaTenantClientRunner(prisma, options?.dbPool),
     storage,
     sources: studentSources,
     mediaCipher,
@@ -288,9 +289,53 @@ export function createCoreRouteDependencies(
     storage,
     trustedClock,
   });
+  const mediaRetention = createMediaAssetRetention({ storage });
+  if (options?.dbRouter && !options.dbPool) throw new Error('媒体原件保留清理需要与数据库路由配套的连接池');
+  const mediaRetentionWorker = createMediaAssetRetentionWorker({
+    runForClient: (tenantClient) => mediaRetention.runOnce(tenantClient),
+    forEachTenantClient: async (run) => {
+      if (!options?.dbRouter || !options.dbPool) {
+        await run(prisma);
+        return;
+      }
+      const tenantDbs = await prisma.teacherRegistry.findMany({
+        select: { databaseName: true },
+        distinct: ['databaseName'],
+        where: { databaseName: { not: '' } },
+        orderBy: { databaseName: 'asc' },
+      });
+      let incomplete = false;
+      for (const { databaseName } of tenantDbs) {
+        if (!isSafeAdminDatabaseName(databaseName)) {
+          incomplete = true;
+          options.logger?.warn('媒体原件保留扫描跳过不安全的教师数据库名');
+          continue;
+        }
+        let tenantClient: PrismaClient;
+        try {
+          tenantClient = await options.dbPool.acquire(databaseName);
+        } catch {
+          incomplete = true;
+          options.logger?.warn('媒体原件保留扫描无法连接一个教师数据库');
+          continue;
+        }
+        try {
+          await run(tenantClient);
+        } catch {
+          incomplete = true;
+          options.logger?.warn('媒体原件保留扫描未能完成一个教师数据库');
+        } finally {
+          options.dbPool.release(databaseName);
+        }
+      }
+      if (incomplete) throw new Error('媒体原件保留扫描存在租户数据库错误');
+    },
+    onError: (message) => options?.logger?.warn(message),
+  });
   const saveRawInput = aiNotes ? createSaveRawInputUseCase({ aiNotes }) : undefined;
   // T-015 正式捕获链完全不依赖 AI/OCR/ASR；文字先加密持久化，再产出确定性逐字候选。
-  const capture = createCaptureService({ prisma, getClient: clientProvider.getClient, cipher: fieldCipher });
+  const capture = createCaptureService({ prisma, getClient: clientProvider.getClient, cipher: fieldCipher,
+    deleteMaterialOriginals: media.deleteRedactedOriginals });
   const conversations = createConversationService({ prisma, getClient: clientProvider.getClient, cipher: fieldCipher });
   // P1 修复（t87）：UserRequirement 是共享库表（与 TeacherRegistry/SessionStore 同库），
   // 装配必须直传共享库 prisma（禁止 getClient 形态——否则 databaseRouter 解析到隔离教师库，
@@ -425,12 +470,14 @@ export function createCoreRouteDependencies(
     schedules: { schedules, plannedSchedules, scheduleComplete },
     schedulingWeb: { schedulingWeb },
     workspaceWeb,
+    teachingPreferences: createTeacherPreferencesService({ getClient: clientProvider.getClient, cipher: fieldCipher }),
     payments: { payments, ledger: lessonLedger, lessonStatusCorrections },
     dailyReview: { dailyReview },
     ...(saveRawInput ? { aiInput: { saveRawInput } } : {}),
     capture: { capture },
     ...(legacyAgent ? { agent: legacyAgent } : {}),
     feedback: {
+      feedbackLifecycle: createFeedbackLifecycle({ getClient: (editClientProvider ?? clientProvider).getClient, cipher: fieldCipher, moderation: platformServices.moderation }),
       feedbackDraftTasks,
       feedbackService: createFeedbackService({
         prisma,
@@ -442,10 +489,11 @@ export function createCoreRouteDependencies(
       }),
     },
     requirements: { requirements },
-    media: { media, orphanReaper: mediaOrphanReaper },
+    media: { media, orphanReaper: mediaOrphanReaper, retentionWorker: mediaRetentionWorker },
     providerConfig: { providerConfigService },
+    usage: { providerUsageService, budgetService },
     ...(providerRouter && providerUsageService
-      ? { provider: { providerRouter, providerUsageService } }
+      ? { provider: { providerRouter, providerUsageService, budgetService } }
       : {}),
   };
 }

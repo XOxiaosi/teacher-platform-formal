@@ -3,6 +3,7 @@ import { createRealDshTeachingRuntime } from '../teaching-runtime/real-dsh-runti
 import type { DshUsageRecord } from '../teaching-runtime/dsh-adapter-contract.js';
 import type { TeachingRuntimeDriver } from '../teaching-runtime/runtime-driver.js';
 import type { ProviderUsageService } from '../../features/provider-usage/index.js';
+import type { AiBudgetService } from '../../features/provider-usage/ai-budget-service.js';
 
 /** Build the opt-in real DSH driver without coupling the main composition file
  * to the provider usage settlement details. The callback resolves the service
@@ -10,6 +11,7 @@ import type { ProviderUsageService } from '../../features/provider-usage/index.j
 export function createConfiguredRealDshDriver(
   providerUsage: () => ProviderUsageService | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  budget?: AiBudgetService,
 ): TeachingRuntimeDriver | undefined {
   if (env.DSH_RUNTIME_ENABLED !== 'true' || !env.DSH_RUNTIME_ROOT) return undefined;
   return createRealDshTeachingRuntime({
@@ -18,6 +20,7 @@ export function createConfiguredRealDshDriver(
     model: env.DEEPSEEK_MODEL,
     sessionRoot: env.DSH_SESSION_ROOT,
     projectRoot: resolve(__dirname, '../../../../..'),
+    budget,
     onUsage: async (record: DshUsageRecord) => {
       const service = providerUsage();
       if (!service) throw new Error('DSH usage service unavailable');

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTeachingRegistry } from '../../../src/app/teaching-runtime/create-teaching-registry.js';
+import type { TeacherServiceQueryDependencies } from '../../../src/app/teaching-runtime/teacher-service-query-tools.js';
 import { registerTeachingProposals } from '../../../src/app/teaching-runtime/teaching-proposals.js';
 import { createTeachingQueryTools } from '../../../src/app/teaching-runtime/teaching-query-tools.js';
 import { TEACHING_CAPABILITIES, teachingProposalNames } from '../../../src/app/teaching-runtime/teaching-capabilities.js';
@@ -13,13 +14,16 @@ import type { PrismaClient } from '@prisma/client';
 
 function registeredTools() {
   const getClient = vi.fn(async () => { throw new Error('This test must not access a database'); });
-  const registry = createTeachingRegistry(getClient);
+  const teacherServiceQueries = { providerUsage: { summary: vi.fn(async () => null) } } as unknown as TeacherServiceQueryDependencies;
+  const registry = createTeachingRegistry(getClient, { teacherServiceQueries });
   registerTeachingProposals(registry, {
     getClient, teacherId: 'synthetic-teacher', conversationId: 'synthetic-conversation',
     signer: createActionTokenSigner({ secret: 'synthetic-capability-test-secret-32-bytes' }),
     cipher: createFieldCipherFromEnv(),
+    taskId: 'synthetic-task', executionId: 'synthetic-execution',
+    studentCreateAuthorization: { name: '合成新生', grade: '初二' },
   });
-  return { tools: createTeachingQueryTools(registry, 'synthetic-teacher'), registry, getClient };
+  return { tools: createTeachingQueryTools(registry, 'synthetic-teacher', ['students.create']), registry, getClient };
 }
 
 describe('single teaching capability catalogue admission', () => {
@@ -33,6 +37,7 @@ describe('single teaching capability catalogue admission', () => {
       parameters: { type: 'object', properties: {}, ...definition.parameters } }));
     expect(parseHostRequest({ sessionId: 'synthetic-session', executionId: 'synthetic-execution',
       sessionRoot: resolve('.local/synthetic-session'), resume: false, message: '整理教学资料', model: 'synthetic-only',
+      budget: { model: 'synthetic-only', version: 1, maxInputTokens: 50000, maxOutputTokens: 1000 },
       history: [], tools: definitions }).tools.map(tool => tool.name).sort()).toEqual(expected);
     expect(getClient).not.toHaveBeenCalled();
   });
@@ -49,11 +54,47 @@ describe('single teaching capability catalogue admission', () => {
     expect(definitions.map(tool => tool.name)).toContain(name);
     const request = parseHostRequest({ sessionId: 'synthetic-session', executionId: 'synthetic-execution',
       sessionRoot: resolve('.local/synthetic-session'), resume: false, message, model: 'synthetic-only',
+      budget: { model: 'synthetic-only', version: 1, maxInputTokens: 50000, maxOutputTokens: 1000 },
       history: [], tools: definitions });
     expect(request.tools.find(tool => tool.name === name)).toMatchObject({ sideEffect: 'create' });
     expect(request.tools.some(tool => tool.name === name.replace('.prepare', ''))).toBe(false);
     expect(request.tools.some(tool => tool.name.startsWith('memos.') && tool.sideEffect !== 'read') && message.includes('家长')).toBe(false);
     expect(getClient).not.toHaveBeenCalled();
+  });
+
+  it('exposes the ordinary completion proposal for scheduled lessons and keeps backfill scoped to history', () => {
+    const { tools } = registeredTools();
+    const ordinary = safeToolDefinitions({ tools,
+      message: '这节课已经上完了', history: [] }).map(tool => tool.name);
+    expect(ordinary).toContain('lessons.complete.prepare');
+    expect(ordinary).not.toContain('lessons.backfillComplete.prepare');
+
+    const question = safeToolDefinitions({ tools,
+      message: '这节课已经上完了吗？', history: [] }).map(tool => tool.name);
+    expect(question).not.toContain('lessons.complete.prepare');
+
+    const incompleteMember = safeToolDefinitions({ tools,
+      message: '还有个学生小明要建档，加入已有历史小班补录出勤', history: [] }).map(tool => tool.name);
+    expect(incompleteMember).not.toContain('lessons.backfillMemberZero.prepare');
+
+    const deniedCreate = safeToolDefinitions({ tools,
+      message: '不要新增学生小明，年级高一', history: [] }).map(tool => tool.name);
+    expect(deniedCreate).not.toContain('students.create.prepare');
+
+    const historical = safeToolDefinitions({ tools,
+      message: '朱翔之前已经上了两次课，请补录完课并核对扣课', history: [] }).map(tool => tool.name);
+    expect(historical).toContain('lessons.backfillComplete.prepare');
+    expect(historical).not.toContain('lessons.complete.prepare');
+  });
+
+  it('exposes explicitly requested student creation as a bound direct write only on an exact request', () => {
+    const { tools } = registeredTools();
+    const explicit = safeToolDefinitions({ tools, message: '新增学生合成新生，年级初二', history: [] }).map(tool => tool.name);
+    expect(explicit).toContain('students.create');
+    expect(explicit).not.toContain('students.create.prepare');
+    for (const message of ['建议新增学生合成新生，年级初二', '更新合成新生的年级为初二']) {
+      expect(safeToolDefinitions({ tools, message, history: [] }).map(tool => tool.name)).not.toContain('students.create');
+    }
   });
 
   it.each(['students.create', 'payments.create', 'confirmation.confirm', 'arbitrary.read'])('rejects unlisted %s even if a plugin labels it read-only', async name => {

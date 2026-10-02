@@ -7,6 +7,7 @@ import { createDailyReviewService } from '../../../features/daily-review/index.j
 import type { DailyReviewData } from '../../../features/daily-review/index.js';
 import { createLessonService } from '../../../features/lessons/index.js';
 import type { LessonData, LessonStatus } from '../../../features/lessons/index.js';
+import { createLessonAttendanceBalancePort } from '../../composition/lesson-attendance-balance-port.js';
 import {
   createChangelogService,
   requireChangelogWrite,
@@ -79,7 +80,8 @@ export function createDailyReviewInteractUseCase(
             storage: options.storage,
             cipher,
           });
-          const lessons = createLessonService({ getClient: async () => tx, cipher });
+          const lessons = createLessonService({ getClient: async () => tx, cipher,
+            attendanceBalancePort: createLessonAttendanceBalancePort() });
           const dailyReview = createDailyReviewService(tx);
           const changelog = changelogFactory(tx);
 

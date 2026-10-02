@@ -16,6 +16,7 @@ export async function captureWriteClock(tx: Prisma.TransactionClient) {
 type ConfirmedRecordProjection = {
   id: string;
   studentId: string;
+  redactedAtTs: Date | null;
   reviewStatus: string;
   visibility: string;
   updatedAtTs: Date;
@@ -37,6 +38,7 @@ export async function loadConfirmedRecords(
     select: {
       id: true,
       studentId: true,
+      redactedAtTs: true,
       reviewStatus: true,
       visibility: true,
       updatedAtTs: true,
@@ -55,21 +57,41 @@ export async function invalidateCaptureSources(tx: Prisma.TransactionClient, tea
     ],
   }, data: { rawText: null, captureStatus: 'deleted', updatedAtTs: at } });
 }
-export function captureView(row: CaptureRow, cipher: FieldCipher | undefined, records: ConfirmedRecordMap = new Map()): CaptureView {
-  const candidates = row.candidates.map((candidate): CaptureCandidateView => ({
-    id: candidate.id, candidateType: 'verbatim_note',
-    payload: decryptJsonFieldValue(cipher, candidate.payload) as { text: string },
-    originalPayload: decryptJsonFieldValue(cipher, candidate.originalPayload ?? candidate.payload) as { text: string },
-    reviewStatus: candidate.reviewStatus as CaptureCandidateView['reviewStatus'], version: candidate.revision,
-    confirmedRecordId: candidate.confirmedRecordId,
-    confirmedRecord: projectConfirmedRecord(row.id, row.candidates.length, candidate, records, cipher),
-    confidence: null,
+export async function loadCaptureMediaStatus(prisma: PrismaClient | Prisma.TransactionClient, teacherId: string, rows: CaptureRow[]) {
+  const ids = [...new Set(rows.flatMap(row => row.mediaAssetIds))];
+  const assets = ids.length ? await prisma.mediaAsset.findMany({ where: { teacherId, id: { in: ids } }, select: { id: true, orphanStatus: true, scanStatus: true, originalRetentionStatus: true } }) : [];
+  const map = new Map(assets.map(asset => [asset.id, asset]));
+  return new Map(rows.map(row => {
+    const states = row.mediaAssetIds.map(id => map.get(id));
+    const status = states.length > 0 && states.every(asset => asset?.originalRetentionStatus === 'deleted') ? 'deleted'
+      : states.some(asset => !asset || asset.orphanStatus === 'redacted'
+        || asset.originalRetentionStatus !== 'available' || asset.scanStatus === 'infected') ? 'unavailable' : 'available';
+    return [row.id, status] as const;
   }));
+}
+export function captureView(row: CaptureRow, cipher: FieldCipher | undefined, records: ConfirmedRecordMap = new Map(), mediaStatus?: CaptureView['materialStatus']): CaptureView {
+  const candidates = row.candidates.filter(candidate => !candidate.redactedAtTs).map((candidate): CaptureCandidateView => {
+    const invalidatedRecordLink = Boolean(candidate.confirmedRecordId
+      && records.get(candidate.confirmedRecordId)?.redactedAtTs);
+    return {
+      id: candidate.id, candidateType: 'verbatim_note',
+      payload: decryptJsonFieldValue(cipher, candidate.payload) as { text: string },
+      originalPayload: decryptJsonFieldValue(cipher, candidate.originalPayload ?? candidate.payload) as { text: string },
+      reviewStatus: invalidatedRecordLink ? 'rejected' : candidate.reviewStatus as CaptureCandidateView['reviewStatus'],
+      version: candidate.revision,
+      confirmedRecordId: invalidatedRecordLink ? null : candidate.confirmedRecordId,
+      confirmedRecord: invalidatedRecordLink ? null : projectConfirmedRecord(row.id, row.candidates.length, candidate, records, cipher),
+      confidence: null,
+    };
+  });
+  const primaryCandidate = candidates[0];
+  if (!primaryCandidate) throw new Error('CaptureEvent has no visible candidates');
   return {
-    id: row.id, sourceType: 'text', sourceChannel: 'web', rawText: decryptFieldValue(cipher, row.rawText ?? ''),
+    id: row.id, sourceType: row.sourceType as CaptureView['sourceType'], sourceChannel: row.sourceChannel as CaptureView['sourceChannel'], rawText: decryptFieldValue(cipher, row.rawText ?? ''),
+    ...(row.mediaAssetIds.length ? { mediaAssetIds: row.mediaAssetIds, materialStatus: mediaStatus ?? 'unavailable' } : {}),
     occurredAt: row.occurredAtTs, createdAt: row.createdAtTs,
     task: { id: row.tasks[0].id, status: row.tasks[0].status, processorVersion: row.tasks[0].processorVersion },
-    confirmedRecordId: candidates[0]?.confirmedRecordId ?? null, candidate: candidates[0], candidates,
+    confirmedRecordId: primaryCandidate.confirmedRecordId, candidate: primaryCandidate, candidates,
   };
 }
 
@@ -82,7 +104,7 @@ function projectConfirmedRecord(
 ): CaptureCandidateView['confirmedRecord'] {
   if (!candidate.confirmedRecordId) return null;
   const record = records.get(candidate.confirmedRecordId);
-  if (!record || record.student?.teacherId !== candidate.teacherId) return null;
+  if (!record || record.redactedAtTs || record.student?.teacherId !== candidate.teacherId) return null;
   const reviewStatus = ['candidate', 'confirmed', 'rejected', 'superseded'].includes(record.reviewStatus)
     ? record.reviewStatus as NonNullable<CaptureCandidateView['confirmedRecord']>['reviewStatus']
     : null;
@@ -128,7 +150,7 @@ export function createCandidateOperations(getClient: () => Promise<PrismaClient>
       } });
       const updated = await tx.captureEvent.findUniqueOrThrow({ where: { id: event.id }, include: captureInclude });
       const records = await loadConfirmedRecords(tx, input.teacherId, [updated]);
-      return ok(captureView(updated, cipher, records));
+      return ok(captureView(updated, cipher, records, (await loadCaptureMediaStatus(tx, input.teacherId, [updated])).get(updated.id)));
     });
   }
   return {
@@ -139,12 +161,13 @@ export function createCandidateOperations(getClient: () => Promise<PrismaClient>
       const cursor = input.cursor ? await prisma.captureEvent.findFirst({ where: { id: input.cursor, teacherId: input.teacherId }, select: { id: true, createdAtTs: true } }) : null;
       if (input.cursor && !cursor) return err(notFound('分页位置不存在'));
       const rows = await prisma.captureEvent.findMany({
-        where: { teacherId: input.teacherId, redactedAtTs: null, deletionReceipt: null, ...(cursor ? { OR: [{ createdAtTs: { lt: cursor.createdAtTs } }, { createdAtTs: cursor.createdAtTs, id: { lt: cursor.id } }] } : {}) },
+        where: { teacherId: input.teacherId, redactedAtTs: null, deletionReceipt: null, candidates: { some: { redactedAtTs: null } }, ...(cursor ? { OR: [{ createdAtTs: { lt: cursor.createdAtTs } }, { createdAtTs: cursor.createdAtTs, id: { lt: cursor.id } }] } : {}) },
         include: captureInclude, orderBy: [{ createdAtTs: 'desc' }, { id: 'desc' }], take: limit + 1,
       });
       const page = rows.slice(0, limit);
       const records = await loadConfirmedRecords(prisma, input.teacherId, page);
-      return ok({ items: page.map(row => captureView(row, cipher, records)), nextCursor: rows.length > limit ? rows[limit - 1].id : null });
+      const mediaStatus = await loadCaptureMediaStatus(prisma, input.teacherId, page);
+      return ok({ items: page.map(row => captureView(row, cipher, records, mediaStatus.get(row.id))), nextCursor: rows.length > limit ? rows[limit - 1].id : null });
     },
     async editCandidate(input) {
       if (typeof input.text !== 'string' || !input.text.trim()) return err(validationError('候选内容不能为空', 'text'));

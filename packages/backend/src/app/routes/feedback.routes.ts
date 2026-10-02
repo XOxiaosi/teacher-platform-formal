@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createFeedbackLifecycleRouter } from './feedback-lifecycle.routes.js';
 import { validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import type { FeedbackGenerateRouteDependencies } from '../composition/types.js';
 import type {
@@ -21,6 +22,7 @@ const ALLOWED_FOCUSES: ReadonlySet<string> = new Set(['highlight', 'problem', 'c
 
 export function createFeedbackRouter(dependencies: FeedbackGenerateRouteDependencies): Router {
   const router = Router();
+  if (dependencies.feedbackLifecycle) router.use(createFeedbackLifecycleRouter(dependencies.feedbackLifecycle));
 
   // 创建家长反馈（可带 evidence 快照）
   router.post('/feedback', async (req, res) => {

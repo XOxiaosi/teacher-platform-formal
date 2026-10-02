@@ -39,6 +39,11 @@ describe('Assistant presentation envelope', () => {
     expect(readAssistantPresentationEnvelope(envelope)).toEqual(document);
   });
 
+  it.each(['RecurrenceRule', 'TeacherPreference', 'CaptureCandidate'] as const)('%s确认目标引用可安全往返', type => {
+    const document = { ...validDocument(), references: [{ id: `${type}:item-1`, type, objectId: 'item-1', label: '待确认事项' }], actions: [] };
+    expect(readAssistantPresentationEnvelope(createAssistantPresentationEnvelope(document))).toEqual(document);
+  });
+
   it.each([
     null,
     {},

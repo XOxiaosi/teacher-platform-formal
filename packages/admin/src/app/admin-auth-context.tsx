@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { login as requestLogin, logout as requestLogout, me, type AdminLoginCredentials } from '../api/adminAuth';
+import { bootstrapOwner as requestBootstrapOwner, login as requestLogin, logout as requestLogout, me, type AdminLoginCredentials, type AdminRole } from '../api/adminAuth';
 
 /**
  * 管理员认证上下文（packages/admin 骨架）：
@@ -12,16 +12,22 @@ export type AdminAuthStatus = 'loading' | 'authed' | 'anon';
 interface AdminAuthContextValue {
   status: AdminAuthStatus;
   email: string | null;
+  role: AdminRole | null;
+  bootstrapRequired: boolean;
   error: string | null;
   login: (credentials: AdminLoginCredentials) => Promise<void>;
+  bootstrapOwner: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const DEFAULT_CONTEXT: AdminAuthContextValue = {
   status: 'loading',
   email: null,
+  role: null,
+  bootstrapRequired: false,
   error: null,
   login: async () => undefined,
+  bootstrapOwner: async () => undefined,
   logout: async () => undefined,
 };
 
@@ -30,6 +36,8 @@ const AdminAuthContext = createContext<AdminAuthContextValue>(DEFAULT_CONTEXT);
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AdminAuthStatus>('loading');
   const [email, setEmail] = useState<string | null>(null);
+  const [role, setRole] = useState<AdminRole | null>(null);
+  const [bootstrapRequired, setBootstrapRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
 
@@ -46,14 +54,20 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       if (!mountedRef.current) return;
       if (current === null) {
         setEmail(null);
+        setRole(null);
+        setBootstrapRequired(false);
         setStatus('anon');
         return;
       }
       setEmail(current.email);
+      setRole(current.role);
+      setBootstrapRequired(current.bootstrapRequired);
       setStatus('authed');
     } catch (refreshError) {
       if (!mountedRef.current) return;
       setEmail(null);
+      setRole(null);
+      setBootstrapRequired(false);
       setStatus('anon');
       setError(`无法连接服务器：${messageOf(refreshError)}`);
     }
@@ -76,16 +90,26 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     }
     if (!mountedRef.current) return;
     setEmail(null);
+    setRole(null);
+    setBootstrapRequired(false);
     setStatus('anon');
     setError(null);
   }, []);
+
+  const handleBootstrapOwner = useCallback(async (ownerEmail: string, password: string) => {
+    await requestBootstrapOwner(ownerEmail, password);
+    await refresh();
+  }, [refresh]);
 
   return (
     <AdminAuthContext.Provider value={{
       status,
       email: status === 'authed' ? email : null,
+      role: status === 'authed' ? role : null,
+      bootstrapRequired: status === 'authed' && bootstrapRequired,
       error,
       login: handleLogin,
+      bootstrapOwner: handleBootstrapOwner,
       logout: handleLogout,
     }}>
       {children}

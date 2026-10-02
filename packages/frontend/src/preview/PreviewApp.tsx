@@ -62,6 +62,8 @@ export type PreviewActions = {
   updateFeedbackDraftTask?: (taskId: string, input: UpdateFeedbackDraftTaskBody) => Promise<FeedbackDraftTask>;
   saveFeedback?: (feedback: FeedbackSaveInput) => Promise<void>;
   viewFeedbackSnapshot?: (feedbackId: string) => Promise<FeedbackSnapshot>;
+  viewFeedbackHistory?: (feedbackId: string, page: number) => Promise<import('../contracts/feedback-lifecycle').FeedbackHistory>;
+  changeFeedbackStatus?: (feedback: import('./data').Feedback, status: 'reviewed' | 'sent' | 'archived', sentAt?: string) => Promise<void>;
   savePreferences?: (changes: { studioName?: string; modelChoice?: string; wechatChannel?: string }) => Promise<void>;
   ui?: Record<string, unknown>; setUi?: React.Dispatch<React.SetStateAction<Record<string, unknown>>>;
   data: DemoData; setData: React.Dispatch<React.SetStateAction<DemoData>>; open: (title: string, body: ReactNode) => void; toast: (text: string, kind?: 'warn' | 'ok') => void;

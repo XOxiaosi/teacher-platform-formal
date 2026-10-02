@@ -1,7 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { err, internalError, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { dbNotReadyError, type OverviewError } from './teacher-overview.js';
-import { summarizeUsageRows, type UsageQuality } from '../provider-usage/usage-summary.js';
 
 /**
  * 平台级用量总览（P8 第六批 t28，设计 p7-admin-panel-design.md §6 / 远期「用量费用看板」）。
@@ -32,6 +31,36 @@ export interface AdminUsageSummaryRow {
   requests: number;
 }
 
+export interface AdminUsageQuality {
+  reportedRequests: number;
+  estimatedRequests: number;
+  unknownRequests: number;
+  unclassifiedRequests: number;
+  failedRequests: number;
+  cancelledRequests: number;
+  unsettledRequests: number;
+  syntheticRequests: number;
+}
+
+export interface AdminUsageSourceRow {
+  providerName: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  usageStatus?: string | null;
+  outcome?: string | null;
+  synthetic?: boolean;
+}
+
+export interface AdminUsageSummaryProjection {
+  totals: { promptTokens: number; completionTokens: number; totalTokens: number; requests: number };
+  byProvider: AdminUsageSummaryRow[];
+  quality: AdminUsageQuality;
+}
+
+/** Injected by the application composition root so admin does not import provider-usage. */
+export type AdminUsageSummaryProjector = (rows: AdminUsageSourceRow[]) => AdminUsageSummaryProjection;
+
 export interface AdminUsageSummary {
   from: string;
   to: string;
@@ -39,7 +68,7 @@ export interface AdminUsageSummary {
   teacherId?: string;
   totals: { promptTokens: number; completionTokens: number; totalTokens: number; requests: number };
   byProvider: AdminUsageSummaryRow[];
-  quality: UsageQuality;
+  quality: AdminUsageQuality;
 }
 
 export type AdminUsageSummaryResult = Result<AdminUsageSummary, OverviewError>;
@@ -59,6 +88,7 @@ function parseIsoRange(from: unknown, to: unknown): Result<{ from: Date; to: Dat
 export async function getAdminUsageSummary(
   prisma: Pick<PrismaClient, 'providerUsage'>,
   input: AdminUsageSummaryInput,
+  projectRows: AdminUsageSummaryProjector,
 ): Promise<AdminUsageSummaryResult> {
   const range = parseIsoRange(input.from, input.to);
   if (!range.ok) return range;
@@ -75,7 +105,7 @@ export async function getAdminUsageSummary(
     return ok({
       from: range.value.from.toISOString(), to: range.value.to.toISOString(),
       ...(input.teacherId !== undefined && input.teacherId !== '' ? { teacherId: input.teacherId } : {}),
-      ...summarizeUsageRows(rows),
+      ...projectRows(rows),
     });
   } catch (error) {
     if (error instanceof Error && /database|connection|ECONNREFUSED|does not exist/i.test(error.message)) {

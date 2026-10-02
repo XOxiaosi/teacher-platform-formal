@@ -6,6 +6,10 @@ export interface TeachingRuntimeInput {
   taskId: string;
   executionId: string;
   message: string;
+  /** Trusted platform classifications; no user content is stored in the budget ledger. */
+  usageChannel?: string;
+  functionCategory?: string;
+  teacherPreferences?: { background: string; expression: string; revision: number };
   sessionRef: string | null;
   contextEpoch: number;
   checkpoint: TeachingRuntimeCheckpoint | null;

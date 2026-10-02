@@ -221,7 +221,7 @@ export function createMediaRouter(
       sendError(res, validationError('缺少身份信息', 'teacherId'));
       return;
     }
-    const result = await service.submitOcr(req.teacherId, String(req.params.assetId));
+    const result = await service.submitOcr(req.teacherId, String(req.params.assetId), 'web');
     if (!result.ok) {
       sendError(res, result.error);
       return;

@@ -14,6 +14,12 @@ import { createHistoricalCompletionExecutor } from '../teaching-runtime/historic
 import { createHistoricalMemberZeroExecutor } from '../teaching-runtime/historical-member-zero-proposal.js';
 import { createMemoStatusActionExecutor } from './memo-status-action-executor.js';
 import { createFeedbackDraftCreateActionExecutor } from './feedback-draft-create-action-executor.js';
+import { createLessonCompletionActionExecutor } from './lesson-completion-action-executor.js';
+import { createLessonStatusCorrectionActionExecutor } from './lesson-status-correction-action-executor.js';
+import { createRecurringSchedulingActionExecutors } from './recurring-scheduling-action-executor.js';
+import { createTeacherPreferencesUpdateActionExecutor } from '../teaching-runtime/teacher-preferences-assistant.js';
+import { createMaterialCandidateConfirmableActionExecutor } from '../teaching-runtime/material-candidate-assistant.js';
+import { createCommunicationCreateActionExecutor } from './communication-create-action-executor.js';
 
 export interface CreateDatabaseConfirmableActionRegistryOptions {
   /** feedback.updateStatus / payments.create / students.records.capture executor 字段加密 cipher（缺省 env 构建）。 */
@@ -48,7 +54,12 @@ export function createDatabaseConfirmableActionRegistry(
     ...createTeachingCreateExecutors(tx, options?.cipher),
     'lessons.backfillComplete': createHistoricalCompletionExecutor(tx, options?.cipher),
     'lessons.backfillMemberZero': createHistoricalMemberZeroExecutor(tx, options?.cipher),
-    'scheduling.complete': executors.scheduleComplete,
+    'scheduling.complete': createLessonCompletionActionExecutor(tx, options?.cipher),
+    'lessons.correctStatus': createLessonStatusCorrectionActionExecutor(tx, options?.cipher),
+    ...createRecurringSchedulingActionExecutors(tx, options?.cipher),
+    'teacher.preferences.update': createTeacherPreferencesUpdateActionExecutor({ tx, cipher: options?.cipher }),
+    'materials.candidate.update': createMaterialCandidateConfirmableActionExecutor(tx, options?.cipher),
+    'communications.create': createCommunicationCreateActionExecutor({ tx, cipher: options?.cipher }),
     'scheduling.cancel': executors.scheduleCancel,
     'lessons.updateStatus': executors.lessonUpdateStatus,
     'students.updateStatus': executors.studentUpdateStatus,

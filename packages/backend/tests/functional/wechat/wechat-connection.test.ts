@@ -13,7 +13,7 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 function fixture() {
   let bound = false; let clock = 0;
   const repository: WechatSessionRepository = { save: vi.fn(async () => { bound = true; return ok(undefined); }),
-    remove: vi.fn(async () => { bound = false; return ok(undefined); }), list: vi.fn(async () => []), hasBinding: vi.fn(async () => bound) };
+    remove: vi.fn(async () => { bound = false; return ok(undefined); }), list: vi.fn(async () => []), hasBinding: vi.fn(async () => bound), getBindingId: async () => bound ? 'binding-a' : null };
   const provider = { create: vi.fn(async () => ok({ qrcode: 'provider-secret', qrContent: 'https://weixin.qq.com/connect/synthetic' })),
     poll: vi.fn(async () => ok<IlinkLoginPoll>({ status: 'confirmed', session })) };
   const activate = vi.fn(async () => undefined); const deactivate = vi.fn(async () => undefined);
@@ -63,6 +63,15 @@ describe('real provider QR protocol without network', () => {
 });
 
 describe('teacher-owned QR connection lifecycle', () => {
+  it('requires cookie authentication for message history and ignores caller-supplied teacher identifiers', async () => {
+    const f = fixture(); const listMessages = vi.fn(async () => []); const app = express();
+    app.use(createWechatConnectionRouter({ validateToken: async () => ok({ teacherId: 'teacher-a' }) }, f.service, listMessages));
+    expect((await request(app).get('/auth/wechat/messages').set('x-teacher-id', 'teacher-b')).status).toBe(401);
+    expect(listMessages).not.toHaveBeenCalled();
+    const response = await request(app).get('/auth/wechat/messages?teacherId=teacher-b').set('Cookie', 'sessionToken=valid');
+    expect(response.status).toBe(200); expect(response.headers['cache-control']).toBe('no-store');
+    expect(listMessages).toHaveBeenCalledWith('teacher-a'); expect(response.body).toEqual({ ok: true, data: { items: [] } });
+  });
   it('requires a valid session cookie even when dev teacher headers are supplied', async () => {
     const f = fixture(); const app = express(); app.use(express.json());
     app.use(createWechatConnectionRouter({ validateToken: async token => token === 'valid' ? ok({ teacherId: 'teacher-a' }) : { ok: false, error: { code: 'PERMISSION_DENIED', message: 'invalid' } } }, f.service));

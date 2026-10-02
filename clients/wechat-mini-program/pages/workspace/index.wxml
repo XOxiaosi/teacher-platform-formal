@@ -1,0 +1,7 @@
+<web-view wx:if="{{src &amp;&amp; !failed}}" src="{{src}}" binderror="onWebError" />
+<view wx:else class="page"><view class="card">
+  <view class="title">连接页面暂时无法打开</view>
+  <view class="text">请检查网络后重试。也可以返回，在电脑上打开连接页继续操作。</view>
+  <button wx:if="{{src}}" type="primary" bindtap="retry">重新打开</button>
+  <button bindtap="goBack">返回连接说明</button>
+</view></view>

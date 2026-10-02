@@ -20,6 +20,7 @@ describe('A02 teaching query boundary', () => {
   it('exposes only audited reads and blocks legacy confirmation and arbitrary plugins', async () => {
     const { tools, execute } = fixture();
     expect(tools.definitions.map((tool) => tool.name)).toEqual(['students.get', 'students.create.prepare']);
+    expect((await tools.execute('students.create', { name: '模型臆造学生', grade: '高一' })).ok).toBe(false);
     expect((await tools.execute('scheduling.complete', {})).ok).toBe(false);
     expect((await tools.execute('shell', {})).ok).toBe(false);
     expect(execute).not.toHaveBeenCalled();

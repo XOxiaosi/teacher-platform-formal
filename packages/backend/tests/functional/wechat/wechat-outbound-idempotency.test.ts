@@ -67,6 +67,12 @@ const request = {
 };
 
 describe('微信回复文本分片', () => {
+  it('长材料中的表情和补充平面汉字不被拆为半个字符', () => {
+    const text = `${'甲'.repeat(1493)}😀𠀀${'乙'.repeat(1800)}`;
+    const chunks = formatTextChunks(text, 1500);
+    expect(chunks.every(chunk => chunk.length <= 1500 && chunk.isWellFormed())).toBe(true);
+    expect(chunks.map(chunk => chunk.replace(/^\[\d+\/\d+\]\n/u, '')).join('')).toBe(text);
+  });
   it('短文本保持单片', () => {
     expect(splitText('你好', 1500)).toEqual(['你好']);
   });

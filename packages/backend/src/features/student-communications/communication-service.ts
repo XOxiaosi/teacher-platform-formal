@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { ok, err, notFound, validationError, internalError, versionConflict } from '@teacher-platform/contracts';
 import {
@@ -10,6 +11,7 @@ import {
   decryptFieldValue,
   decryptJsonFieldValue,
   encryptJsonFieldValue,
+  encryptFieldValue,
   type FieldCipher,
 } from '../../shared/field-encryption/index.js';
 import { createChangelogService } from '../../shared/changelog/changelog-service.js';
@@ -30,8 +32,10 @@ import type {
 import {
   createCommunicationRecordInternal,
   toCommunicationDetailData,
+  toStudentRecordData,
   type CommunicationChangelogFactory,
 } from './communication-persistence.js';
+import { COMMUNICATION_CREATE_RECEIPT_OPERATION } from './communication-receipts.js';
 
 type CommunicationPrismaClient = PrismaClient | Prisma.TransactionClient;
 type CommunicationTrustedClockFactory = (prisma: CommunicationPrismaClient) => TrustedClock;
@@ -40,6 +44,20 @@ class CommunicationCasError extends Error {
   constructor(readonly stillExists: boolean) {
     super('communication optimistic concurrency conflict');
   }
+}
+
+interface CommunicationCreateReceiptEnvelope {
+  __receipt?: {
+    operation?: string;
+    targetRecordId?: string;
+    redacted?: boolean;
+  };
+  record?: { id?: unknown; teacherId?: unknown; studentId?: unknown; category?: unknown };
+  detail?: { teacherId?: unknown; studentRecordId?: unknown };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 async function requireAudit(
@@ -70,6 +88,10 @@ function isStringArray(value: unknown): value is string[] {
 }
 
 function validateCommunicationFields(input: CreateCommunicationRecordInput) {
+  for (const key of ['occurredAt', 'nextContactAtTs'] as const) {
+    if (input[key] !== undefined && (!(input[key] instanceof Date) || !Number.isFinite(input[key].getTime()))) return err(validationError('沟通时间不正确', key));
+  }
+  if (input.relatedRecordId !== undefined && !hasText(input.relatedRecordId)) return err(validationError('关联记录不正确', 'relatedRecordId'));
   // direction 必填且在白名单
   if (!COMMUNICATION_DIRECTIONS.includes(input.direction as any)) {
     return err(validationError('沟通方向不合法', 'direction'));
@@ -156,7 +178,7 @@ async function assertOwnedRecord(
 ) {
   const record = await prisma.studentRecord.findFirst({
     where: { id: recordId, teacherId, studentId },
-    select: { id: true, category: true },
+    select: { id: true, category: true, reviewStatus: true },
   });
   return record ? ok(record) : err(notFound('沟通记录不存在'));
 }
@@ -217,6 +239,17 @@ export function createCommunicationService(
     : createDatabaseTrustedClock;
 
   return {
+    async listRecords(input) {
+      const prisma = await getClient();
+      const owned = await assertOwnedStudent(prisma, input.teacherId, input.studentId);
+      if (!owned.ok) return owned;
+      const page = input.page ?? 1;
+      if (!Number.isSafeInteger(page) || page < 1) return err(validationError('页码不正确', 'page'));
+      const where = { teacherId: input.teacherId, studentId: input.studentId, category: 'parent_communication', communicationDetail: { isNot: null } };
+      const [rows, total] = await Promise.all([prisma.studentRecord.findMany({ where, orderBy: [{ occurredAtTs: 'desc' }, { id: 'desc' }], skip: (page - 1) * 20, take: 20 }), prisma.studentRecord.count({ where })]);
+      const details = await prisma.communicationDetail.findMany({ where: { teacherId: input.teacherId, studentRecordId: { in: rows.map(row => row.id) } } });
+      return ok({ items: rows.flatMap(row => { const detail = details.find(item => item.studentRecordId === row.id); return detail ? [{ record: toStudentRecordData(row, cipher), detail: toCommunicationDetailData(detail, cipher) }] : []; }), total });
+    },
     async createCommunicationRecord(input: CreateCommunicationRecordInput) {
       const prisma = await getClient();
       // 1. owner 校验
@@ -226,6 +259,8 @@ export function createCommunicationService(
       // 2. 字段校验
       const validation = validateCommunicationFields(input);
       if (!validation.ok) return validation;
+      if (input.clientRequestId !== undefined && (typeof input.clientRequestId !== 'string' || !input.clientRequestId.trim() || input.clientRequestId.length > 128)) return err(validationError('请求编号不正确', 'clientRequestId'));
+      if (input.relatedRecordId && !await prisma.studentRecord.findFirst({ where: { id: input.relatedRecordId, teacherId: input.teacherId, studentId: input.studentId, reviewStatus: { notIn: ['rejected', 'superseded'] } } })) return err(notFound('关联教学记录不存在'));
 
       // 3. 可信时间
       const now = await requireTrustedNow(prisma, trustedClockFactory);
@@ -233,13 +268,55 @@ export function createCommunicationService(
 
       // 4. 原子事务
       try {
-        const created = await (prisma as PrismaClient).$transaction((tx) =>
-          createCommunicationRecordInternal(
+        const created = await (prisma as PrismaClient).$transaction(async (tx) => {
+          const fingerprint = createHash('sha256').update(JSON.stringify({ operation: 'communication-create', ...input })).digest('hex');
+          if (input.clientRequestId) {
+            const previous = await tx.webMutationReceipt.findUnique({ where: { teacherId_clientRequestId: { teacherId: input.teacherId, clientRequestId: input.clientRequestId } } });
+            if (previous) {
+              if (previous.fingerprint !== fingerprint) throw new CommunicationCasError(true);
+              const envelope = JSON.parse(decryptFieldValue(cipher, previous.ciphertext)) as CommunicationCreateReceiptEnvelope;
+              if (envelope.__receipt?.operation === COMMUNICATION_CREATE_RECEIPT_OPERATION && envelope.__receipt.redacted) {
+                throw new CommunicationCasError(false);
+              }
+              if (!isObject(envelope.record) || !isObject(envelope.detail)
+                || typeof envelope.record.id !== 'string'
+                || envelope.detail.studentRecordId !== envelope.record.id
+                || (envelope.__receipt?.operation === COMMUNICATION_CREATE_RECEIPT_OPERATION
+                  && envelope.__receipt.targetRecordId !== envelope.record.id)) throw new CommunicationCasError(false);
+              const [activeRecord, activeDetail] = await Promise.all([
+                tx.studentRecord.findFirst({ where: {
+                  id: envelope.record.id, teacherId: input.teacherId, studentId: input.studentId,
+                  category: 'parent_communication', redactedAtTs: null,
+                }, select: { id: true } }),
+                tx.communicationDetail.findFirst({ where: {
+                  teacherId: input.teacherId, studentRecordId: envelope.record.id,
+                }, select: { id: true } }),
+              ]);
+              if (!activeRecord || !activeDetail) throw new CommunicationCasError(false);
+              const saved = { record: envelope.record, detail: envelope.detail } as Awaited<ReturnType<typeof createCommunicationRecordInternal>>;
+              const savedData = saved as unknown as { record: Record<string, unknown>; detail: Record<string, unknown> };
+              for (const field of ['occurredAt', 'createdAt', 'updatedAt']) savedData.record[field] = new Date(String(savedData.record[field]));
+              for (const field of ['createdAtTs', 'updatedAtTs']) savedData.detail[field] = new Date(String(savedData.detail[field]));
+              if (savedData.detail.nextContactAtTs) savedData.detail.nextContactAtTs = new Date(String(savedData.detail.nextContactAtTs));
+              return saved;
+            }
+          }
+          if (input.relatedRecordId && !await tx.studentRecord.findFirst({ where: { id: input.relatedRecordId, teacherId: input.teacherId, studentId: input.studentId, reviewStatus: { notIn: ['rejected', 'superseded'] } } })) throw new CommunicationCasError(false);
+          const result = await createCommunicationRecordInternal(
             tx, input, now.value, cipher, moderation, logger, auditSource, changelogFactory,
-          ),
-        );
+          );
+          if (input.clientRequestId) await tx.webMutationReceipt.create({ data: {
+            teacherId: input.teacherId, clientRequestId: input.clientRequestId, fingerprint,
+            ciphertext: encryptFieldValue(cipher, JSON.stringify({
+              __receipt: { operation: COMMUNICATION_CREATE_RECEIPT_OPERATION, targetRecordId: result.record.id },
+              record: result.record, detail: result.detail,
+            })),
+          } });
+          return result;
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
         return ok(created);
-      } catch {
+      } catch (failure) {
+        if (failure instanceof CommunicationCasError || (failure instanceof Prisma.PrismaClientKnownRequestError && ['P2034', 'P2002'].includes(failure.code))) return err(versionConflict());
         return err(internalError('创建沟通记录失败'));
       }
     },
@@ -253,10 +330,12 @@ export function createCommunicationService(
       if (owned.value.category !== 'parent_communication') {
         return err(validationError('只能更新家长沟通类明细', 'recordId'));
       }
+      if (['rejected', 'superseded'].includes(owned.value.reviewStatus)) return err(validationError('这条沟通已否决或已被更正，请查看当前有效记录'));
 
       // 2. 字段校验
       const validation = validateDetailPatch(input.patch);
       if (!validation.ok) return validation;
+      if (input.expectedUpdatedAt !== undefined && (!(input.expectedUpdatedAt instanceof Date) || !Number.isFinite(input.expectedUpdatedAt.getTime()))) return err(validationError('记录版本不正确', 'expectedUpdatedAt'));
 
       try {
         const updated = await (prisma as PrismaClient).$transaction(async (tx) => {
@@ -264,6 +343,7 @@ export function createCommunicationService(
             studentRecordId: input.recordId, teacherId: input.teacherId,
           } });
           if (!oldDetail) throw new CommunicationCasError(false);
+          if (input.expectedUpdatedAt && input.expectedUpdatedAt.getTime() !== oldDetail.updatedAtTs.getTime()) throw new CommunicationCasError(true);
           const nextToken = await requireTrustedNow(tx, trustedClockFactory);
           if (!nextToken.ok) throw new Error('TRUSTED_CLOCK_UNAVAILABLE');
           if (nextToken.value.getTime() === oldDetail.updatedAtTs.getTime()) {
@@ -274,6 +354,7 @@ export function createCommunicationService(
             include: { sourceRecord: true },
           });
           if (!record) throw new CommunicationCasError(false);
+          if (['rejected', 'superseded'].includes(record.reviewStatus)) throw new CommunicationCasError(true);
           const patch = input.patch;
           const arrays = {
             parentConcerns: patch.parentConcerns ?? decryptJsonFieldValue(cipher, oldDetail.parentConcerns) as string[],
@@ -320,12 +401,13 @@ export function createCommunicationService(
             before: auditDetail(oldDetail), after: auditDetail(detail), source: auditSource,
           }, changelogFactory);
           return toCommunicationDetailData(detail, cipher);
-        });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
         return ok(updated);
       } catch (caught) {
         if (caught instanceof CommunicationCasError) {
           return caught.stillExists ? err(versionConflict()) : err(notFound('沟通明细不存在'));
         }
+        if (caught instanceof Prisma.PrismaClientKnownRequestError && caught.code === 'P2034') return err(versionConflict());
         if (caught instanceof Prisma.PrismaClientKnownRequestError && caught.code === 'P2025') {
           const current = await prisma.communicationDetail.findFirst({ where: {
             studentRecordId: input.recordId, teacherId: input.teacherId,

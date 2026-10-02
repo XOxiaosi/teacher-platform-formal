@@ -1,13 +1,38 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StudentRecordPanel } from './StudentRecordPanel';
 import { deferred, record } from './test-fixtures';
 import type { ListResult, StudentRecordItem } from '../../api/types';
-const mock = vi.hoisted(() => ({ list: vi.fn(), review: vi.fn(), source: vi.fn() }));
-vi.mock('../../api/students', () => ({ listStudentRecords: mock.list, reviewStudentRecord: mock.review, getStudentRecordSource: mock.source }));
+const mock = vi.hoisted(() => ({ list: vi.fn(), review: vi.fn(), source: vi.fn(), delete: vi.fn(), create: vi.fn(), update: vi.fn() }));
+vi.mock('../../api/students', () => ({ listStudentRecords: mock.list, reviewStudentRecord: mock.review, getStudentRecordSource: mock.source, deleteStudentRecord: mock.delete, createStudentRecord: mock.create, updateStudentRecord: mock.update }));
 beforeEach(() => { vi.resetAllMocks(); mock.list.mockResolvedValue({ items: [record()], total: 1 }); });
+afterEach(() => vi.unstubAllGlobals());
 const mount = () => render(<StudentRecordPanel teacherId="teacher-a" studentId="s1" />);
 describe('complete formal record panel', () => {
+  it('keeps an uncertain create locked when reconciliation fails and reads the saved record back without another POST', async () => {
+    mock.list.mockResolvedValueOnce({ items: [], total: 0 });
+    mock.create.mockRejectedValueOnce(new Error('保存响应中断'));
+    mount(); await screen.findByText('暂无已保存记录');
+    fireEvent.click(screen.getByRole('button', { name: '新增教学记录' }));
+    fireEvent.change(screen.getByLabelText('教师原话'), { target: { value: '已保存但响应中断的课堂观察' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存正式记录' }));
+    await screen.findByText(/保存结果暂时无法确认/);
+
+    mock.list.mockRejectedValueOnce(new Error('核对读取中断'));
+    fireEvent.click(screen.getByRole('button', { name: '刷新记录并核对' }));
+    await screen.findByText(/刷新记录失败/);
+    expect(screen.getByRole('button', { name: '保存正式记录' })).toBeDisabled();
+    expect(screen.queryByText(/未发现刚才提交的内容/)).not.toBeInTheDocument();
+    expect(mock.create).toHaveBeenCalledTimes(1);
+
+    const saved = record({ summary: '已保存但响应中断的课堂观察', reviewStatus: 'candidate', visibility: 'needs_review', createdAt: new Date().toISOString() });
+    mock.list.mockResolvedValue({ items: [saved], total: 1 });
+    fireEvent.click(screen.getByRole('button', { name: '刷新记录并核对' }));
+    await screen.findByText(/教学记录已保存。教师原话与正式内容分开留存/);
+    expect(screen.queryByRole('button', { name: '保存正式记录' })).not.toBeInTheDocument();
+    expect(screen.getByText(saved.summary)).toBeInTheDocument();
+    expect(mock.create).toHaveBeenCalledTimes(1);
+  });
   it('uses business labels and keeps internal identifiers in optional trace details', async () => {
     mock.list.mockResolvedValue({ items: [record({ category: 'lesson_observation', structuredData: { observation: '自主检查步骤', captureEventId: 'capture-123', scheduleId: 'schedule-456', unknownSystemField: '技术内部值' } })], total: 1 });
     mount(); await screen.findByRole('article');
@@ -63,6 +88,43 @@ describe('complete formal record panel', () => {
   it('rejects records from another owner', async () => {
     mock.list.mockResolvedValue({ items: [record({ teacherId: 'teacher-b' })], total: 1 }); mount();
     await screen.findByText(/记录归属不匹配/); expect(screen.queryByRole('article')).not.toBeInTheDocument();
+  });
+  it('explains deletion impact and retries an uncertain response with the same idempotency key', async () => {
+    mock.list.mockResolvedValueOnce({ items: [record()], total: 1 }).mockResolvedValue({ items: [], total: 0 });
+    mock.delete.mockRejectedValueOnce(new Error('连接中断')).mockResolvedValue({
+      recordId: 'r1', studentId: 's1', redactedAt: '2026-09-16T04:00:00.000Z', redactedRecordIds: ['r1'], replayed: true,
+    });
+    const randomUUID = vi.fn(() => 'stable-delete-request-id');
+    vi.stubGlobal('crypto', { randomUUID });
+    mount(); await screen.findByRole('article');
+    fireEvent.click(screen.getByRole('button', { name: '删除正式记录' }));
+    const dialog = await screen.findByRole('alertdialog', { name: '确认删除正式记录' });
+    expect(within(dialog).getByText(/此前保存的反馈报告仍保留生成时的依据/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
+    await screen.findByRole('button', { name: '使用同一请求重试' });
+    fireEvent.click(screen.getByRole('button', { name: '使用同一请求重试' }));
+    await screen.findByText(/正式记录已删除；本页已立即移除/);
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());
+    expect(randomUUID).toHaveBeenCalledTimes(1);
+    expect(mock.delete).toHaveBeenCalledTimes(2);
+    expect(mock.delete.mock.calls[0][3].idempotencyKey).toBe('stable-delete-request-id');
+    expect(mock.delete.mock.calls[1][3].idempotencyKey).toBe('stable-delete-request-id');
+  });
+  it('invalidates related student views even when the local record reload fails after deletion', async () => {
+    mock.list.mockResolvedValueOnce({ items: [record()], total: 1 }).mockRejectedValueOnce(new Error('列表服务暂不可用'));
+    mock.delete.mockResolvedValue({
+      recordId: 'r1', studentId: 's1', redactedAt: '2026-09-16T04:00:00.000Z', redactedRecordIds: ['r1'], replayed: false,
+    });
+    const onRecordsChanged = vi.fn().mockResolvedValue(undefined);
+    render(<StudentRecordPanel teacherId="teacher-a" studentId="s1" onRecordsChanged={onRecordsChanged} />);
+    await screen.findByRole('article');
+    fireEvent.click(screen.getByRole('button', { name: '删除正式记录' }));
+    const dialog = await screen.findByRole('alertdialog', { name: '确认删除正式记录' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
+
+    await screen.findByText(/删除已完成，但列表暂未重新读取/);
+    expect(onRecordsChanged).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
   });
 });
 

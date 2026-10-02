@@ -17,7 +17,7 @@
  * - 分批扫描（batchSize 上限），单批失败不中断整轮（错误计数返回，由调用方决定重试策略）。
  */
 
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { ok, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createDatabaseTrustedClock, type TrustedClock } from '../../shared/trusted-clock/index.js';
 import type { StorageService } from '../../shared/storage/types.js';
@@ -28,7 +28,9 @@ export const DEFAULT_ORPHAN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // 30 天�
 const DEFAULT_BATCH_SIZE = 50;
 
 export interface CreateMediaOrphanReaperOptions {
-  getClient: () => Promise<OrphanPrismaClient>;
+  // The cleanup tombstone must commit before file I/O; an ambient transaction
+  // cannot provide that guarantee.
+  getClient: () => Promise<PrismaClient>;
   storage: StorageService;
   /** 注入可信时钟（默认 DB TrustedClock；测试可注入假时钟）。 */
   trustedClock?: TrustedClock;
@@ -56,24 +58,65 @@ async function isReferenced(
   teacherId: string,
   assetId: string,
 ): Promise<boolean> {
-  const [sourceCount, evidenceCount] = await Promise.all([
+  const [sourceCount, evidenceCount, captureCount, turnCount] = await Promise.all([
     prisma.studentSourceRecord.count({
       where: { teacherId, sourceEntityType: 'MediaAsset', sourceEntityId: assetId },
     }),
     prisma.feedbackEvidence.count({
       where: { teacherId, mediaAssetId: assetId },
     }),
+    prisma.captureEvent.count({ where: { teacherId, mediaAssetIds: { has: assetId }, redactedAtTs: null, deletionReceipt: null } }),
+    prisma.conversationTurn.count({ where: { teacherId, mediaAssetIds: { has: assetId } } }),
   ]);
-  return sourceCount > 0 || evidenceCount > 0;
+  return sourceCount > 0 || evidenceCount > 0 || captureCount > 0 || turnCount > 0;
+}
+
+function assetPrefix(teacherId: string, assetId: string): string {
+  const safeSegment = /^[A-Za-z0-9._:-]{1,160}$/;
+  if (!safeSegment.test(teacherId) || !safeSegment.test(assetId) || teacherId === '.' || teacherId === '..' || assetId === '.' || assetId === '..') {
+    throw new Error('媒体资产标识不能组成安全的存储前缀');
+  }
+  return `media/${teacherId}/${assetId}/`;
+}
+
+function assertAssetFileRef(fileRef: string, prefix: string): void {
+  if (!fileRef.startsWith(prefix) || fileRef.includes('\\') || fileRef.split('/').includes('..')) {
+    throw new Error('媒体原件路径越过资产专属存储前缀');
+  }
+}
+
+async function removeAssetFiles(storage: StorageService, row: { teacherId: string; id: string; chunkPaths: string[]; originalPath: string }): Promise<void> {
+  if (!storage.list) throw new Error('媒体删除需要存储后端支持精确前缀列表');
+  const prefix = assetPrefix(row.teacherId, row.id);
+  const before = await storage.list({ prefix });
+  if (!before.ok) throw new Error(`无法核对媒体原件存储状态：${before.error.message}`);
+  const refs = new Set([...row.chunkPaths, ...(row.originalPath ? [row.originalPath] : []), ...before.value]);
+  for (const fileRef of refs) assertAssetFileRef(fileRef, prefix);
+  for (const fileRef of refs) {
+    const result = await storage.delete({ fileRef });
+    if (!result.ok && result.error.code !== 'NOT_FOUND') throw new Error(`媒体原件删除失败：${result.error.message}`);
+  }
+  const after = await storage.list({ prefix });
+  if (!after.ok) throw new Error(`无法确认媒体原件删除结果：${after.error.message}`);
+  for (const fileRef of after.value) assertAssetFileRef(fileRef, prefix);
+  if (after.value.length > 0) throw new Error('媒体原件仍存在，保留删除状态以便重试');
 }
 
 export function createMediaOrphanReaper(options: CreateMediaOrphanReaperOptions): MediaOrphanReaper {
   const { storage } = options;
   const retentionMs = options.retentionMs ?? DEFAULT_ORPHAN_RETENTION_MS;
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
+  async function locked<T>(prisma: PrismaClient, teacherId: string, id: string, operation: (tx: Prisma.TransactionClient, row: NonNullable<Awaited<ReturnType<OrphanPrismaClient['mediaAsset']['findFirst']>>>) => Promise<T>): Promise<T | null> {
+    const work = async (tx: Prisma.TransactionClient) => {
+      await tx.$queryRaw`SELECT "id" FROM "MediaAsset" WHERE "teacherId" = ${teacherId} AND "id" = ${id} FOR UPDATE`;
+      const row = await tx.mediaAsset.findFirst({ where: { id, teacherId } });
+      return row ? operation(tx, row) : null;
+    };
+    return prisma.$transaction(work);
+  }
 
   async function resolve(): Promise<{
-    prisma: OrphanPrismaClient;
+    prisma: PrismaClient;
     trustedClock: TrustedClock;
   }> {
     const prisma = await options.getClient();
@@ -102,21 +145,21 @@ export function createMediaOrphanReaper(options: CreateMediaOrphanReaperOptions)
       cursor += batch.length;
 
       for (const asset of batch) {
-        const referenced = await isReferenced(prisma, asset.teacherId, asset.id);
-        if (referenced && asset.orphanStatus === 'orphan') {
-          // 保护恢复：标记后新出现引用（如稍后 captureEvidence）→ 回到 active，保留期作废
-          await prisma.mediaAsset.update({
-            where: { id: asset.id },
-            data: { orphanStatus: 'active', orphanMarkedAtTs: null },
-          });
-          restored += 1;
-        } else if (!referenced && asset.orphanStatus === 'active') {
-          await prisma.mediaAsset.update({
-            where: { id: asset.id },
-            data: { orphanStatus: 'orphan', orphanMarkedAtTs: now.value },
-          });
-          marked += 1;
-        }
+        const result = await locked(prisma, asset.teacherId, asset.id, async (tx, current) => {
+          if (!['active', 'orphan'].includes(current.orphanStatus)) return null;
+          const referenced = await isReferenced(tx, current.teacherId, current.id);
+          if (referenced && current.orphanStatus === 'orphan') {
+            await tx.mediaAsset.update({ where: { id: current.id }, data: { orphanStatus: 'active', orphanMarkedAtTs: null } });
+            return 'restored';
+          }
+          if (!referenced && current.orphanStatus === 'active') {
+            await tx.mediaAsset.update({ where: { id: current.id }, data: { orphanStatus: 'orphan', orphanMarkedAtTs: now.value } });
+            return 'marked';
+          }
+          return null;
+        });
+        if (result === 'restored') restored += 1;
+        if (result === 'marked') marked += 1;
       }
       if (batch.length < batchSize) break;
     }
@@ -137,8 +180,8 @@ export function createMediaOrphanReaper(options: CreateMediaOrphanReaperOptions)
       // 游标分页（id 升序）：清理会删除行，skip 分页窗口会漂移漏扫，游标稳定
       const batch = await prisma.mediaAsset.findMany({
         where: {
-          orphanStatus: 'orphan',
-          orphanMarkedAtTs: { lte: cutoff },
+          OR: [{ orphanStatus: 'orphan', orphanMarkedAtTs: { lte: cutoff } },
+            { orphanStatus: 'redacted', OR: [{ originalPath: { not: '' } }, { chunkPaths: { isEmpty: false } }] }],
           ...(lastId ? { id: { gt: lastId } } : {}),
         },
         orderBy: { id: 'asc' },
@@ -147,25 +190,48 @@ export function createMediaOrphanReaper(options: CreateMediaOrphanReaperOptions)
       if (batch.length === 0) break;
 
       for (const asset of batch) {
-        // 删除前重查引用：标记后可能已被引用（快照引用保护不变式）——引用则跳过，保留期顺延
-        const referenced = await isReferenced(prisma, asset.teacherId, asset.id);
-        if (referenced) {
-          await prisma.mediaAsset.update({
-            where: { id: asset.id },
-            data: { orphanStatus: 'active', orphanMarkedAtTs: null },
+        try {
+          const claimed = await locked(prisma, asset.teacherId, asset.id, async (tx, current) => {
+            const redacted = current.orphanStatus === 'redacted';
+            if (!redacted && (current.orphanStatus !== 'orphan' || !current.orphanMarkedAtTs || current.orphanMarkedAtTs > cutoff)) return null;
+            if (!redacted && await isReferenced(tx, current.teacherId, current.id)) {
+              await tx.mediaAsset.update({ where: { id: current.id }, data: { orphanStatus: 'active', orphanMarkedAtTs: null } });
+              return null;
+            }
+            // Publish the tombstone before any irreversible file operation.
+            // A throw, process exit, or later DB failure must never roll it back.
+            await tx.mediaAsset.update({ where: { id: current.id }, data: {
+              orphanStatus: 'redacted', originalRetentionStatus: 'deleting', originalDeletedAtTs: null,
+            } });
+            return { row: current, keepTombstone: redacted };
           });
-          lastId = asset.id;
-          continue;
-        }
-        // 先物理删文件，成功后才删行（失败保留行可重试，避免「行没了文件还在」泄漏）
-        const removed = await storage.delete({ fileRef: asset.originalPath });
-        if (!removed.ok) {
-          errors += 1;
-          lastId = asset.id;
-          continue;
-        }
-        await prisma.mediaAsset.delete({ where: { id: asset.id } });
-        deleted += 1;
+          if (claimed) {
+            const { row, keepTombstone } = claimed;
+            await removeAssetFiles(storage, row);
+            // Concurrent cleaners may finish first; the guarded operation is
+            // idempotent. Explicit deletion tombstones preserve request identity.
+            if (keepTombstone) {
+              const deletedAt = await trustedClock.now();
+              if (!deletedAt.ok) throw new Error(deletedAt.error.message);
+              await prisma.$transaction(async tx => {
+                await tx.$queryRaw`SELECT "id" FROM "MediaAsset" WHERE "teacherId" = ${row.teacherId} AND "id" = ${row.id} FOR UPDATE`;
+                const updated = await tx.mediaAsset.updateMany({
+                  where: { id: row.id, teacherId: row.teacherId, orphanStatus: 'redacted', originalRetentionStatus: 'deleting' },
+                  data: {
+                    chunkPaths: [], originalPath: '', originalRetentionStatus: 'deleted', originalDeletedAtTs: deletedAt.value,
+                    transcriptionText: null, transcriptionConfidence: null, ocrText: null, ocrConfidence: null,
+                    ocrLayoutBlocks: Prisma.DbNull, scanThreatName: null,
+                  },
+                });
+                if (updated.count !== 1) throw new Error('媒体删除状态已变化');
+              });
+            } else {
+              await prisma.mediaAsset.deleteMany({ where: { id: row.id, teacherId: row.teacherId, orphanStatus: 'redacted', originalRetentionStatus: 'deleting' } });
+            }
+            deleted += 1;
+          }
+        } catch { errors += 1; }
+        lastId = asset.id;
       }
       if (batch.length < batchSize) break;
     }

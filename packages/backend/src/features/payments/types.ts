@@ -157,6 +157,12 @@ export interface RecordAttendanceDeductionInput {
   lessonId: string;
 }
 
+export interface RecordConfirmedCompletionDeductionInput {
+  teacherId: string;
+  lessonId: string;
+  deductionUnits: number;
+}
+
 /** Must run in the same transaction as the status CAS update. */
 export interface RecordLessonStatusTransitionInput {
   teacherId: string;
@@ -165,6 +171,8 @@ export interface RecordLessonStatusTransitionInput {
   toStatus: 'attended' | 'absent';
   /** The correction confirmation owns this optional immutable entry. */
   statusCorrectionConfirmationId?: string;
+  /** Exact teacher-confirmed quantity when correcting absence to attendance. */
+  deductionUnits?: number;
   /** The teacher-supplied correction reason is encrypted with the entry. */
   reason?: string;
 }
@@ -181,6 +189,7 @@ export interface LessonLedgerService {
   listEntries(input: { teacherId: string; studentId?: string; from?: Date; to?: Date }): Promise<Result<LessonLedgerEntryData[], CommonError>>;
   recordPurchase(input: RecordPurchaseLedgerInput): Promise<Result<LessonLedgerEntryData, CommonError>>;
   recordAttendanceDeduction(input: RecordAttendanceDeductionInput): Promise<Result<LessonLedgerEntryData | null, CommonError>>;
+  recordConfirmedCompletionDeduction(input: RecordConfirmedCompletionDeductionInput): Promise<Result<LessonLedgerEntryData, CommonError>>;
   recordLessonStatusTransition(input: RecordLessonStatusTransitionInput): Promise<Result<LessonLedgerEntryData | null, CommonError>>;
   prepareAdjustment(input: CreateLedgerAdjustmentInput): Promise<Result<PreparedLedgerAdjustmentData, CommonError>>;
   confirmAdjustment(input: ConfirmLedgerAdjustmentInput): Promise<Result<ConfirmedLedgerAdjustmentData, CommonError>>;

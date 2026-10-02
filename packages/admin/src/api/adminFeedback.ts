@@ -26,6 +26,8 @@ export type FeedbackCategory =
 
 /** 看板条目（与后端 FeedbackBoardItem 对齐；时间一律 ISO 字符串）。 */
 export interface FeedbackBoardItem {
+  attachmentExcerpt?: string | null;
+  replies?: Array<{ id: string; body: string; createdAtTs: string }>;
   id: string;
   teacherId: string | null;
   /** 原话留证，不可修改 */
@@ -44,6 +46,15 @@ export interface FeedbackBoardItem {
   linkedCommitSha: string | null;
   createdAtTs: string;
   updatedAtTs: string;
+}
+
+export function replyToFeedback(input: { requirementId: string; expectedUpdatedAt: string; body: string; requestKey: string }): Promise<FeedbackBoardItem> {
+  return adminRequest(`/admin/feedback/${encodeURIComponent(input.requirementId)}/replies`, {
+    method: 'POST', body: { expectedUpdatedAt: input.expectedUpdatedAt, body: input.body, requestKey: input.requestKey },
+  });
+}
+export function getFeedbackDetail(requirementId: string): Promise<FeedbackBoardItem> {
+  return adminRequest(`/admin/feedback/${encodeURIComponent(requirementId)}`);
 }
 
 export interface FeedbackListResult {

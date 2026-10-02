@@ -147,6 +147,16 @@ export {
   validateTencentOcrConfig,
 } from './ocr/tencent.js';
 export {
+  DEEPSEEK_OCR_ENDPOINT,
+  DEEPSEEK_OCR_MAX_INLINE_IMAGE_BYTES,
+  DEEPSEEK_OCR_MODEL,
+  DEEPSEEK_OCR_PENDING_BUDGET_CONTEXT_MESSAGE,
+  DEEPSEEK_OCR_TIMEOUT_MS,
+  createDeepSeekOcrAdapter,
+  readDeepSeekOcrConfig,
+} from './ocr/deepseek.js';
+export type { DeepSeekOcrAdapterOptions, DeepSeekOcrConfig } from './ocr/deepseek.js';
+export {
   CLAMAV_PENDING_CONFIRMATION_MESSAGE,
   createClamavScanAdapter,
   readClamavScanConfig,
@@ -174,7 +184,10 @@ export type {
   ModerationRequest,
   ModerationResponse,
   OcrAdapter,
+  OcrBudgetContext,
+  OcrBudgetRunner,
   OcrLayoutBlock,
+  OcrProviderUsage,
   OcrRequest,
   OcrResponse,
   PlatformServiceKind,
@@ -185,6 +198,7 @@ export type {
   TranscribeRequest,
   TranscribeResponse,
 } from './types.js';
+export { OcrProviderUsageError } from './types.js';
 
 // 错误归一：复用 llm-provider-compat 的 ProviderError 心智（设计 §3.1，零新错误类型）
 export { ProviderError, providerError } from './types.js';

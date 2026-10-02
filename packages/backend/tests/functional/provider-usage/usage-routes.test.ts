@@ -9,11 +9,13 @@ import { createProviderUsageService } from '../../../src/features/provider-usage
 import { createAuthService } from '../../../src/features/auth/index.js';
 import { createDatabaseTrustedClock } from '../../../src/shared/trusted-clock/index.js';
 import { acceptInvitation } from '../../helpers/invitations.js';
+import { createAiBudgetService } from '../../../src/features/provider-usage/ai-budget-service.js';
 
 const prisma = new PrismaClient();
 const authService = createAuthService({ prisma, clock: createDatabaseTrustedClock(prisma) });
 const usageService = createProviderUsageService({ prisma });
-const usageRouter = createUsageRouter(usageService, authService);
+const budgetService = createAiBudgetService(prisma);
+const usageRouter = createUsageRouter(usageService, authService, budgetService);
 const authRouter = createAuthRouter(authService);
 
 const app = express();
@@ -24,6 +26,9 @@ app.use('/api/v1', usageRouter);
 const createdTeacherIds: string[] = [];
 
 afterAll(async () => {
+  await prisma.aiBudgetReservation.deleteMany({ where: { teacherId: { in: createdTeacherIds } } });
+  await prisma.aiBudgetSettings.deleteMany();
+  await prisma.adminAuditLog.deleteMany({ where: { actorEmail: 'budget-route@example.test' } });
   await prisma.providerUsage.deleteMany({ where: { teacherId: { in: createdTeacherIds } } });
   await prisma.sessionStore.deleteMany({ where: { teacherId: { in: createdTeacherIds } } });
   await prisma.teacherRegistry.deleteMany({ where: { id: { in: createdTeacherIds } } });
@@ -46,6 +51,19 @@ async function registerTeacher(): Promise<{ cookie: string; teacherId: string }>
 }
 
 describe('usage summary 路由', () => {
+  it('额度仅由登录cookie确定归属，查询参数不能读其他教师预占', async () => {
+    const a = await registerTeacher(); const b = await registerTeacher();
+    await budgetService.configure({ model: 'deepseek-chat', teacherDailyTokens: 200, platformDailyTokens: 400,
+      teacherDailyCostMicroCny: 200, platformDailyCostMicroCny: 400, maxInputTokens: 60, maxOutputTokens: 40,
+      inputMicroCnyPerMillion: 1_000_000, outputMicroCnyPerMillion: 1_000_000 }, 0, 'budget-route@example.test');
+    await budgetService.reserve({ id: 'synthetic-route-call', teacherId: a.teacherId, model: 'deepseek-chat', settingsVersion: 1 });
+    await request(app).get('/api/v1/usage/budget').expect(401);
+    const responseA = await request(app).get('/api/v1/usage/budget').set('Cookie', a.cookie).expect(200);
+    const responseB = await request(app).get(`/api/v1/usage/budget?teacherId=${a.teacherId}`).set('Cookie', b.cookie).set('x-teacher-id', a.teacherId).expect(200);
+    expect(responseA.body.data.heldTokens).toBe(100); expect(responseB.body.data.heldTokens).toBe(0);
+    expect(responseB.body.data).not.toHaveProperty('platformDailyTokens');
+    expect(responseB.body.data).not.toHaveProperty('inputMicroCnyPerMillion');
+  });
   it('未认证 → 401', async () => {
     const res = await request(app).get('/api/v1/usage/summary?from=2026-01-01T00:00:00.000Z&to=2026-12-31T00:00:00.000Z');
     expect(res.status).toBe(401);

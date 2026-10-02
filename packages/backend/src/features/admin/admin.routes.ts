@@ -1,24 +1,24 @@
 import { Router } from 'express';
 import type { RequestHandler, Response } from 'express';
 import type { PrismaClient } from '@prisma/client';
-import { notFound, permissionDenied, validationError, type CommonError } from '@teacher-platform/contracts';
+import { notFound, validationError, type CommonError } from '@teacher-platform/contracts';
 import type { AdminAuthService } from './admin-auth-service.js';
-import { createRequireAdmin, parseAdminToken, type AdminRequest } from '../../shared/http-admin-auth/index.js';
-import {
-  createLoginLockoutMiddleware,
-  recordLoginResult,
-  type LoginLockoutConfig,
-} from '../../shared/login-lockout/index.js';
+import { createRequireAdmin, createRequireAdminRole, type AdminRequest } from '../../shared/http-admin-auth/index.js';
+import type { LoginLockoutConfig } from '../../shared/login-lockout/index.js';
+import { createAdminAuthRouter } from './admin-auth.routes.js';
+import { createAdminIdentitiesRouter } from './admin-identities.routes.js';
 import type { RateLimiter } from '../../shared/rate-limit/index.js';
 import { findTeacherListItem, getTeacherOverview, listTeachers, type OverviewError } from './teacher-overview.js';
 import { getInteractionStats } from './interactions.js';
-import { getAdminHealth, defaultBackupRoot } from './admin-health.js';
+import { defaultBackupRoot } from './admin-health.js';
 import { isSafeRestoreTarget, resolveLatestDumpForDatabase } from './admin-actions.js';
 import { registerAdminIdentityRoutes } from './admin-identity.routes.js';
+import { createAdminSupportFeedbackRouter } from './admin-support-feedback.routes.js';
+import type { AdminSupportFeedbackService } from './admin-support-feedback.routes.js';
 import { createAdminJobStore, runSpawnJob } from './admin-jobs.js';
 import { recordAdminActionDb, type AdminAuditInput } from './audit.js';
-import { getFeedbackSummary } from './feedback-summary.js';
-import { getAdminUsageSummary } from './admin-usage-summary.js';
+import { createAdminReportsRouter } from './admin-reports.routes.js';
+import type { AdminUsageSummaryProjector } from './admin-usage-summary.js';
 import {
   getFeedbackBoardDetail,
   listFeedbackBoard,
@@ -49,27 +49,6 @@ import type { Logger } from '../../shared/logger/index.js';
  *   GET /feedback/summary（UserRequirement 共享库聚合，只读）
  */
 
-const ADMIN_COOKIE_NAME = 'adminToken';
-
-/** 生产强制 Secure（与 auth.routes.ts 同规则：dev http 不加，本机可用）。 */
-function secureAttribute(): string {
-  return process.env.NODE_ENV === 'production' ? '; Secure' : '';
-}
-
-function setAdminCookie(res: Response, token: string): void {
-  res.setHeader(
-    'Set-Cookie',
-    `${ADMIN_COOKIE_NAME}=${token}; HttpOnly; SameSite=Lax; Path=/api/v1/admin${secureAttribute()}`,
-  );
-}
-
-function clearAdminCookie(res: Response): void {
-  res.setHeader(
-    'Set-Cookie',
-    `${ADMIN_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/api/v1/admin; Max-Age=0${secureAttribute()}`,
-  );
-}
-
 function statusFromAdminError(error: CommonError): number {
   if (error.code === 'PERMISSION_DENIED') return 401;
   if (error.code === 'VALIDATION_ERROR') return 400;
@@ -95,7 +74,10 @@ export interface AdminRouterOptions {
   /** 锁定配置（测试可注入小阈值；缺省读 env LOGIN_FAIL_LIMIT/LOGIN_LOCKOUT_MS/LOGIN_EMAIL_GLOBAL_LIMIT） */
   loginLockoutConfig?: LoginLockoutConfig;
   /** 共享库 client（TeacherRegistry 读 + 健康检查 $queryRaw，教师总览/看板 + A6 审计表/反馈聚合 + 平台用量） */
-  registryPrisma: Pick<PrismaClient, 'teacherRegistry' | 'teacherInvitation' | 'sessionStore' | '$transaction' | '$queryRaw' | 'adminAuditLog' | 'userRequirement' | 'providerUsage'>;
+  registryPrisma: Pick<PrismaClient, 'teacherRegistry' | 'teacherInvitation' | 'sessionStore' | '$transaction' | '$queryRaw' | 'adminAuditLog' | 'userRequirement' | 'userRequirementReply' | 'providerUsage' | 'aiBudgetReservation'>
+    & Partial<Pick<PrismaClient, 'aiBudgetSettings'>>;
+  /** 完整共享库仅用于管理员账号引导与邀请；旧路由测试可不提供。 */
+  identityPrisma?: PrismaClient;
   /** 教师库连接池（详情懒加载聚合；列表不触达） */
   pool: DatabaseClientPool;
   /** 单库聚合超时（ms），默认 5000 */
@@ -106,6 +88,11 @@ export interface AdminRouterOptions {
   backupRoot?: string;
   /** T-014 默认不暴露任何可进入教师业务内容/导出/恢复的旧管理能力；仅旧专项测试显式开启。 */
   legacyOperationsEnabled?: boolean;
+  /** Feature routers and projections are supplied by the application composition root. */
+  createUsageCostReportRouter?: (requireAdmin: RequestHandler) => Router;
+  createAdminBudgetRouter?: (auth: { requireAdmin: RequestHandler; requireOwner: RequestHandler }) => Router;
+  summarizeUsageRows?: AdminUsageSummaryProjector;
+  supportFeedbackService?: AdminSupportFeedbackService;
 }
 
 /** 库未就绪 503（与 db-routing 语义一致：DATABASE_NOT_READY）。 */
@@ -125,12 +112,7 @@ function sendOverviewError(res: Response, error: OverviewError): void {
 export function createAdminRouter(options: AdminRouterOptions): Router {
   const router = Router();
   const requireAdmin = createRequireAdmin(options.authService);
-  const loginLockout = options.loginLimiter
-    ? createLoginLockoutMiddleware({
-        limiter: options.loginLimiter,
-        ...(options.loginLockoutConfig ? { config: options.loginLockoutConfig } : {}),
-      })
-    : null;
+  const requireOwner = createRequireAdminRole(options.authService, ['platform_owner']);
   const logger = options.logger;
   const backupRoot = options.backupRoot ?? defaultBackupRoot();
   const jobs = createAdminJobStore();
@@ -151,59 +133,28 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
     await recordAdminActionDb(options.registryPrisma, logger, { ...input, ip: req.ip });
   };
 
-  registerAdminIdentityRoutes({ router, requireAdmin, registryPrisma: options.registryPrisma, audit });
-
-  // POST /api/v1/admin/auth/login → 200 + Set-Cookie adminToken（5 次失败锁定 15 分钟，键含 IP 维度）
-  router.post('/auth/login', loginLockout ?? ((_req, _res, next) => next()), async (req, res) => {
-    const email = readStringBody(req.body, 'email');
-    const password = readStringBody(req.body, 'password');
-    if (email === undefined || password === undefined) {
-      sendAdminError(res, validationError('请求体必须包含 email/password', 'body'));
-      return;
-    }
-    const result = await options.authService.login({ email, password });
-    if (!result.ok) {
-      const locked = recordLoginResult(res, false);
-      if (locked.locked) {
-        const retryAfterSeconds = Math.max(1, Math.ceil(locked.retryAfterMs / 1000));
-        res.setHeader('Retry-After', String(retryAfterSeconds));
-        res.status(429).json({
-          ok: false,
-          error: { code: 'RATE_LIMITED', message: '多次失败已锁定，请稍后重试', field: 'rate' },
-        });
-        return;
-      }
-      sendAdminError(res, result.error);
-      return;
-    }
-    recordLoginResult(res, true);
-    setAdminCookie(res, result.value.token);
-    res.status(200).json({ ok: true, data: { email: result.value.email } });
-  });
-
-  // POST /api/v1/admin/auth/logout → 清 cookie + 删 session，幂等 200
-  router.post('/auth/logout', async (req, res) => {
-    const token = parseAdminToken(req.headers.cookie);
-    if (token) {
-      await options.authService.logout(token);
-    }
-    clearAdminCookie(res);
-    res.status(200).json({ ok: true, data: { ok: true } });
-  });
-
-  // GET /api/v1/admin/auth/me → 200 {email}（不含任何敏感字段）| 401
-  router.get('/auth/me', requireAdmin, async (req: AdminRequest, res) => {
-    if (!req.admin) {
-      sendAdminError(res, permissionDenied('缺少管理员身份'));
-      return;
-    }
-    const result = await options.authService.getMe(req.admin.email);
-    if (!result.ok) {
-      sendAdminError(res, result.error);
-      return;
-    }
-    res.status(200).json({ ok: true, data: result.value });
-  });
+  router.use(createAdminAuthRouter({
+    authService: options.authService,
+    ...(options.loginLimiter ? { loginLimiter: options.loginLimiter } : {}),
+    ...(options.loginLockoutConfig ? { loginLockoutConfig: options.loginLockoutConfig } : {}),
+    ...(options.identityPrisma ? { identityPrisma: options.identityPrisma } : {}),
+  }));
+  registerAdminIdentityRoutes({ router, requireAdmin, requireOwner, registryPrisma: options.registryPrisma, audit });
+  if (options.identityPrisma) router.use(createAdminIdentitiesRouter(options.identityPrisma, requireOwner));
+  router.use(createAdminReportsRouter({
+    registryPrisma: options.registryPrisma,
+    pool: options.pool,
+    requireAdmin,
+    ...(options.createUsageCostReportRouter ? { createUsageCostReportRouter: options.createUsageCostReportRouter } : {}),
+    ...(options.summarizeUsageRows ? { summarizeUsageRows: options.summarizeUsageRows } : {}),
+    legacyFeedbackSummaryEnabled: options.legacyOperationsEnabled === true,
+  }));
+  if (options.createAdminBudgetRouter) {
+    router.use(options.createAdminBudgetRouter({ requireAdmin, requireOwner }));
+  }
+  if (options.legacyOperationsEnabled !== true && options.supportFeedbackService) {
+    router.use(createAdminSupportFeedbackRouter({ service: options.supportFeedbackService, requireAdmin }));
+  }
 
   // GET /api/v1/admin/teachers → 共享库分页列表（不含 passwordHash；禁 N×M 聚合）
   router.get('/teachers', requireAdmin, async (req, res) => {
@@ -220,8 +171,17 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
     res.status(200).json({ ok: true, data: result.value });
   });
 
-  // T-014：教师详情会连业务库，默认不可达；T-022 后按最小权限重新开放。
-  router.get('/teachers/:id', legacyUnavailable, requireAdmin, async (req, res) => {
+  // Formal account management reads registry metadata only, never teacher content.
+  router.get('/teachers/:id', requireAdmin, async (req, res) => {
+    if (!options.legacyOperationsEnabled) {
+      const result = await findTeacherListItem(options.registryPrisma, String(req.params.id));
+      if (!result.ok) { sendOverviewError(res, result.error); return; }
+      res.status(200).json({ ok: true, data: {
+        teacher: result.value, aggregates: null, degraded: false, degradedReason: null,
+        capabilities: { businessMetrics: false, backup: false, restore: false },
+      } });
+      return;
+    }
     const result = await getTeacherOverview(options.registryPrisma, options.pool, {
       teacherId: String(req.params.id),
       timeoutMs: options.aggregationTimeoutMs,
@@ -250,43 +210,6 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
       to: typeof req.query.to === 'string' ? req.query.to : undefined,
       timeoutMs: options.aggregationTimeoutMs,
     });
-    if (!result.ok) {
-      if (result.error.code === 'DATABASE_NOT_READY') {
-        sendDbNotReady(res, result.error);
-        return;
-      }
-      sendAdminError(res, result.error);
-      return;
-    }
-    res.status(200).json({ ok: true, data: result.value });
-  });
-
-  // GET /api/v1/admin/usage/summary?from=&to=&teacherId= → 平台级用量总览（共享库跨教师聚合，只读不记审计）
-  router.get('/usage/summary', requireAdmin, async (req, res) => {
-    const result = await getAdminUsageSummary(options.registryPrisma, {
-      from: req.query.from,
-      to: req.query.to,
-      teacherId: typeof req.query.teacherId === 'string' ? req.query.teacherId : undefined,
-    });
-    if (!result.ok) {
-      sendOverviewError(res, result.error);
-      return;
-    }
-    res.status(200).json({ ok: true, data: result.value });
-  });
-
-  // GET /api/v1/admin/health → 系统健康聚合（ready + 教师库巡检 + 备份 + 迁移 + metrics）
-  router.get('/health', requireAdmin, async (_req, res) => {
-    const snapshot = await getAdminHealth(options.registryPrisma, options.pool);
-    res.status(200).json({ ok: true, data: snapshot });
-  });
-
-  // GET /api/v1/admin/feedback/summary?limit= → 反馈看板聚合（UserRequirement 共享库，只读）
-  router.get('/feedback/summary', legacyUnavailable, requireAdmin, async (req, res) => {
-    const limit = typeof req.query.limit === 'string' && req.query.limit !== ''
-      ? Number(req.query.limit)
-      : undefined;
-    const result = await getFeedbackSummary(options.registryPrisma, { limit });
     if (!result.ok) {
       if (result.error.code === 'DATABASE_NOT_READY') {
         sendDbNotReady(res, result.error);
@@ -403,7 +326,7 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
   // ---- 管理动作（A5；全部 requireAdmin + 审计；写/备份/恢复类后端强制 ?confirm=1）----
 
   // POST /api/v1/admin/backup?confirm=1 → 后台 db-backup（全量或按教师）；/backup/status?jobId= 轮询
-  router.post('/backup', legacyUnavailable, requireAdmin, async (req: AdminRequest, res) => {
+  router.post('/backup', legacyUnavailable, requireOwner, async (req: AdminRequest, res) => {
     const actor = req.admin?.email ?? 'unknown';
     if (req.query.confirm !== '1') {
       await audit(req, { actor, action: 'backup.run', objectType: 'backup', error: validationError('缺少确认', 'confirm') });
@@ -449,7 +372,7 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
   });
 
   // POST /api/v1/admin/restore?confirm=1 → 演练恢复（目标必须匹配 teacher_db_*_restore_* / teacher_platform_restore_*）
-  router.post('/restore', legacyUnavailable, requireAdmin, async (req: AdminRequest, res) => {
+  router.post('/restore', legacyUnavailable, requireOwner, async (req: AdminRequest, res) => {
     const actor = req.admin?.email ?? 'unknown';
     if (req.query.confirm !== '1') {
       await audit(req, { actor, action: 'restore.run', objectType: 'backup', error: validationError('缺少确认', 'confirm') });

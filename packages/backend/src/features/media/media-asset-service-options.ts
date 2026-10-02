@@ -6,6 +6,7 @@ import type { StorageService } from '../../shared/storage/types.js';
 import type { MediaFileCipher } from './media-file-crypto.js';
 
 export type MediaPrismaClient = PrismaClient | Prisma.TransactionClient;
+export type MediaTenantClientRunner = <T>(teacherId: string, operation: (client: PrismaClient) => Promise<T>) => Promise<T>;
 export type MediaSourceType = 'audio' | 'image' | 'screenshot';
 
 export interface StudentSourceCapturePort {
@@ -22,6 +23,8 @@ export interface StudentSourceCapturePort {
 
 export interface CreateMediaAssetServiceOptions {
   getClient: () => Promise<MediaPrismaClient>;
+  /** Background media jobs reacquire an active tenant client outside the HTTP request lifetime. */
+  withTenantClient?: MediaTenantClientRunner;
   storage: StorageService;
   /** 证据捕获链（sourceEntityType=MediaAsset 幂等复用既有 @@unique）。 */
   sources?: StudentSourceCapturePort;

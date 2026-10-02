@@ -6,6 +6,8 @@ import { confirmLessonStatusCorrection, prepareLessonStatusCorrection } from '..
 import { updateStudentProfile } from '../api/students';
 import {
   createFeedback,
+  changeFeedbackStatus,
+  getFeedbackHistory,
   createFeedbackDraftTask,
   getFeedbackDraftTask,
   getFeedbackSnapshot,
@@ -17,6 +19,7 @@ import {
 import { Dialog, Shell } from '../preview/Chrome';
 import { Confirm, type PreviewActions, type Toast } from '../preview/PreviewApp';
 import { TodayPage } from '../preview/Today';
+import { DailyWorkspace } from './DailyWorkspace';
 import { StudentPages } from '../preview/Students';
 import { Workflows } from '../preview/Workflows';
 import { commitAction } from '../preview/action-result';
@@ -25,11 +28,20 @@ import { loadWorkspace, schedulingCommand, workspaceCommand, type WorkspaceSnaps
 import '../preview/preview.css';
 import './connected.css';
 import { PlatformAIStatus } from './PlatformAIStatus';
+import { DesktopAppSettings } from './DesktopAppSettings';
+import { AccountProfile } from './AccountProfile';
+import { SupportFeedback } from './SupportFeedback';
+import { SupportFeedbackEntry } from './SupportFeedbackEntry';
+import { TeachingPreferences as ConnectedTeachingPreferences } from './TeachingPreferences';
 import { WechatConnection } from './WechatConnection';
 import { CaptureInbox } from './captures/CaptureInbox';
 import { StudentRecordPanel } from './student-records/StudentRecordPanel';
+import { CommunicationPanel } from './student-records/CommunicationPanel';
 import { StudentLedgerReadback } from './student-ledger/StudentLedgerReadback';
 import { StudentTimelineReadback } from './student-timeline/StudentTimelineReadback';
+import { LessonCompletion } from './LessonCompletion';
+import type { LessonCompletionAttendance } from './LessonCompletion';
+import type { Schedule } from '../preview/data';
 import { getTeachingRuntimeAvailability } from '../api/teaching-tasks';
 import { AssistantWorkspace } from './assistant';
 import { createTeachingTaskTransport } from './assistant/teaching-task-transport';
@@ -39,9 +51,31 @@ import {
   readPendingPaymentRequest,
 } from './payments/pending-payment';
 
-const connectedCompletionUnavailable = '完课前需核对每位学生的实际出勤、拟扣课时和余额变化；当前暂不能确认完课。';
-
 const routeParts = () => location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+
+function feedbackPageName(route: string[]): string {
+  const page = route[0] || 'today';
+  if (page === 'today') return '工作台';
+  if (page === 'agent' || page === 'ai') return '教学助手';
+  if (page === 'schedule' || page === 'schedules') return '课程排期';
+  if (page === 'finance') return '缴费课时';
+  if (page === 'feedback') return '家长反馈';
+  if (page === 'daily-review') return '每日回顾';
+  if (page === 'captures') return '材料核对';
+  if (page === 'students') return '学生档案';
+  if (page === 'settings') {
+    const settingsLabels: Record<string, string> = {
+      account: '个人资料',
+      studio: '工作室设置',
+      models: '模型服务',
+      wechat: '微信连接',
+      privacy: '数据与隐私',
+      desktop: '设备与应用',
+    };
+    return settingsLabels[route[1] ?? ''] ?? '设置';
+  }
+  return '工作台';
+}
 
 export function ConnectedWorkspace() {
   const auth = useAuth();
@@ -52,6 +86,7 @@ export function ConnectedWorkspace() {
   const [ui, setUi] = useState<Record<string, unknown>>({});
   const [route, setRoute] = useState(routeParts);
   const [dialog, setDialog] = useState<{ title: string; body: ReactNode } | null>(null);
+  const [completionSchedule, setCompletionSchedule] = useState<Schedule | null>(null);
   const [notice, setNotice] = useState<Toast>(null);
   const [teachingRuntimeAvailability, setTeachingRuntimeAvailability] = useState<'available' | 'unavailable' | 'test_only'>('unavailable');
   const [runtimeCheckState, setRuntimeCheckState] = useState<'checking' | 'ready' | 'error'>('checking');
@@ -151,6 +186,16 @@ export function ConnectedWorkspace() {
     ...(typeof retryFeedbackDraftTask === 'function' && { retryFeedbackDraftTask: (taskId: string, input: Parameters<typeof retryFeedbackDraftTask>[2]) => retryFeedbackDraftTask(auth.teacherId!, taskId, input) }),
     ...(typeof updateFeedbackDraftTask === 'function' && { updateFeedbackDraftTask: (taskId: string, input: Parameters<typeof updateFeedbackDraftTask>[2]) => updateFeedbackDraftTask(auth.teacherId!, taskId, input) }),
     viewFeedbackSnapshot: (feedbackId) => getFeedbackSnapshot(auth.teacherId!, feedbackId),
+    viewFeedbackHistory: (feedbackId, page) => getFeedbackHistory(auth.teacherId!, feedbackId, page),
+    changeFeedbackStatus: async (feedback, status, sentAt) => {
+      const expectedUpdatedAt = feedback.version;
+      if (!expectedUpdatedAt) throw new Error('反馈版本缺失，请刷新资料后重试。');
+      const intent = JSON.stringify({ feedbackId: feedback.id, expectedUpdatedAt, status, sentAt });
+      await transaction(async () => {
+        await changeFeedbackStatus(auth.teacherId!, feedback.id, { clientRequestId: requestKey(intent), expectedUpdatedAt, status, ...(sentAt && { sentAt }) });
+        keys.current.delete(intent);
+      });
+    },
     saveFeedback: async ({ id, studentId, title, content, lessonId, evidence, windowStart, windowEnd, generationTaskId }) => {
       if (id) {
         await transaction(() => updateFeedbackContent(auth.teacherId!, id, { expectedUpdatedAt: snapshotRef.current!.feedbackVersions[id], changes: { title, content } }));
@@ -189,7 +234,12 @@ export function ConnectedWorkspace() {
       const before = current.schedules.find((item) => item.id === schedule.id) || (rule && schedule.recurrenceDay ? scheduleFromRule(rule, schedule.recurrenceDay) : undefined);
       return command(before?.status === '已取消' && schedule.status === '已排期' ? 'restore' : 'save-schedule', { schedule, before }, true);
     },
-    complete: () => { toast(connectedCompletionUnavailable, 'warn'); },
+    complete: (id, planned) => {
+      const target = planned || snapshotRef.current!.data.schedules.find((item) => item.id === id);
+      if (!target) return toast('课程未找到，请刷新排课后重试。', 'warn');
+      close();
+      setCompletionSchedule(target);
+    },
     cancelSchedule: (id, planned) => command('cancel', { before: planned || snapshotRef.current!.data.schedules.find((item) => item.id === id) }, true),
     editCompletedSchedule: (before, after) => command('edit-completed', { before, schedule: after }, true),
     saveRule: (rule) => command('save-rule', { rule }, true),
@@ -199,10 +249,14 @@ export function ConnectedWorkspace() {
   };
   const page = route[0] || 'today';
   const normalized = page === 'schedule' ? 'schedules' : page === 'ai' ? 'agent' : page;
-  const content = page === 'settings' && route[1] === 'wechat' ? <WechatConnection key={auth.teacherId} /> : page === 'captures' ? <CaptureInbox key={auth.teacherId} teacherId={auth.teacherId!} onRecordsChanged={reload} students={snapshot.data.students} /> : page === 'students' ? <StudentPages actions={actions} studentId={route[1]} recordPanel={(studentId) => <StudentRecordPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} timelinePanel={(studentId) => <StudentTimelineReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} />} ledgerPanel={(studentId) => <StudentLedgerReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onLedgerChanged={reload} />} /> : ['agent', 'schedules', 'finance', 'feedback', 'settings'].includes(normalized) ? <Workflows page={normalized} actions={actions} assistantContent={<AssistantWorkspace teacherId={auth.teacherId!} transport={assistantTransport} presentationMode="formal" onWorkspaceRefresh={reload} runtimeCheckState={runtimeCheckState} onRuntimeRefresh={refreshRuntime} />} modelSettings={<PlatformAIStatus availability={teachingRuntimeAvailability} checkState={runtimeCheckState} onRefresh={refreshRuntime} />} /> : <TodayPage actions={actions} />;
+  const content = page === 'daily-review' ? <DailyWorkspace teacherId={auth.teacherId!} data={snapshot.data} onChanged={reload} /> : page === 'settings' && route[1] === 'wechat' ? <WechatConnection key={auth.teacherId} /> : page === 'captures' ? <CaptureInbox key={auth.teacherId} teacherId={auth.teacherId!} onRecordsChanged={reload} students={snapshot.data.students} /> : page === 'students' ? <StudentPages actions={actions} studentId={route[1]} communicationPanel={(studentId) => <CommunicationPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} recordPanel={(studentId) => <StudentRecordPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} timelinePanel={(studentId) => <StudentTimelineReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} />} ledgerPanel={(studentId) => <StudentLedgerReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onLedgerChanged={reload} />} /> : ['agent', 'schedules', 'finance', 'feedback', 'settings'].includes(normalized) ? <Workflows page={normalized} actions={actions} assistantContent={<AssistantWorkspace teacherId={auth.teacherId!} transport={assistantTransport} presentationMode="formal" onWorkspaceRefresh={reload} runtimeCheckState={runtimeCheckState} onRuntimeRefresh={refreshRuntime} />} modelSettings={<PlatformAIStatus availability={teachingRuntimeAvailability} checkState={runtimeCheckState} onRefresh={refreshRuntime} />} connectedTeachingPreferences={<ConnectedTeachingPreferences />} connectedSupportFeedback={<SupportFeedback actions={actions} />} desktopSettings={<DesktopAppSettings />} accountProfile={<AccountProfile onSaved={auth.syncDisplayNameFromSavedProfile} />} /> : <TodayPage actions={actions} />;
   return <><div inert={busy || undefined} aria-busy={busy}>
-    <Shell page={normalized} studioName={snapshot.data.studioName} displayName={auth.displayName || '教师'} accountActions={<><a className="button secondary small" href="#/captures">待核对材料</a><span>{auth.email}</span><button className="button secondary small" onClick={retry}>刷新资料</button><button className="button secondary small" onClick={() => void auth.logout()}>退出登录</button></>}>
-      {(error || auth.error) && <div className="connected-error" role="alert">{error || auth.error}</div>}{content}
+    <Shell page={normalized} studioName={snapshot.data.studioName} displayName={auth.displayName || '教师'} accountActions={<><a className="button secondary small" href="#/settings/account">个人资料</a><a className="button secondary small" href="#/captures">待核对材料</a><span>{auth.email}</span><button className="button secondary small" onClick={retry}>刷新资料</button><button className="button secondary small" onClick={() => void auth.logout()}>退出登录</button></>}>
+      {(error || auth.error) && <div className="connected-error" role="alert">{error || auth.error}</div>}{content}<SupportFeedbackEntry pageName={feedbackPageName(route)} actions={actions} />
     </Shell>{dialog && <Dialog title={dialog.title} onClose={close} disabled={busy}>{dialog.body}</Dialog>}
-  </div>{busy && <div className="connected-busy" role="status">正在处理，请稍候…</div>}{notice && <div className={`preview-toast ${notice.kind}`} role="status"><span>{notice.text}</span><button aria-label="关闭消息" onClick={() => setNotice(null)}>×</button></div>}</>;
+  </div>{completionSchedule && <LessonCompletion teacherId={auth.teacherId!} schedule={completionSchedule} students={snapshot.data.students} onClose={() => setCompletionSchedule(null)} onConfirm={async (attendance: LessonCompletionAttendance[]) => {
+    const expectedUpdatedAt = completionSchedule.version ?? completionSchedule.updatedAt;
+    if (!expectedUpdatedAt) throw new Error('课程版本缺失，请刷新排课后重试。');
+    await command('complete', { before: completionSchedule, expectedUpdatedAt, attendance }, true);
+  }} />}{busy && <div className="connected-busy" role="status">正在处理，请稍候…</div>}{notice && <div className={`preview-toast ${notice.kind}`} role="status"><span>{notice.text}</span><button aria-label="关闭消息" onClick={() => setNotice(null)}>×</button></div>}</>;
 }

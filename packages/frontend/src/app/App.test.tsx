@@ -15,7 +15,7 @@ vi.mock('../connected/ConnectedWorkspace', () => ({
   },
 }));
 
-const demoMe: MeData = { id: 'teacher-1', email: 'teacher@example.com', displayName: '张老师' };
+const demoMe: MeData = { id: 'teacher-1', email: 'teacher@example.com', displayName: '张老师', updatedAtTs: '2026-10-03T00:00:00.000Z' };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -83,7 +83,7 @@ describe('认证壳', () => {
   });
 
   it('教师身份变化时重新挂载工作区，避免沿用旧教师草稿', async () => {
-    const secondTeacher: MeData = { id: 'teacher-2', email: 'second@example.com', displayName: '李老师' };
+    const secondTeacher: MeData = { id: 'teacher-2', email: 'second@example.com', displayName: '李老师', updatedAtTs: '2026-10-03T00:00:00.000Z' };
     vi.mocked(authApi.me).mockResolvedValueOnce(demoMe).mockResolvedValue(secondTeacher);
     render(<App />);
 

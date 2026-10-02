@@ -1,15 +1,23 @@
 import type { PrismaClient } from '@prisma/client';
 import { err, validationError } from '@teacher-platform/contracts';
 import { createToolRegistry } from '../../shared/tool-registry/tool-registry.js';
+import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { registerP0ReadTools } from '../tools/register-p0-read-tools.js';
 import { createBalanceCalcUseCase } from '../use-cases/balance-calc/balance-calc-use-case.js';
 import { createFeedbackService } from '../../features/feedback/index.js';
 import type { FeedbackStatus } from '../../features/feedback/index.js';
 import { createStudentRecordsService } from '../../features/student-records/index.js';
+import { redactCommunicationCreateReceipts } from '../../features/student-communications/communication-receipts.js';
+import { redactCaptureSources } from '../../features/capture/capture-record-redaction.js';
 import { createLessonLedgerService } from '../../features/payments/index.js';
 import { createMemoService } from '../../features/memos/index.js';
 import { createAssembleParentFeedbackContextUseCase } from '../use-cases/assemble-parent-feedback-context/index.js';
 import { parsePageArg } from '../tools/tool-arg-parsers.js';
+import { registerTeacherServiceQueryTools, type TeacherServiceQueryDependencies } from './teacher-service-query-tools.js';
+
+export interface CreateTeachingRegistryOptions {
+  teacherServiceQueries?: TeacherServiceQueryDependencies;
+}
 
 function isFeedbackStatus(value: unknown): value is FeedbackStatus {
   return value === 'draft' || value === 'reviewed' || value === 'sent' || value === 'archived';
@@ -17,11 +25,22 @@ function isFeedbackStatus(value: unknown): value is FeedbackStatus {
 
 /** Independently assembled teaching registry. It contains teacher-scoped reads;
  * every business write is exposed separately through confirmation proposals. */
-export function createTeachingRegistry(getClient: () => Promise<PrismaClient>) {
+export function createTeachingRegistry(getClient: () => Promise<PrismaClient>, options: CreateTeachingRegistryOptions = {}) {
   const registry = createToolRegistry();
   registerP0ReadTools(registry, { getClient });
+  if (options.teacherServiceQueries) registerTeacherServiceQueryTools(registry, {
+    ...options.teacherServiceQueries,
+    now: options.teacherServiceQueries.now ?? (async () => {
+      const current = await createDatabaseTrustedClock(await getClient()).now();
+      if (!current.ok) throw new Error('Trusted time unavailable');
+      return current.value;
+    }),
+  });
   const balance = createBalanceCalcUseCase({ getClient });
-  const records = createStudentRecordsService({ getClient });
+  const records = createStudentRecordsService({
+    getClient,
+    deletionCallbacks: { redactCommunicationCreateReceipts, redactCaptureSources },
+  });
   const ledger = createLessonLedgerService({ getClient });
   registry.register({
     name: 'memos.list', description: '查询当前老师的待办与备忘编号、内容和状态；只读，供修改或完成前核对',

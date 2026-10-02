@@ -1,28 +1,202 @@
 import { createHash } from 'node:crypto';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import type { PrismaClient } from '@prisma/client';
-import { err, ok, notFound } from '@teacher-platform/contracts';
+import { err, ok, notFound, validationError } from '@teacher-platform/contracts';
 import { createPendingActionService, type ActionTokenSigner } from '../../features/pending-action/index.js';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
+import { createCaptureService } from '../../features/capture/index.js';
+import type { CaptureService } from '../../features/capture/types.js';
+import { createTeacherPreferencesService } from '../../features/teacher-preferences/teacher-preferences-service.js';
+import { registerTeacherPreferencesAssistantTools } from './teacher-preferences-assistant.js';
+import { registerRecurringSchedulingProposals } from './recurring-scheduling-proposals.js';
+import { registerMaterialCandidateAssistantTools } from './material-candidate-assistant.js';
+import { registerCommunicationProposalTools, type CommunicationCreateProposal } from './communication-proposals.js';
+import { createCommunicationService } from '../../features/student-communications/index.js';
 import { parseCreateCandidate, type CreateAction } from '../confirmation/teaching-create-actions.js';
 import { registerHistoricalCompletionProposal } from './historical-completion-proposal.js';
 import { registerHistoricalMemberZeroProposal } from './historical-member-zero-proposal.js';
+import { registerLessonActionProposals } from './lesson-action-proposals.js';
+import { registerLessonStatusCorrectionProposal } from './lesson-status-correction-proposal.js';
 import { registerTeachingDataProposals } from './teaching-data-proposals.js';
+import { createStudentDirectCreateUseCase } from './student-direct-create.js';
+import type { ExplicitStudentCreateDetails } from './teaching-request-policy.js';
 
 interface Options {
   getClient: () => Promise<PrismaClient>; teacherId: string; conversationId: string;
   signer: ActionTokenSigner; cipher: FieldCipher;
+  taskId?: string; executionId?: string; studentCreateAuthorization?: ExplicitStudentCreateDetails;
 }
 
-/** These tools create only a pending proposal. The runtime never gets a token
- * or a confirm executor. Only an authenticated teacher's HTTP confirmation can
- * turn the immutable candidate into a business write. */
+function createConversationPendingActions(db: PrismaClient, options: Options) {
+  return createPendingActionService({ prisma: db, cipher: options.cipher, actionTokenSigner: options.signer,
+    conversationOwner: { async getOwnedConversation(input) {
+      const row = await db.conversation.findFirst({ where: {
+        id: input.conversationId, teacherId: input.teacherId, status: 'active',
+      }, select: { id: true, status: true } });
+      return row ? ok({ id: row.id, status: row.status }) : err(notFound('会话不存在'));
+    } },
+  });
+}
+
+/** Most teaching writes become pending actions. The one direct student path is
+ * registered only with an immutable, server-derived request grant and a bound
+ * task execution; its use case rechecks that grant inside its write transaction. */
 export function registerTeachingProposals(registry: ToolRegistry, options: Options): void {
   const { teacherId, conversationId } = options;
+  if (options.studentCreateAuthorization) {
+    if (!options.taskId || !options.executionId) throw new Error('Direct student creation requires a bound task execution');
+    const authorization = Object.freeze({ ...options.studentCreateAuthorization });
+    const directCreate = createStudentDirectCreateUseCase({ getClient: options.getClient, cipher: options.cipher });
+    registry.register({ name: 'students.create', sideEffect: 'create',
+      description: '仅当教师本轮明确提出新增且姓名、年级齐全时直接建档；姓名、年级必须逐字匹配本轮指令。',
+      parameters: { type: 'object', additionalProperties: false,
+        properties: { name: { type: 'string' }, grade: { type: 'string' } }, required: ['name', 'grade'] },
+    }, async (args, context) => {
+      if (context.teacherId !== teacherId) return err(notFound('会话不存在'));
+      if (!args || typeof args !== 'object' || Array.isArray(args)) return err(validationError('学生建档参数无效', 'arguments'));
+      const candidate = args as Record<string, unknown>;
+      if (Object.keys(candidate).some(key => key !== 'name' && key !== 'grade')
+        || candidate.name !== authorization.name || candidate.grade !== authorization.grade) {
+        return err(validationError('姓名和年级必须与教师本轮明确指令一致', 'arguments'));
+      }
+      return directCreate.create({ teacherId, conversationId, taskId: options.taskId!, executionId: options.executionId!,
+        authorization, name: authorization.name, grade: authorization.grade });
+    });
+  }
   registerHistoricalCompletionProposal(registry, options);
   registerHistoricalMemberZeroProposal(registry, options);
+  registerLessonActionProposals(registry, options);
+  registerLessonStatusCorrectionProposal(registry, options);
   registerTeachingDataProposals(registry, options);
+  registerRecurringSchedulingProposals(registry, options);
+  const captureReads: Pick<CaptureService, 'list' | 'get'> = {
+    async list(input) {
+      const db = await options.getClient();
+      return createCaptureService({ prisma: db, getClient: options.getClient, cipher: options.cipher }).list(input);
+    },
+    async get(input) {
+      const db = await options.getClient();
+      return createCaptureService({ prisma: db, getClient: options.getClient, cipher: options.cipher }).get(input);
+    },
+  };
+  registerMaterialCandidateAssistantTools(registry, {
+    capture: captureReads,
+    pendingActions: {
+      async createPendingAction(input) {
+        const db = await options.getClient();
+        return createConversationPendingActions(db, options).createPendingAction(input);
+      },
+      async listForConversationToolCalls(input) {
+        const db = await options.getClient();
+        return createConversationPendingActions(db, options).listForConversationToolCalls(input);
+      },
+    },
+    getClient: options.getClient, teacherId, conversationId,
+  });
+  registerCommunicationProposalTools(registry, {
+    communications: createCommunicationService({ getClient: options.getClient, cipher: options.cipher, auditSource: 'agent' }),
+    async prepareCreate(input: CommunicationCreateProposal) {
+      const db = await options.getClient();
+      if (!(input.occurredAt instanceof Date) || !Number.isFinite(input.occurredAt.getTime())) {
+        return err(validationError('沟通发生时间无效', 'occurredAt'));
+      }
+      const student = await db.student.findFirst({ where: { id: input.studentId, teacherId }, select: { id: true, name: true } });
+      if (!student) return err(notFound('学生不存在'));
+      if (input.relatedRecordId && !await db.studentRecord.findFirst({ where: {
+        id: input.relatedRecordId, teacherId, studentId: input.studentId,
+        reviewStatus: { notIn: ['rejected', 'superseded'] },
+      }, select: { id: true } })) return err(notFound('关联教学记录不存在'));
+
+      const parameters = {
+        studentId: input.studentId,
+        occurredAt: input.occurredAt.toISOString(),
+        summary: input.summary,
+        direction: input.direction,
+        ...(input.channel !== undefined ? { channel: input.channel } : {}),
+        ...(input.parentType !== undefined ? { parentType: input.parentType } : {}),
+        ...(input.parentConcerns !== undefined ? { parentConcerns: input.parentConcerns } : {}),
+        ...(input.teacherResponses !== undefined ? { teacherResponses: input.teacherResponses } : {}),
+        ...(input.agreements !== undefined ? { agreements: input.agreements } : {}),
+        ...(input.followUps !== undefined ? { followUps: input.followUps } : {}),
+        ...(input.nextContactAtTs !== undefined ? { nextContactAtTs: input.nextContactAtTs.toISOString() } : {}),
+        ...(input.relatedRecordId !== undefined ? { relatedRecordId: input.relatedRecordId } : {}),
+        sourceText: input.sourceText,
+        reviewStatus: 'candidate' as const,
+        visibility: 'needs_review' as const,
+      };
+      const afterSummary = [
+        `学生：${student.name}`,
+        `发生时间：${parameters.occurredAt}`,
+        `方向：${input.direction}`,
+        `渠道：${input.channel ?? '未提供'}`,
+        `摘要：${input.summary}`,
+        ...(input.parentType ? [`家长类型：${input.parentType}`] : []),
+        ...(input.parentConcerns?.length ? [`家长关注：${input.parentConcerns.join('；')}`] : []),
+        ...(input.teacherResponses?.length ? [`教师回应：${input.teacherResponses.join('；')}`] : []),
+        ...(input.agreements?.length ? [`双方共识：${input.agreements.join('；')}`] : []),
+        ...(input.followUps?.length ? [`后续跟进：${input.followUps.join('；')}`] : []),
+        ...(input.nextContactAtTs ? [`下次联系：${input.nextContactAtTs.toISOString()}`] : []),
+        ...(input.relatedRecordId ? [`关联教学记录：${input.relatedRecordId}`] : []),
+        `原始说明：${input.sourceText}`,
+        '确认后仅保存为待核对记录，不发送消息。',
+      ].join('\n');
+      if (afterSummary.length > 950) return err(validationError('沟通内容过长，无法在确认卡中完整核对；请缩短内容后重试', 'arguments'));
+
+      const actionName = 'communications.create' as const;
+      const candidateKey = `proposal:${createHash('sha256').update(JSON.stringify([
+        teacherId, conversationId, actionName, parameters,
+      ])).digest('hex')}`;
+      const now = await createDatabaseTrustedClock(db).now();
+      if (!now.ok) return now;
+      const previous = await db.pendingAction.findMany({ where: {
+        teacherId, conversationId, toolCallId: { startsWith: candidateKey },
+      }, orderBy: { createdAtTs: 'desc' }, select: { toolCallId: true, status: true, expiresAtTs: true } });
+      const reusable = previous.find(row => row.status === 'consumed' || row.status === 'executing'
+        || (row.status === 'pending' && row.expiresAtTs > now.value));
+      const toolCallId = reusable?.toolCallId ?? `${candidateKey}:${previous.length}`;
+      const created = await createConversationPendingActions(db, options).createPendingAction({
+        teacherId, conversationId, toolCallId, actionName,
+        target: { type: 'Student', id: student.id }, parameters,
+        beforeSummary: null, afterSummary,
+      });
+      if (!created.ok) return created;
+      return ok({ pendingActionId: created.value.pendingAction.id, toolCallId, summary: afterSummary,
+        status: created.value.pendingAction.status === 'consumed' ? 'already_saved'
+          : created.value.pendingAction.status === 'pending' ? 'pending_confirmation' : created.value.pendingAction.status,
+        saved: created.value.pendingAction.status === 'consumed' });
+    },
+  });
+  registerTeacherPreferencesAssistantTools(registry, {
+    preferences: createTeacherPreferencesService({ getClient: options.getClient, cipher: options.cipher }),
+    async prepareUpdate(input) {
+      const db = await options.getClient();
+      const actionName = 'teacher.preferences.update' as const;
+      const parameters = { background: input.background, expression: input.expression, expectedRevision: input.expectedRevision };
+      const candidateKey = `proposal:${createHash('sha256').update(JSON.stringify([
+        input.teacherId, conversationId, actionName, parameters,
+      ])).digest('hex')}`;
+      const now = await createDatabaseTrustedClock(db).now();
+      if (!now.ok) return now;
+      const previous = await db.pendingAction.findMany({ where: {
+        teacherId, conversationId, toolCallId: { startsWith: candidateKey },
+      }, orderBy: { createdAtTs: 'desc' }, select: { toolCallId: true, status: true, expiresAtTs: true } });
+      const reusable = previous.find(row => row.status === 'consumed' || row.status === 'executing'
+        || (row.status === 'pending' && row.expiresAtTs > now.value));
+      const toolCallId = reusable?.toolCallId ?? `${candidateKey}:${previous.length}`;
+      const summary = `教学背景：${input.background || '（清空）'}；表达偏好：${input.expression || '（清空）'}`;
+      const created = await createConversationPendingActions(db, options).createPendingAction({
+        teacherId: input.teacherId, conversationId, toolCallId, actionName,
+        target: { type: 'TeacherPreference', id: input.teacherId }, parameters,
+        beforeSummary: null, afterSummary: summary,
+      });
+      if (!created.ok) return created;
+      return ok({ pendingActionId: created.value.pendingAction.id, toolCallId, summary,
+        status: created.value.pendingAction.status === 'consumed' ? 'already_saved'
+          : created.value.pendingAction.status === 'pending' ? 'pending_confirmation' : created.value.pendingAction.status,
+        saved: created.value.pendingAction.status === 'consumed' });
+    },
+  });
   for (const action of ['students.create', 'scheduling.create', 'memos.create'] as const) {
     const schedule = action === 'scheduling.create';
     const student = action === 'students.create';
@@ -76,12 +250,7 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
       : value.kind === 'schedule'
       ? `${value.day}${value.recurrence === 'weekly' ? ` 起，${value.weekdays.map(day => `每周${'一二三四五六日'[day - 1]}`).join('、')}` : ''} ${value.start}–${value.end}（北京时间），${students.map(student => student.name).join('、')}，${value.format}，地点：${value.location}；${value.recurrence === 'weekly' ? value.endDate ? `至 ${value.endDate}` : '未设置结束日期' : '仅本次'}，保存不扣课${value.note ? `；备注：${value.note}` : ''}`
       : `${value.title}：${value.content}${value.dueAt ? `；时间：${new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value.dueAt))}（北京时间）` : '；未设置提醒时间'}`;
-    const pending = createPendingActionService({ prisma: db, cipher: options.cipher, actionTokenSigner: options.signer,
-      conversationOwner: { async getOwnedConversation(input) {
-        const row = await db.conversation.findFirst({ where: { id: input.conversationId, teacherId: input.teacherId, status: 'active' } });
-        return row ? ok({ id: row.id, status: row.status }) : err(notFound('会话不存在'));
-      } },
-    });
+    const pending = createConversationPendingActions(db, options);
     const result = await pending.createPendingAction({ teacherId, conversationId, toolCallId, actionName: action,
       target: { type: kind === 'schedule' ? 'Schedule' : kind === 'student' ? 'Student' : 'Memo', id: toolCallId }, parameters,
       beforeSummary: null, afterSummary: summary });

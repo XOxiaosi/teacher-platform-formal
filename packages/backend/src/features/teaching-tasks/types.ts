@@ -43,6 +43,9 @@ export interface CreateTeachingTaskServiceOptions {
 }
 
 export interface TeachingTaskService {
+  recordMaterialMessage(input: { teacherId: string; conversationId: string; clientRequestId: string;
+    message: string; reply: string; assetIds: string[] }): Promise<Result<{ task: TaskDTO; receipt: MessageReceipt; replayed: boolean }, CommonError>>;
+  getOrCreateCurrentConversation(input: { teacherId: string }): Promise<Result<{ id: string; createdAt: string }, CommonError>>;
   createConversation(input: { teacherId: string }): Promise<Result<{ id: string; createdAt: string }, CommonError>>;
   receiveMessage(input: {
     teacherId: string; conversationId: string; taskId?: string; clientRequestId: string; message: string;

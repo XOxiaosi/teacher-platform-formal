@@ -16,6 +16,7 @@ afterEach(() => vi.restoreAllMocks());
 
 afterAll(async () => {
   await prisma.providerConfig.deleteMany({ where: { teacherId: { in: teacherIds } } });
+  await prisma.providerUsage.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.sessionStore.deleteMany({ where: { teacherId: { in: teacherIds } } });
   await prisma.teacherRegistry.deleteMany({ where: { id: { in: teacherIds } } });
   await prisma.teacherInvitation.deleteMany({ where: { email: { startsWith: 'local-safe-provider-' } } });
@@ -36,6 +37,25 @@ async function registerTeacher(): Promise<string> {
 }
 
 describe.sequential('本机安全模式 provider 配置管理', () => {
+  it('模型未启用时仍能读取本人已保存用量和真实额度状态，不能用参数伪造教师', async () => {
+    const firstCookie = await registerTeacher();
+    const firstId = teacherIds.at(-1)!;
+    const secondCookie = await registerTeacher();
+    await prisma.providerUsage.create({ data: { teacherId: firstId, providerName: 'deepseek', model: 'synthetic-history',
+      promptTokens: 12, completionTokens: 8, usageStatus: 'reported', outcome: 'completed', requestAt: new Date() } });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const query = '/api/v1/usage/summary?from=2000-01-01T00:00:00Z&to=2099-01-01T00:00:00Z';
+    const own = await request(app).get(query).set('Cookie', firstCookie);
+    expect(own.status).toBe(200);
+    expect(own.body.data.totals).toMatchObject({ requests: 1, totalTokens: 20 });
+    const other = await request(app).get(`${query}&teacherId=${firstId}`).set('Cookie', secondCookie).set('x-teacher-id', firstId);
+    expect(other.status).toBe(200);
+    expect(other.body.data.totals).toMatchObject({ requests: 0, totalTokens: 0 });
+    const budget = await request(app).get('/api/v1/usage/budget').set('Cookie', firstCookie);
+    expect(budget.status).toBe(200);
+    expect(budget.body.data).toMatchObject({ configured: false });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
   it('仅开放受保护配置 CRUD 和静态校验：没有 DNS、fetch 或连接探测', async () => {
     const cookie = await registerTeacher();
     const dnsSpy = vi.spyOn(dnsPromises, 'lookup');

@@ -41,13 +41,13 @@ describe('admin auth api', () => {
     });
   });
 
-  it('me GET /admin/auth/me：200 返回 {email}', async () => {
+  it('me GET /admin/auth/me：200 返回邮箱、角色与引导状态', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
       ok: true,
-      data: { email: 'admin@example.com' },
+      data: { email: 'admin@example.com', role: 'platform_owner', bootstrapRequired: false },
     }));
 
-    await expect(me()).resolves.toEqual({ email: 'admin@example.com' });
+    await expect(me()).resolves.toEqual({ email: 'admin@example.com', role: 'platform_owner', bootstrapRequired: false });
   });
 
   it('me 401 → null（干净未登录，不抛错）', async () => {

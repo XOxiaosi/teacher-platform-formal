@@ -66,6 +66,23 @@ export async function authRequest<T>(path: string, options: AuthRequestOptions =
   });
 }
 
+/** Sends the original file as a stream; server chunks and authenticates its storage. */
+export async function apiUploadBinary<T>(path: string, file: Blob, headers: Record<string, string>, signal?: AbortSignal): Promise<T> {
+  try {
+    const response = await fetch(`${API_BASE}${path}`, { method: 'POST', credentials: 'include',
+      headers: { ...headers, 'content-type': 'application/octet-stream' }, body: file, signal });
+    if (response.status === 401) sessionExpiredHandler?.();
+    const payload = await response.json().catch(() => null) as ApiResponse<T> | null;
+    if (!payload || typeof payload.ok !== 'boolean') throw new ApiError({ code: 'INTERNAL_ERROR', message: '尚未取得上传回执，请保留文件并重试。' }, response.status);
+    if (!payload.ok) throw new ApiError(payload.error, response.status);
+    if (!response.ok) throw new ApiError({ code: 'INTERNAL_ERROR', message: '文件尚未确认保存，请重试。' }, response.status);
+    return payload.data;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError({ code: 'INTERNAL_ERROR', message: '上传未完成，请保留文件并重试。' });
+  }
+}
+
 /** 二进制附件下载（P14 t5 zip 导出等）：GET + credentials:'include'；
  *  401 触发会话过期回调；非 2xx 时后端返回 JSON {ok:false,error} → 解析为 ApiError。 */
 export async function apiDownloadBlob(path: string): Promise<{ blob: Blob; contentDisposition: string | null }> {

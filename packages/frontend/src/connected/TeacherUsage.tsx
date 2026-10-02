@@ -3,6 +3,7 @@ import { useAuth } from '../app/teacher-context';
 import { getUsageSummary } from '../api/providerConfigs';
 import type { UsageSummary } from '../api/types';
 import { Card, CardContent } from '@/components/ui/card';
+import { TeacherBudget } from './TeacherBudget';
 
 export function TeacherUsage() {
   const { teacherId } = useAuth();
@@ -32,7 +33,7 @@ export function TeacherUsage() {
       {unverified > 0 && <p role="status">部分请求的用量尚未确认，当前数字可能不完整；没有返回用量不代表没有产生费用。</p>}
       {quality && quality.failedRequests + quality.cancelledRequests + quality.unsettledRequests > 0 && <p>失败 {quality.failedRequests} 次、已取消 {quality.cancelledRequests} 次、结果待核对 {quality.unsettledRequests} 次。这些请求仍可能产生用量。</p>}
     </>}
-    <p>费用与可用额度：以平台公布的权益为准，尚未公布的数值不作推算。</p>
     <button className="button secondary" onClick={() => setGeneration(value => value + 1)}>刷新用量</button>
+    <TeacherBudget />
   </CardContent></Card>;
 }

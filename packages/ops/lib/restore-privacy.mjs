@@ -145,9 +145,16 @@ export function replayPrivacyAuthority(restoredUrl, target, authority) {
       WHERE r."redactedAtTs" IS NOT NULL OR EXISTS (SELECT 1 FROM "CaptureDeletionReceipt" d WHERE d."eventId"=r.id AND d."teacherId"=r."teacherId")
       OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(to_jsonb(r)->'mediaAssetIds','[]'::jsonb)) ref(id) JOIN restore_media m ON m.id=ref.id AND m."teacherId"=r."teacherId")
       OR NOT EXISTS (SELECT 1 FROM restore_authority, jsonb_to_recordset(body->'CaptureEvent') a(id text, "teacherId" text, "redactedAtTs" text, empty boolean)
-        WHERE a.id=r.id AND a."teacherId"=r."teacherId" AND a."redactedAtTs" IS NULL AND (NOT a.empty OR r."rawText" IS NULL))
+        WHERE a.id=r.id AND a."teacherId"=r."teacherId" AND a."redactedAtTs" IS NULL)
       OR EXISTS (SELECT 1 FROM restore_authority, jsonb_to_recordset(body->'CaptureDeletionReceipt') d("eventId" text, "teacherId" text)
         WHERE d."eventId"=r.id AND d."teacherId"=r."teacherId");
+    -- A formal-record deletion may erase the shared source transcript while
+    -- leaving unrelated sibling candidates reviewable. Preserve that narrower
+    -- state during restore rather than tombstoning every candidate in the event.
+    CREATE TEMP TABLE restore_event_text ON COMMIT DROP AS SELECT r.id, r."teacherId" FROM "CaptureEvent" r
+      WHERE r."rawText" IS NOT NULL AND (r.id,r."teacherId") NOT IN (SELECT id,"teacherId" FROM restore_events)
+      AND EXISTS (SELECT 1 FROM restore_authority, jsonb_to_recordset(body->'CaptureEvent') a(id text, "teacherId" text, empty boolean)
+        WHERE a.id=r.id AND a."teacherId"=r."teacherId" AND a.empty);
     CREATE TEMP TABLE restore_candidates ON COMMIT DROP AS SELECT r.id, r."teacherId" FROM "CaptureCandidate" r
       WHERE r."redactedAtTs" IS NOT NULL OR r."reviewStatus" IN ('rejected','superseded') OR (r."eventId",r."teacherId") IN (SELECT id,"teacherId" FROM restore_events)
       OR NOT EXISTS (SELECT 1 FROM restore_authority, jsonb_to_recordset(body->'CaptureCandidate') a(id text, "teacherId" text, "redactedAtTs" text, "reviewStatus" text, revision integer)
@@ -179,7 +186,7 @@ export function replayPrivacyAuthority(restoredUrl, target, authority) {
           WHERE d."teacherId"=r."teacherId" AND d."recordId"=r.id)
         OR a."reviewStatus" IN ('rejected','superseded') OR r."reviewStatus" IN ('rejected','superseded')
         OR a."updatedAtTs" IS DISTINCT FROM r."updatedAtTs" OR (r."sourceRecordId",r."teacherId") IN (SELECT id,"teacherId" FROM restore_sources);
-    INSERT INTO restore_affected SELECT "teacherId" FROM restore_events UNION SELECT "teacherId" FROM restore_candidates
+    INSERT INTO restore_affected SELECT "teacherId" FROM restore_events UNION SELECT "teacherId" FROM restore_event_text UNION SELECT "teacherId" FROM restore_candidates
       UNION SELECT "teacherId" FROM restore_turns UNION SELECT "teacherId" FROM restore_sources UNION SELECT "teacherId" FROM restore_records
       UNION SELECT "teacherId" FROM restore_media;
     DO $derived$ DECLARE t text; has_rows boolean; BEGIN
@@ -208,10 +215,11 @@ export function replayPrivacyAuthority(restoredUrl, target, authority) {
       "ocrText"=NULL, "ocrConfidence"=NULL, "ocrLayoutBlocks"=NULL, "ocrJobId"=NULL, "ocrStatus"='none',
       "scanJobId"=NULL, "scanThreatName"=NULL WHERE EXISTS (SELECT 1 FROM restore_media m WHERE m.id=r.id AND m."teacherId"=r."teacherId");
     UPDATE "CaptureEvent" SET "rawText"=NULL, "redactedAtTs"=COALESCE("redactedAtTs", clock_timestamp()) WHERE (id,"teacherId") IN (SELECT id,"teacherId" FROM restore_events);
+    UPDATE "CaptureEvent" SET "rawText"=NULL WHERE (id,"teacherId") IN (SELECT id,"teacherId" FROM restore_event_text);
     UPDATE "CaptureCandidate" SET payload=NULL, "originalPayload"=NULL, "redactedAtTs"=COALESCE("redactedAtTs", clock_timestamp()), "updatedAtTs"=clock_timestamp()
       WHERE (id,"teacherId") IN (SELECT id,"teacherId" FROM restore_candidates);
     UPDATE "CaptureTask" SET status='cancelled', retryable=false, "lastErrorCode"=NULL, "updatedAtTs"=clock_timestamp()
-      WHERE ("eventId","teacherId") IN (SELECT id,"teacherId" FROM restore_events);
+      WHERE ("eventId","teacherId") IN (SELECT id,"teacherId" FROM restore_events UNION SELECT id,"teacherId" FROM restore_event_text);
     UPDATE "StudentSourceRecord" SET "rawText"=NULL, "contentHash"=NULL, "captureStatus"='deleted', "updatedAtTs"=clock_timestamp() WHERE (id,"teacherId") IN (SELECT id,"teacherId" FROM restore_sources);
     UPDATE "StudentSourceRecord" r SET "sourceEntityId"=NULL WHERE "sourceEntityType"='MediaAsset'
       AND EXISTS (SELECT 1 FROM restore_media m WHERE m.id=r."sourceEntityId" AND m."teacherId"=r."teacherId");

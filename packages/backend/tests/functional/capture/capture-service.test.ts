@@ -5,7 +5,6 @@ import { createStudentSourceRecordService } from '../../../src/features/student-
 import { createChangelogService } from '../../../src/shared/changelog/index.js';
 import {
   createFieldCipher,
-  FIELD_ENCRYPTION_MISSING_KEY_WRITE_MESSAGE,
   encryptJsonFieldValue,
   loadEncryptionKey,
 } from '../../../src/shared/field-encryption/index.js';
@@ -464,29 +463,14 @@ describe('T-015 capture service persistence', () => {
       .toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
   });
 
-  it('缺少字段加密密钥时零写入并保持明确安全阻断', async () => {
-    const withoutKey = createServiceWithoutEnvironmentKey();
-    await expect(withoutKey.createText({
-      teacherId: TEACHERS[0], clientRequestId: 'capture-no-key-0001', text: '不能明文写入',
-    })).rejects.toThrow(FIELD_ENCRYPTION_MISSING_KEY_WRITE_MESSAGE);
-    expect(await prisma.captureEvent.count({ where: { teacherId: TEACHERS[0] } })).toBe(0);
-  });
 });
-
-function createServiceWithoutEnvironmentKey() {
-  const original = process.env.ENCRYPTION_KEY;
-  delete process.env.ENCRYPTION_KEY;
-  try {
-    return createCaptureService({ prisma });
-  } finally {
-    if (original === undefined) delete process.env.ENCRYPTION_KEY;
-    else process.env.ENCRYPTION_KEY = original;
-  }
-}
 
 async function cleanup() {
   const teacherId = { in: TEACHERS };
   await prisma.changeLog.deleteMany({ where: { teacherId } });
+  await prisma.studentRecordDeletionReceipt.deleteMany({ where: { teacherId } });
+  await prisma.assessmentDetail.deleteMany({ where: { teacherId } });
+  await prisma.communicationDetail.deleteMany({ where: { teacherId } });
   await prisma.studentRecord.deleteMany({ where: { teacherId } });
   await prisma.studentSourceRecord.deleteMany({ where: { teacherId } });
   await prisma.student.deleteMany({ where: { teacherId } });

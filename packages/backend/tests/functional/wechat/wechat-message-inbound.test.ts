@@ -251,7 +251,7 @@ describe('限流（复用 RateLimiter）', () => {
 });
 
 describe('队列：进程内内存队列（QueuePort）', () => {
-  it('队列满 → 503 + 消息标记 failed（供应商重试，持久幂等兜底）', async () => {
+  it('队列满 → 503 + 保留 queued（恢复扫描在有容量后重试）', async () => {
     const queue = createInMemoryMessageQueue({ maxSize: 1 });
     const { app, messageService } = buildInbound({ queue });
     // 第一条占满队列（worker 未启动 → 不消费）
@@ -264,7 +264,7 @@ describe('队列：进程内内存队列（QueuePort）', () => {
 
     const row = await messageService.getByExternalMessageId('wechat', 'wx-full-2');
     expect(row.ok && row.value).not.toBeNull();
-    expect(row.ok ? row.value!.status : '').toBe('failed');
+    expect(row.ok ? row.value!.status : '').toBe('queued');
   });
 });
 

@@ -1,0 +1,8 @@
+page { background: #f5f7f6; color: #20352b; font-family: system-ui, sans-serif; }
+.page { padding: 48rpx 36rpx; }
+.card { background: white; border-radius: 24rpx; padding: 40rpx 32rpx; margin-bottom: 28rpx; }
+.title { font-size: 42rpx; font-weight: 600; margin-bottom: 28rpx; }
+.text { font-size: 30rpx; line-height: 1.8; margin-bottom: 24rpx; }
+.note { font-size: 26rpx; line-height: 1.7; color: #5f7268; }
+button { margin-top: 28rpx; font-size: 30rpx; }
+button[type="primary"] { background: #29674b; }

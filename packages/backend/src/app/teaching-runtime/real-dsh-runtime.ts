@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { assessTeachingRequest, scopedTeachingTools } from './teaching-request-policy.js';
 import { isAdmittedTeachingCapability } from './teaching-capabilities.js';
 import { createDshHostEnvironment } from './dsh-host-environment.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { AiBudgetError } from '../../features/provider-usage/ai-budget-policy.js';
+import { createDshBudgetBridge, type DshBudgetService } from './dsh-budget-bridge.js';
 import { err, ok, type Result } from '@teacher-platform/contracts';
 import type { TeachingRuntimeDriver, TeachingRuntimeError, TeachingRuntimeInput, TeachingRuntimeOutput } from './runtime-driver.js';
 import { dshTeachingSessionId } from './dsh-runtime-driver.js';
@@ -14,6 +16,7 @@ import type {
   DshHostToolCall,
   DshHostToolResult,
   DshUsageRecord,
+  DshHostBudgetPolicy,
 } from './dsh-adapter-contract.js';
 import type { ToolDefinition } from '../../shared/tool-registry/types.js';
 
@@ -38,6 +41,7 @@ export interface RealDshTeachingRuntimeOptions {
   gitHeadReader?: (root: string) => string;
   /** Durable platform-owned usage sink; omitted only for configuration tests. */
   onUsage?: (record: DshUsageRecord) => Promise<void>;
+  budget?: DshBudgetService;
 }
 
 type HostResult = DshHostResult;
@@ -142,7 +146,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-async function invokeHost(options: RealDshTeachingRuntimeOptions, input: TeachingRuntimeInput): Promise<Result<HostResult, TeachingRuntimeError>> {
+async function invokeHost(options: RealDshTeachingRuntimeOptions, input: TeachingRuntimeInput, policy: DshHostBudgetPolicy,
+  budget: ReturnType<typeof createDshBudgetBridge>): Promise<Result<HostResult, TeachingRuntimeError>> {
   if (input.signal.aborted) return error('DSH_CANCELLED', '教学任务已暂停', true);
   const root = resolve(options.runtimeRoot);
   const projectRoot = resolve(options.projectRoot ?? process.cwd());
@@ -164,46 +169,72 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
     history: input.history.map((entry) => ({ role: entry.role, content: entry.content })),
     tools: definitions,
     sessionRoot,
+    budget: policy,
+    ...(input.teacherPreferences ? { teacherPreferences: input.teacherPreferences } : {}),
   };
-
+  if (Buffer.byteLength(JSON.stringify(request), 'utf8') > 1024 * 1024) return error('DSH_BUDGET_INPUT_TOO_LARGE', '本次教学资料超出单次 AI 输入范围，请缩小范围后重试；原文未被截断', false);
   return await new Promise((resolveResult) => {
-    const child = spawn(process.execPath, ['--import', 'tsx/esm', script], {
+    let child: ChildProcessWithoutNullStreams;
+    try { child = spawn(process.execPath, ['--import', 'tsx/esm', script], {
       // Resolve the DSH workspace's package aliases and tsx loader from the
       // fixed upstream checkout. The bridge itself remains an absolute path in
       // the formal project, so no source or credential is copied into DSH.
       cwd: root,
       env: createDshHostEnvironment({ runtimeRoot: root, sessionRoot, apiKey: key }),
       stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    }); } catch { resolveResult(hostFailure('AI 运行进程未能启动')); return; }
     let stderr = '';
     let settled = false;
+    let stopping = false;
+    let hostClosed = false;
     let expectedCallId = 1;
     let observedToolCalls = 0;
     let protocolFailure = false;
+    let budgetFailure: Result<never, TeachingRuntimeError> | undefined;
     let finalResult: HostResult | undefined;
     let lineChain: Promise<void> = Promise.resolve();
-    const finish = (result: Result<HostResult, TeachingRuntimeError>) => {
-      if (settled) return;
+    let activeBudgetOperation: Promise<unknown> | undefined;
+    const finish = async (result: Result<HostResult, TeachingRuntimeError>) => {
+      if (settled || stopping) return;
+      stopping = true;
+      clearTimeout(timer);
+      input.signal.removeEventListener('abort', abort);
+      // A reserve/settle already awaiting the DB can commit after timeout.
+      // Drain it before taking usage, but never acknowledge it to a killed host.
+      await activeBudgetOperation?.catch(() => undefined);
       settled = true;
       resolveResult(result);
     };
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
-      finish(hostFailure('AI 运行超时，结果待核对', true));
+      void finish(hostFailure('AI 运行超时，结果待核对', true));
     }, timeoutMs);
     const abort = () => {
       child.kill('SIGTERM');
-      finish(error('DSH_CANCELLED', '教学任务已暂停', true));
+      void finish(error('DSH_CANCELLED', '教学任务已暂停', true));
     };
     input.signal.addEventListener('abort', abort, { once: true });
+    child.stdin.on('error', () => { child.kill('SIGTERM'); void finish(hostFailure('AI 运行连接中断，结果待核对', false)); });
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => { stderr += chunk; });
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     const handleLine = async (line: string) => {
-      if (settled || !line.trim()) return;
+      if (settled || stopping || protocolFailure || budgetFailure || !line.trim()) return;
       let parsed: unknown;
       try { parsed = JSON.parse(line); } catch { protocolFailure = true; child.kill('SIGTERM'); return; }
+      if (isPlainRecord(parsed) && ['budget_reserve', 'budget_settle'].includes(String(parsed.type))) {
+        try {
+          activeBudgetOperation = budget.handle(parsed);
+          const acknowledgement = await activeBudgetOperation;
+          if (!stopping && !hostClosed) child.stdin.write(`${JSON.stringify(acknowledgement)}\n`);
+        }
+        catch (failure) {
+          budgetFailure = error('DSH_BUDGET_UNAVAILABLE', failure instanceof AiBudgetError ? failure.message : 'AI 额度暂时无法核验，已停止后续调用', false);
+          child.kill('SIGTERM');
+        } finally { activeBudgetOperation = undefined; }
+        return;
+      }
       if (isPlainRecord(parsed) && parsed.type === 'tool_call') {
         const call = parsed as Partial<DshHostToolCall>;
         const validCall = call.sessionId === sessionId
@@ -241,9 +272,16 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
         return;
       }
       if (isPlainRecord(parsed) && parsed.ok === true && parsed.result && !('type' in parsed)) {
+        if (budget.pending) { protocolFailure = true; child.kill('SIGTERM'); return; }
         finalResult = parsed.result as HostResult;
         try { child.stdin.end(); } catch { /* close handler reports the failure */ }
         return;
+      }
+      if (isPlainRecord(parsed) && parsed.ok === false && ['DSH_BUDGET_INPUT_TOO_LARGE', 'DSH_BUDGET_TEXT_ONLY', 'DSH_BUDGET_UNAVAILABLE'].includes(String(parsed.error))) {
+        const reason = parsed.error === 'DSH_BUDGET_INPUT_TOO_LARGE' ? '本次教学资料超出单次 AI 输入额度，请缩小资料范围后重试；原文未被截断'
+          : parsed.error === 'DSH_BUDGET_TEXT_ONLY' ? '本次 AI 调用的内容或模型配置无法核验，已停止调用'
+            : 'AI 额度暂时无法核验，已停止后续调用';
+        budgetFailure = error(String(parsed.error), reason, false); child.kill('SIGTERM'); return;
       }
       // A host error or any unrecognized line is not a teacher-visible model
       // result. Kill the child and let the close handler return unavailable.
@@ -256,13 +294,15 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
         child.kill('SIGTERM');
       });
     });
-    child.once('error', () => finish(hostFailure('AI 运行进程未能启动')));
+    child.once('error', () => { void finish(hostFailure('AI 运行进程未能启动')); });
     child.once('close', async (code) => {
+      hostClosed = true;
       clearTimeout(timer);
       input.signal.removeEventListener('abort', abort);
       lines.close();
       await lineChain;
-      if (settled) return;
+      if (settled || stopping) return;
+      if (budgetFailure) { finish(budgetFailure); return; }
       if (protocolFailure) {
         void stderr;
         finish(hostFailure('AI 运行协议无法核验，结果待核对', false));
@@ -274,7 +314,8 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
       }
       finish(hostFailure(code === null ? 'AI 运行进程被中断' : 'AI 运行连接中断，结果待核对', false));
     });
-    child.stdin.write(`${JSON.stringify(request)}\n`);
+    try { child.stdin.write(`${JSON.stringify(request)}\n`); }
+    catch { child.kill('SIGTERM'); void finish(hostFailure('AI 运行连接中断，结果待核对', false)); }
   });
 }
 
@@ -299,31 +340,45 @@ export function createRealDshTeachingRuntime(options: RealDshTeachingRuntimeOpti
       if (input.sessionRef !== null && input.sessionRef !== sessionRef) {
         return error('DSH_SESSION_MISMATCH', '教学任务上下文已变更，需要重新整理', false);
       }
-      const response = await invokeHost(options, input);
-      if (!response.ok) {
-        const unknownCost: TeachingRuntimeOutput['cost'] = {
-          modelCalls: null, inputTokens: null, outputTokens: null, toolCalls: 0,
-          synthetic: false, usageStatus: 'unknown',
-        };
+      let policy: DshHostBudgetPolicy;
+      try {
+        const configured = await options.budget?.policy();
+        if (!configured) return error('DSH_BUDGET_UNCONFIGURED', '教学 AI 额度尚未配置，已保存资料仍可使用', false);
+        const model = options.model ?? process.env.DEEPSEEK_MODEL ?? 'deepseek-flash';
+        if (configured.model !== model) return error('DSH_BUDGET_CHANGED', '教学 AI 模型与额度配置不一致，已停止调用', false);
+        policy = { model, version: configured.version, maxInputTokens: configured.maxInputTokens, maxOutputTokens: configured.maxOutputTokens };
+      } catch (failure) { return error('DSH_BUDGET_UNAVAILABLE', failure instanceof AiBudgetError ? failure.message : '教学 AI 额度暂时无法读取，已停止调用', false); }
+      const budget = createDshBudgetBridge({ service: options.budget!, teacherId: input.teacherId, sessionId: sessionRef,
+        executionId: input.executionId, policy, metadata: {
+          taskId: input.taskId,
+          executionId: input.executionId,
+          channel: input.usageChannel ?? 'unclassified',
+          functionCategory: input.functionCategory ?? 'unclassified',
+        } });
+      const response = await invokeHost(options, input, policy, budget);
+      const recordFailure = async (failure: Result<never, TeachingRuntimeError>) => {
+        const cost = budget.usage;
+        if (!cost) return failure;
         const recorded = await recordUsage(
           options,
           input,
           sessionRef,
-          `${sessionRef}:execution:${input.executionId}:unknown`,
-          'outcome_unknown',
-          unknownCost,
+          `${sessionRef}:execution:${input.executionId}:${cost.usageStatus}`,
+          cost.usageStatus === 'unknown' ? 'outcome_unknown' : 'failed',
+          cost,
         );
-        return recorded.ok ? response : recorded;
-      }
+        return recorded.ok ? failure : recorded;
+      };
+      if (!response.ok) return recordFailure(response);
       const result = response.value;
       if (result.sessionId !== sessionRef || !Number.isSafeInteger(result.lastEventSeq) || result.lastEventSeq < 0) {
-        return error('DSH_RESULT_INVALID', 'AI 运行结果无法核验', false);
+        return recordFailure(error('DSH_RESULT_INVALID', 'AI 运行结果无法核验', false));
       }
       if (!['completed', 'waiting_input', 'cancelled', 'failed', 'outcome_unknown'].includes(result.outcome)
         || typeof result.replayed !== 'boolean'
         || ![result.modelCalls, result.inputTokens, result.outputTokens].every((value) => value === null || Number.isSafeInteger(value) && value >= 0)
         || !Number.isSafeInteger(result.toolCalls) || result.toolCalls < 0) {
-        return error('DSH_RESULT_INVALID', 'AI 运行结果无法核验', false);
+        return recordFailure(error('DSH_RESULT_INVALID', 'AI 运行结果无法核验', false));
       }
       const cost: TeachingRuntimeOutput['cost'] = {
         modelCalls: result.modelCalls,

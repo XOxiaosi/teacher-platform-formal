@@ -20,16 +20,25 @@ export function createConfirmCaptureRecord(getClient: () => Promise<PrismaClient
         const clock = await captureWriteClock(tx); if (!clock.ok) return clock;
         const event = await tx.captureEvent.findFirst({ where: { id: input.eventId, teacherId: input.teacherId, redactedAtTs: null, deletionReceipt: null }, include: captureInclude });
         if (!event) return err(notFound('原始记录不存在'));
+        if (event.mediaAssetIds.length) await tx.$queryRaw`SELECT "id" FROM "MediaAsset" WHERE "teacherId" = ${input.teacherId} AND "id" = ANY(${event.mediaAssetIds}) ORDER BY "id" FOR UPDATE`;
+        if (event.mediaAssetIds.length && await tx.mediaAsset.count({ where: { teacherId: input.teacherId, id: { in: event.mediaAssetIds }, orphanStatus: { not: 'redacted' }, scanStatus: { not: 'infected' } } }) !== event.mediaAssetIds.length) return err(notFound('原始材料已删除或无法读取，请重新核对'));
         if (!input.candidateId && event.candidates.length !== 1) return err(versionConflict());
         const candidate = input.candidateId ? event.candidates.find(item => item.id === input.candidateId) : event.candidates[0];
         if (!candidate || candidate.teacherId !== input.teacherId || candidate.redactedAtTs) return err(notFound('候选不存在'));
         if (candidate.confirmationRequestId === input.clientRequestId && candidate.confirmedRecordId) {
           if (input.version !== undefined && input.version !== (candidate.confirmationRevision ?? 1)) return err(versionConflict());
-          const record = await tx.studentRecord.findFirst({ where: { id: candidate.confirmedRecordId, teacherId: input.teacherId } });
+          const record = await tx.studentRecord.findFirst({ where: { id: candidate.confirmedRecordId, teacherId: input.teacherId, redactedAtTs: null } });
           if (!record) return err(versionConflict());
           const structured = decryptJsonFieldValue(cipher, record.structuredData) as { scheduleId?: string } | null;
           if (record.studentId !== input.studentId || (structured?.scheduleId ?? null) !== (input.scheduleId ?? null) || record.visibility !== visibility) return err(versionConflict());
           return ok(view(candidate, record, input.scheduleId ?? null, true));
+        }
+        if (candidate.confirmedRecordId) {
+          const linkedRecord = await tx.studentRecord.findFirst({
+            where: { id: candidate.confirmedRecordId, teacherId: input.teacherId },
+            select: { redactedAtTs: true },
+          });
+          if (!linkedRecord || linkedRecord.redactedAtTs) return err(versionConflict());
         }
         if (!['pending', 'deferred'].includes(candidate.reviewStatus) || (input.version !== undefined && input.version !== candidate.revision)) return err(versionConflict());
         // An old caller cannot approve content revised on another device without a version.

@@ -110,6 +110,9 @@ function isReference(value: unknown): value is ObjectReference {
       || value.type === 'Payment'
       || value.type === 'Memo'
       || value.type === 'ParentFeedback'
+      || value.type === 'RecurrenceRule'
+      || value.type === 'TeacherPreference'
+      || value.type === 'CaptureCandidate'
     )
     && isBoundedString(value.objectId, MAX_ID_LENGTH)
     && isBoundedString(value.label, MAX_LABEL_LENGTH)

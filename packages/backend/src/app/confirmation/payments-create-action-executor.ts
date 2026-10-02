@@ -17,6 +17,7 @@ import {
   type FieldCipher,
 } from '../../shared/field-encryption/index.js';
 import { parseRfc3339Instant } from '../../features/feedback/rfc3339-instant.js';
+import { advanceStudentLedgerRevision } from '../../features/payments/index.js';
 import type {
   ConfirmableActionExecutionResult,
   ConfirmableActionExecutor,
@@ -138,6 +139,9 @@ export function createPaymentsCreateActionExecutor(
       if (expectedUpdatedAt.getTime() !== student.updatedAtTs.getTime()) {
         return err(versionConflict());
       }
+
+      const revision = await advanceStudentLedgerRevision(tx, input.teacherId, studentId);
+      if (!revision.ok) return revision;
 
       const nowResult = await trustedClock.now();
       if (!nowResult.ok) return nowResult;

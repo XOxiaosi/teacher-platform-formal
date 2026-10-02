@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { validationError } from '@teacher-platform/contracts';
 import { getTeacherId, sendResult, sendTeacherError } from './api-helpers.js';
 import type { SchedulingWebService, WebFields, WebRuleInput } from '../../features/scheduling-web/scheduling-web-service.js';
-import { completionEntrypointUnavailable } from '../policies/completion-entrypoint-gate.js';
 
 /**
  * The preview adapter owns no storage: every command returns a newly read
@@ -29,8 +28,17 @@ export function createSchedulingWebRouter(service: SchedulingWebService): Router
         result = before ? await service.saveOccurrence(teacher.value, before.id!, { ...schedule, clientRequestId, expectedUpdatedAt: expected(body, body.before) }) : await service.saveOnce(teacher.value, { ...schedule, clientRequestId });
         break;
       }
-      case 'complete':
-        return sendTeacherError(res, completionEntrypointUnavailable().error);
+      case 'complete': {
+        const occurrenceId = idOf(body.before);
+        const attendance = completionAttendance(body.attendance);
+        if (!occurrenceId || !attendance) return sendTeacherError(res, validationError('完课确认必须包含课程、逐人出勤及余额快照', 'attendance'));
+        result = await service.complete(teacher.value, occurrenceId, {
+          clientRequestId,
+          expectedUpdatedAt: expected(body, body.before),
+          attendance,
+        });
+        break;
+      }
       case 'cancel': case 'restore': {
         const occurrenceId = idOf(body.before); if (!occurrenceId) return sendTeacherError(res, validationError('before.id 必填', 'before'));
         const version = expected(body, asObject(body.before));
@@ -69,6 +77,18 @@ export function createSchedulingWebRouter(service: SchedulingWebService): Router
 function asObject(value: unknown): Record<string, unknown> | undefined { return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined; }
 function idOf(value: unknown) { const body = asObject(value); return typeof body?.id === 'string' && body.id ? body.id : undefined; }
 function expected(body: Record<string, unknown>, fallback?: unknown) { const source = asObject(fallback); const value = body.expectedUpdatedAt ?? source?.version ?? source?.updatedAt; return typeof value === 'string' ? value : undefined; }
+function completionAttendance(value: unknown) {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const items: Array<{ studentId: string; status: 'attended' | 'absent'; deductionUnits: number; expectedBalance: number }> = [];
+  for (const candidate of value) {
+    const item = asObject(candidate);
+    if (!item || Object.keys(item).some((key) => !['studentId', 'status', 'deductionUnits', 'expectedBalance'].includes(key))) return undefined;
+    if (typeof item.studentId !== 'string' || !item.studentId || (item.status !== 'attended' && item.status !== 'absent')) return undefined;
+    if (!Number.isSafeInteger(item.deductionUnits) || !Number.isSafeInteger(item.expectedBalance)) return undefined;
+    items.push({ studentId: item.studentId, status: item.status, deductionUnits: item.deductionUnits as number, expectedBalance: item.expectedBalance as number });
+  }
+  return items;
+}
 function fields(value: unknown): (WebFields & { id?: string }) | undefined {
   const body = asObject(value); if (!body || typeof body.day !== 'string' || typeof body.start !== 'string' || typeof body.end !== 'string' || typeof body.location !== 'string' || !Array.isArray(body.participants) || !body.participants.every((id) => typeof id === 'string') || (body.format !== '一对一' && body.format !== '小班') || (body.note !== undefined && typeof body.note !== 'string')) return undefined;
   return { ...(typeof body.id === 'string' ? { id: body.id } : {}), day: body.day, start: body.start, end: body.end, location: body.location, participants: body.participants as string[], format: body.format, note: typeof body.note === 'string' ? body.note : '' };

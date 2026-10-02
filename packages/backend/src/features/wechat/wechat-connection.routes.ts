@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import { parseSessionToken, type TokenAuthService, type AuthenticatedRequest } from '../../shared/http-auth/index.js';
 import { createSlidingWindowLimiter } from '../../shared/rate-limit/index.js';
 import type { WechatConnectionService } from './wechat-connection-service.js';
+import type { WechatMessageActivity } from './wechat-message-history.js';
 
 function sessionOnly(auth: TokenAuthService): RequestHandler {
   return async (req: AuthenticatedRequest, res, next) => {
@@ -13,13 +14,18 @@ function sessionOnly(auth: TokenAuthService): RequestHandler {
 }
 
 /** Session-only account association; all secrets remain behind this router. */
-export function createWechatConnectionRouter(auth: TokenAuthService, service: WechatConnectionService): Router {
+export function createWechatConnectionRouter(auth: TokenAuthService, service: WechatConnectionService,
+  listMessages?: (teacherId: string) => Promise<WechatMessageActivity[]>): Router {
   const router = Router();
   const limiter = createSlidingWindowLimiter({ maxKeys: 10_000 });
   router.use('/auth/wechat', sessionOnly(auth), (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   router.get('/auth/wechat/connection', async (req: AuthenticatedRequest, res) => {
     const result = await service.read(req.teacherId!);
     res.status(result.ok ? 200 : 500).json(result.ok ? { ok: true, data: { available: true, ...result.value } } : result);
+  });
+  if (listMessages) router.get('/auth/wechat/messages', async (req: AuthenticatedRequest, res) => {
+    try { res.json({ ok: true, data: { items: await listMessages(req.teacherId!) } }); }
+    catch { res.status(503).json({ ok: false, error: { code: 'INTERNAL_ERROR', message: '微信消息状态暂时无法读取，请稍后刷新' } }); }
   });
   router.post('/auth/wechat/qrcode', async (req: AuthenticatedRequest, res) => {
     const limit = await limiter.check(`begin:${req.teacherId}`, 60_000, 10);

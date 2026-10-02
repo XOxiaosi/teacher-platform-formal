@@ -184,6 +184,7 @@ export function createStudentTimelineService(
             teacherId: input.teacherId,
             studentId: input.studentId,
             reviewStatus: { not: 'superseded' },
+            redactedAtTs: null,
           },
           include: { assessment: true, communicationDetail: true },
         }),
@@ -238,7 +239,7 @@ export function createStudentTimelineService(
       if (!student) return err(notFound('学生不存在'));
       if (input.entryType === 'record' || input.entryType === 'assessment') {
         const record = await prisma.studentRecord.findFirst({
-          where: { id: input.entryId, teacherId: input.teacherId, studentId: input.studentId },
+          where: { id: input.entryId, teacherId: input.teacherId, studentId: input.studentId, redactedAtTs: null },
           include: { assessment: true, communicationDetail: true },
         });
         if (!record || (input.entryType === 'assessment') !== Boolean(record.assessment)) {

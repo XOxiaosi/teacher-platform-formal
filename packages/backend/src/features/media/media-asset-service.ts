@@ -10,6 +10,7 @@ import { createMediaAssetFileOperations } from './media-asset-file-operations.js
 import type { CreateMediaAssetServiceOptions } from './media-asset-service-options.js';
 import { createMediaAssetProcessingOperations } from './media-asset-processing-operations.js';
 import { createMediaAssetServiceRuntime } from './media-asset-service-runtime.js';
+import { createMaterialFileOperations } from './material-file-operations.js';
 import type { MediaAssetService } from './types.js';
 
 export type { CreateMediaAssetServiceOptions } from './media-asset-service-options.js';
@@ -19,5 +20,6 @@ export function createMediaAssetService(options: CreateMediaAssetServiceOptions)
   return {
     ...createMediaAssetFileOperations(runtime),
     ...createMediaAssetProcessingOperations(runtime),
+    ...createMaterialFileOperations(runtime),
   };
 }

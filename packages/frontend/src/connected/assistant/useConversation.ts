@@ -50,6 +50,8 @@ export function useConversation(teacherId: string, conversationId: string, trans
   const taskRefreshLock = useRef(false);
   const eventCursorRef = useRef<Record<string, number>>({});
   const tasksRef = useRef<AssistantTask[]>([]);
+  const turnsRef = useRef<AgentTurnDto[]>([]);
+  turnsRef.current = turns;
   const taskRefreshPendingRef = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; version.current += 1; }; }, []);
   async function reloadTaskEvents(taskItems: AssistantTask[]) {
@@ -92,9 +94,12 @@ export function useConversation(teacherId: string, conversationId: string, trans
     try {
       const result = await transport.getTasks({ teacherId, conversationId });
       if (alive.current) {
+        const previous = new Map(tasksRef.current.map(task => [task.id, task]));
         tasksRef.current = result;
         setTasks(result);
-        await reloadTaskEvents(options.activeOnly ? result.filter(isLiveTask) : result);
+        await reloadTaskEvents(options.activeOnly ? result.filter(task => isLiveTask(task)
+          || !previous.has(task.id) || previous.get(task.id)?.version !== task.version
+          || previous.get(task.id)?.status !== task.status) : result);
       }
       return true;
     } catch { if (alive.current) setTaskError('任务进度暂时无法读取，请重试。'); return false; }
@@ -138,12 +143,26 @@ export function useConversation(teacherId: string, conversationId: string, trans
     try {
       const history = await (conversationApi?.turns ?? listConversationTurns)(teacherId, conversationId);
       if (!alive.current || version.current !== request) return;
-      setTurns(previous => mergeTurns(previous, history.items));
-      const forceTaskRefresh = taskRefreshPendingRef.current;
-      if (forceTaskRefresh || tasksRef.current.some(isLiveTask)) {
-        const refreshed = await reloadTasks({ activeOnly: !forceTaskRefresh });
-        if (refreshed && forceTaskRefresh) taskRefreshPendingRef.current = false;
+      const knownIds = new Set(turnsRef.current.map(turn => turn.id));
+      const incoming = [...history.items];
+      let page = history;
+      const visited = new Set<string>();
+      // Another device can add more than one page while this tab is idle.
+      // Read back to a known turn before declaring the conversation synchronized.
+      while (page.previousCursor && !page.items.some(turn => knownIds.has(turn.id))) {
+        const cursor = page.previousCursor;
+        if (visited.has(cursor) || page.items.length === 0) throw new Error('会话分页未能继续');
+        visited.add(cursor);
+        page = await (conversationApi?.turns ?? listConversationTurns)(teacherId, conversationId, { before: cursor });
+        if (!alive.current || version.current !== request) return;
+        incoming.unshift(...page.items);
       }
+      setTurns(previous => mergeTurns(previous, incoming));
+      const forceTaskRefresh = taskRefreshPendingRef.current;
+      // Polling must also discover tasks created by another device while this
+      // tab has no running task of its own.
+      const refreshed = await reloadTasks({ activeOnly: !forceTaskRefresh });
+      if (refreshed && forceTaskRefresh) taskRefreshPendingRef.current = false;
       if (alive.current && version.current === request) setLastSyncedAt(new Date().toISOString());
     } catch {
       if (alive.current && version.current === request) setSyncError('实时更新暂时中断，将自动重试。');
