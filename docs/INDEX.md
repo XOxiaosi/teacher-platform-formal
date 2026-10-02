@@ -73,6 +73,8 @@
 
 A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 
+- `app/teaching-runtime/communication-proposals.ts` 为F09家长沟通准备带来源的确认提案，`app/confirmation/communication-create-action-executor.ts` 在统一事务中保存来源、沟通明细与审计，不向家长发送消息；对应两项同名测试负责提案、保存和写入后故障回滚，确认接线与重复确认沿用现有助手确认测试。
+- 教师端 `connected/assistant/confirmation-actions.ts` 集中维护已支持确认动作的名称、结果入口与有效期判断，供单卡、会话点击与批量确认共用；原组件测试负责未知动作、过期、取消、目标类型及真实页面入口，业务写入权限仍由后端确认流程核验。
 - `app/composition/platform-services-assembly.ts` 负责正式/本地模式与媒体服务装配；`features/provider-usage/ocr-budget-runner.ts` 复用平台持久额度包住每次图片请求，避免在共享基础适配器中混入业务数据库。验证：`functional/composition/local-safe-platform-services.test.ts`、`functional/provider-usage/ocr-budget-runner.test.ts`；`ocr-tiled-budget-integration.test.ts` 额外贯通实际分片与PG持久预算，验证后续片失败不漏记费用/不交付部分结果，供应商回包为合成。
 - `shared/platform-services/ocr/deepseek.ts` 仅处理官方图片协议与可信用量解析；`functional/platform-services/deepseek-ocr.test.ts` 验证本地拦截、协议、失败与用量证据，不调用真实供应商。
 - `packages/ops/tests/restore-admin-authority.test.mjs` 专门覆盖管理员角色/会话撤销在备份恢复后不复活；媒体与教学资料恢复仍在现有 `restore-privacy.test.mjs`，不另建状态账本。
