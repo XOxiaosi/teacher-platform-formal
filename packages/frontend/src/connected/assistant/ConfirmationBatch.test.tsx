@@ -75,6 +75,24 @@ describe('ConfirmationBatch', () => {
     expect(screen.getByRole('button', { name: '确认选中的 0 项' })).toBeDisabled();
   });
 
+  it('点击时重新校验有效期，渲染后自然过期的项目不会提交', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2099-12-31T23:59:58.000Z'));
+      const expiring = { ...turns[0]!, expiresAt: '2099-12-31T23:59:59.000Z' };
+      const onConfirm = vi.fn();
+      render(<ConfirmationBatch turns={[expiring]} onConfirm={onConfirm} />);
+      const submit = screen.getByRole('button', { name: '确认选中的 1 项' });
+      expect(submit).toBeEnabled();
+
+      vi.setSystemTime(new Date('2099-12-31T23:59:59.001Z'));
+      fireEvent.click(submit);
+      expect(onConfirm).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('显示部分成功与失败的真实状态，成功项不可再选', () => {
     render(<ConfirmationBatch turns={turns} itemStates={{
       'schedule-1': { status: 'consumed' },
@@ -92,5 +110,32 @@ describe('ConfirmationBatch', () => {
     render(<ConfirmationBatch turns={[turn('completion-1', 'lessons.backfillComplete', '补录两次并扣 2 次课时。')]} onConfirm={vi.fn()} />);
     expect(screen.getByText('补录完课并扣课')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认选中的 1 项' })).toBeEnabled();
+  });
+
+  it.each([
+    ['scheduling.rule.setEnabled', '启用或暂停重复排课'],
+    ['scheduling.rule.replaceFrom', '替换后续重复安排'],
+    ['scheduling.rule.endFrom', '结束后续重复安排'],
+    ['scheduling.restore', '恢复已取消课程'],
+    ['materials.candidate.update', '处理材料候选'],
+    ['teacher.preferences.update', '更新教学偏好'],
+    ['scheduling.complete', '完成课程'],
+    ['lessons.correctStatus', '更正出勤状态'],
+    ['lessons.updateStatus', '更新课程状态'],
+    ['communications.create', '记录家长沟通'],
+  ])('labels and enables the known %s action', (actionName, label) => {
+    render(<ConfirmationBatch turns={[turn(`action-${actionName}`, actionName, '合成的确认内容')]} onConfirm={vi.fn()} />);
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox')).toBeEnabled();
+    expect(screen.getByRole('button', { name: '确认选中的 1 项' })).toBeEnabled();
+  });
+
+  it('leaves an unknown action visible but unavailable for confirmation or editing', () => {
+    render(<ConfirmationBatch turns={[turn('unknown', 'students.delete', '未知的删除操作')]} onConfirm={vi.fn()} onRequestChanges={vi.fn()} />);
+    expect(screen.getByText('无法识别的变更')).toBeInTheDocument();
+    expect(screen.getByText('无法确认')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    expect(screen.getByRole('button', { name: '确认选中的 0 项' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '修改' })).not.toBeInTheDocument();
   });
 });

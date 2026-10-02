@@ -1,6 +1,20 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { ConfirmationTurnDto, ObjectReferenceDto } from '../../api/conversations';
 import { TurnContent } from './TurnContent';
+
+const newerActionCases: Array<[string, ConfirmationTurnDto['target']['type'], string | null, string | null]> = [
+  ['scheduling.rule.setEnabled', 'RecurrenceRule', '#/schedules', '查看课表'],
+  ['scheduling.rule.replaceFrom', 'RecurrenceRule', '#/schedules', '查看课表'],
+  ['scheduling.rule.endFrom', 'RecurrenceRule', '#/schedules', '查看课表'],
+  ['scheduling.restore', 'Schedule', '#/schedules', '查看课表'],
+  ['materials.candidate.update', 'CaptureCandidate', '#/captures', '查看待核对材料'],
+  ['teacher.preferences.update', 'TeacherPreference', '#/settings/studio', '查看教学偏好'],
+  ['scheduling.complete', 'Schedule', '#/schedules', '核对出勤与课时'],
+  ['lessons.correctStatus', 'Lesson', '#/schedules', '核对出勤与课时'],
+  ['lessons.updateStatus', 'Lesson', '#/schedules', '查看课表'],
+  ['communications.create', 'Student', '#/students/student-communication-target', '查看家长沟通记录'],
+];
 
 describe('assistant turn presentation', () => {
   it('renders headings and tables instead of exposing markdown markers', () => {
@@ -45,6 +59,40 @@ describe('assistant turn presentation', () => {
     expect(document.body.textContent).not.toContain('not-rendered');
   });
 
+  it.each(newerActionCases)('shows and resolves the %s confirmation', (actionName, targetType, href, label) => {
+    const turn: ConfirmationTurnDto = {
+      id: `confirmation-${actionName}`, conversationId: 'conversation-1', kind: 'confirmation', actionId: 'private-action-id', actionName,
+      target: { type: targetType, id: actionName === 'communications.create' ? 'student-communication-target' : 'private-target-id' },
+      beforeSummary: null, afterSummary: '已核对的合成变更', parameterSummary: {}, status: 'pending',
+      expiresAt: '2099-01-01T00:00:00Z', actionToken: 'private-confirmation-token', error: null, createdAt: '2026-10-02T00:00:00Z',
+    };
+    const { rerender } = render(<TurnContent turn={turn} confirmation={{ onConfirm: () => {} }} />);
+    expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument();
+    rerender(<TurnContent turn={{ ...turn, status: 'consumed', actionToken: null }} confirmation={{ receipt: '合成回执：已保存。' }} />);
+    expect(screen.getByText('合成回执：已保存。')).toBeInTheDocument();
+    if (href && label) expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href);
+    else expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('private-target-id');
+    expect(document.body.textContent).not.toContain('private-confirmation-token');
+  });
+
+  it('rejects an unknown action and leaves cancelled confirmations without a destination', () => {
+    const turn: ConfirmationTurnDto = {
+      id: 'unknown-action', conversationId: 'conversation-1', kind: 'confirmation', actionId: 'unknown-id', actionName: 'students.delete',
+      target: { type: 'Student', id: 'private-student-id' }, beforeSummary: null, afterSummary: '删除学生', parameterSummary: {},
+      status: 'pending', expiresAt: '2099-01-01T00:00:00Z', actionToken: 'secret-token', error: null, createdAt: '2026-10-02T00:00:00Z',
+    };
+    const { rerender } = render(<TurnContent turn={turn} />);
+    expect(screen.queryByRole('button', { name: '确认' })).not.toBeInTheDocument();
+    expect(screen.getByText('这项变更暂时无法确认，请重新提出要求。')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    rerender(<TurnContent turn={{ ...turn, actionName: 'scheduling.rule.setEnabled', status: 'cancelled', actionToken: null }} />);
+    expect(screen.getByText('该操作已取消。不会写入资料。')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('secret-token');
+    expect(document.body.textContent).not.toContain('private-student-id');
+  });
+
   it.each(['pending', 'consumed'] as const)('keeps a test-only %s confirmation read-only and avoids claiming it was saved', (status) => {
     render(<TurnContent testOnlyMode turn={{
       id: `test-only-${status}`, conversationId: 'conversation-1', kind: 'confirmation', actionId: 'test-only-action', actionName: 'scheduling.create',
@@ -83,6 +131,24 @@ describe('assistant turn presentation', () => {
     }} />);
     expect(screen.getByRole('link', { name: '打开缴费记录' })).toHaveAttribute('href', '#/finance');
     expect(screen.getByRole('link', { name: '打开今日工作台' })).toHaveAttribute('href', '#/today');
+  });
+
+  it('routes references by their real object pages and hides IDs or credential-like labels', () => {
+    const references: ObjectReferenceDto[] = [
+      { type: 'Payment', id: 'payment-private-id', label: 'payment-private-id', route: '/payments/payment-private-id' },
+      { type: 'Memo', id: 'memo-private-id', label: '打开今日工作台', route: '/memos/memo-private-id' },
+      { type: 'Student', id: 'student-private-id', label: 'student-private-id', route: '/unsupported/student-private-id' },
+    ];
+    render(<TurnContent turn={{
+      id: 'safe-reference-turn', conversationId: 'conversation-1', kind: 'assistant', content: '已保存。',
+      createdAt: '2026-10-02T00:00:00Z', references,
+    }} />);
+    expect(screen.getByRole('link', { name: '查看缴费记录' })).toHaveAttribute('href', '#/finance');
+    expect(screen.getByRole('link', { name: '打开今日工作台' })).toHaveAttribute('href', '#/today');
+    expect(screen.getByRole('link', { name: '查看学生资料' })).toHaveAttribute('href', '#/students/student-private-id');
+    for (const value of ['payment-private-id', 'memo-private-id', 'student-private-id']) {
+      expect(document.body.textContent).not.toContain(value);
+    }
   });
 
   it('renders a feedback draft confirmation with a feedback destination', () => {

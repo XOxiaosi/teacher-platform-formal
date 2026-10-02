@@ -115,6 +115,30 @@ describe('persistent assistant chat', () => {
     expect(screen.queryByRole('button', { name: '确认' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['scheduling.rule.setEnabled', 'RecurrenceRule', '#/schedules', '查看课表'],
+    ['materials.candidate.update', 'CaptureCandidate', '#/captures', '查看待核对材料'],
+    ['teacher.preferences.update', 'TeacherPreference', '#/settings/studio', '查看教学偏好'],
+    ['scheduling.complete', 'Schedule', '#/schedules', '核对出勤与课时'],
+    ['lessons.correctStatus', 'Lesson', '#/schedules', '核对出勤与课时'],
+    ['communications.create', 'Student', '#/students/student-communication-target', '查看家长沟通记录'],
+  ] as const)('confirms %s through the existing request and opens its real readback page', async (actionName, targetType, href, linkLabel) => {
+    const pending = { ...proposal(), actionName, target: { type: targetType, id: 'student-communication-target' } } as ConfirmationTurnDto;
+    api.turns.mockResolvedValue({ items: [pending], previousCursor: null });
+    api.confirm.mockResolvedValue({
+      pendingAction: { id: pending.actionId, status: 'consumed' },
+      result: { summary: '合成回执：已保存。', references: [] },
+    });
+    render(<AssistantWorkspace teacherId="teacher-a" />);
+    expect(await screen.findByText(pending.afterSummary)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledWith('teacher-a', pending.actionId, pending.actionToken));
+    expect(await screen.findByText('合成回执：已保存。')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: linkLabel })).toHaveAttribute('href', href);
+    expect(document.body.textContent).not.toContain('student-communication-target');
+    expect(document.body.textContent).not.toContain('synthetic-token');
+  });
+
   it('leaves an unconfirmed proposal available when saving fails', async () => {
     api.turns.mockResolvedValue({ items: [proposal()], previousCursor: null });
     api.confirm.mockRejectedValueOnce(new Error('synthetic confirmation failure'));

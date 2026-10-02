@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { CheckCircle2, FileCheck2, Pencil } from 'lucide-react';
+import { confirmationDestination, isConfirmableActionName } from './confirmation-actions';
 
 function collapseRepeatedBlocks(content: string): string {
   const normalized = content.replace(/\r\n/g, '\n');
@@ -66,10 +67,25 @@ function MarkdownContent({ content }: { content: string }) {
 }
 
 function References({ references, studentLinkLabel = false }: { references: ObjectReferenceDto[]; studentLinkLabel?: boolean }) {
-  // Only app-local routes are navigable. Labels remain visible for unsupported routes.
+  const referenceTargets: Record<string, { href: (id: string) => string; fallbackLabel: string }> = {
+    Student: { href: id => `#/students/${encodeURIComponent(id)}`, fallbackLabel: '查看学生资料' },
+    Schedule: { href: () => '#/schedules', fallbackLabel: '查看课表' },
+    Lesson: { href: () => '#/schedules', fallbackLabel: '查看课程安排' },
+    Payment: { href: () => '#/finance', fallbackLabel: '查看缴费记录' },
+    Memo: { href: () => '#/today', fallbackLabel: '查看待办' },
+    ParentFeedback: { href: () => '#/feedback', fallbackLabel: '查看家长反馈' },
+  };
+  const sensitiveLabel = (label: string, id: string) => Boolean(id.trim()) && label.includes(id)
+    || /\b(?:[a-f\d]{32,}|eyJ[a-z\d_-]+\.[a-z\d_-]+\.[a-z\d_-]+)\b/i.test(label)
+    || /\b(?:api[-_ ]?key|secret|token|bearer)\s*[:=]\s*\S+/i.test(label);
   return <ul className="assistant-references">{references.map(reference => <li key={`${reference.type}:${reference.id}`}>
-    {/^\/?(?:students|schedules|lessons|payments|memos|feedback|finance|today)(?:\/[^?#]*)?$/.test(reference.route)
-      ? <a href={`#/${reference.route.replace(/^\//, '')}`}>{studentLinkLabel && reference.type === 'Student' ? '查看学生' : reference.label}</a> : <span>{reference.label}</span>}
+    {(() => {
+      const referenceType = String(reference.type);
+      const target = Object.hasOwn(referenceTargets, referenceType) ? referenceTargets[referenceType] : undefined;
+      const label = sensitiveLabel(reference.label, reference.id) ? target?.fallbackLabel ?? '查看相关资料' : reference.label;
+      const visibleLabel = studentLinkLabel && reference.type === 'Student' ? '查看学生' : label;
+      return target ? <a href={target.href(reference.id)}>{visibleLabel}</a> : <span>{visibleLabel}</span>;
+    })()}
   </li>)}</ul>;
 }
 function Presentation({ document, showSummary = true }: { document: PresentationDocument; showSummary?: boolean }) {
@@ -92,12 +108,6 @@ interface ConfirmationActionProps {
   onModify?: () => void;
 }
 
-const confirmableActions = new Set(['students.create', 'scheduling.create', 'memos.create', 'lessons.backfillComplete', 'lessons.backfillMemberZero',
-  'students.updateProfile', 'scheduling.reschedule', 'lessons.updateRecord', 'payments.create', 'payments.update',
-  'students.records.capture', 'memos.update', 'feedback.updateContent', 'feedback.updateStatus',
-  'feedback.draft.create',
-  'scheduling.cancel', 'students.updateStatus', 'memos.updateStatus']);
-
 function confirmationIsExpired(turn: ConfirmationTurnDto): boolean {
   const expiresAt = Date.parse(turn.expiresAt);
   return !Number.isFinite(expiresAt) || expiresAt <= Date.now();
@@ -105,30 +115,12 @@ function confirmationIsExpired(turn: ConfirmationTurnDto): boolean {
 
 function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = false }: { turn: ConfirmationTurnDto; action?: ConfirmationActionProps; testOnlyMode?: boolean; demoMode?: boolean }) {
   const status = action?.status ?? turn.status;
-  const isConfirmableAction = confirmableActions.has(turn.actionName);
+  const isConfirmableAction = isConfirmableActionName(turn.actionName);
   const cannotVerifyTestOnlyResult = testOnlyMode && isConfirmableAction;
   const eligible = !cannotVerifyTestOnlyResult && isConfirmableAction && status === 'pending' && Boolean(turn.actionToken) && !confirmationIsExpired(turn);
   const saved = !cannotVerifyTestOnlyResult && status === 'consumed' && isConfirmableAction;
   const cancelled = !cannotVerifyTestOnlyResult && status === 'cancelled' && isConfirmableAction;
-  const destination = ['scheduling.create', 'scheduling.reschedule', 'scheduling.cancel'].includes(turn.actionName)
-    ? { href: '#/schedules', label: '查看课表' }
-    : ['lessons.backfillMemberZero', 'students.create'].includes(turn.actionName)
-      ? { href: '#/students', label: '查看学生与出勤' }
-    : ['lessons.backfillComplete', 'payments.create'].includes(turn.actionName)
-      ? { href: `#/students/${turn.target.id}`, label: '查看学生账本' }
-      : ['students.updateProfile', 'students.updateStatus'].includes(turn.actionName)
-        ? { href: `#/students/${turn.target.id}`, label: '查看学生资料' }
-      : turn.actionName === 'students.records.capture'
-        ? { href: `#/students/${turn.target.id}`, label: '查看学生记录' }
-      : turn.actionName === 'lessons.updateRecord'
-        ? { href: '#/students', label: '查看教学记录' }
-      : ['feedback.updateContent', 'feedback.updateStatus'].includes(turn.actionName)
-        ? { href: '#/feedback', label: '查看家长反馈' }
-      : turn.actionName === 'feedback.draft.create'
-        ? { href: '#/feedback', label: '查看家长反馈草稿' }
-      : turn.actionName === 'payments.update'
-        ? { href: '#/finance', label: '查看缴费' }
-      : { href: '#/today', label: '查看待办' };
+  const destination = confirmationDestination(turn);
   return <Card className="assistant-confirmation"><CardContent>
     <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : '确认变更' : saved ? demoMode ? '演示已确认' : '变更已保存' : '变更记录'}</h3><p>{cannotVerifyTestOnlyResult ? '当前教学 AI 未启用正式服务，无法核实此项变更是否已保存。请在课表或相关资料中确认实际状态。' : demoMode ? '演示确认仅改变本页状态，不写入正式资料。' : eligible ? '确认后才会保存到教学资料。' : ''}</p></div></div>
     {turn.beforeSummary && <p className="assistant-change-before">原有内容：{turn.beforeSummary}</p>}
@@ -139,7 +131,7 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
       <div><Button type="button" disabled={action?.busy} onClick={action?.onConfirm}><CheckCircle2 size={16} />{action?.busy ? demoMode ? '正在演示确认…' : '正在保存…' : demoMode ? '演示确认' : '确认'}</Button>
       <Button type="button" variant="ghost" disabled={action?.busy || action?.modifying} onClick={action?.onModify}><Pencil size={16} />{action?.busy && action?.modifying ? '正在修改…' : '修改'}</Button></div>
     </div>}
-    {saved && <p>{demoMode ? '演示已确认，未写入正式资料。' : <>{action?.receipt || `已保存：${turn.afterSummary}`} <a href={destination.href}>{destination.label}</a></>}</p>}
+    {saved && <p>{demoMode ? '演示已确认，未写入正式资料。' : <>{action?.receipt || `已保存：${turn.afterSummary}`} {destination && <a href={destination.href}>{destination.label}</a>}</>}</p>}
     {cancelled && <p>该操作已取消。不会写入资料。</p>}
     {!cannotVerifyTestOnlyResult && !eligible && !saved && !cancelled && <p>{confirmationIsExpired(turn) ? '这项确认已过期，请重新核对后提出。' : '这项变更暂时无法确认，请重新提出要求。'}</p>}
   </CardContent></Card>;

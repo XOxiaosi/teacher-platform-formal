@@ -10,6 +10,8 @@ import { cancelPendingAction, confirmPendingAction, getPendingAction, type Agent
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ArrowDown, CircleAlert, LoaderCircle, Sparkles } from 'lucide-react';
+import { MaterialUpload } from '../captures/MaterialUpload';
+import { isConfirmableActionName } from './confirmation-actions';
 
 interface Props {
   teacherId: string; conversationId: string; transport?: AssistantTransport; messageState?: MessageState;
@@ -145,12 +147,8 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   const finishConfirmation = async (turn: ConfirmationTurnDto, operation: 'confirm' | 'cancel') => {
     const scope = `${teacherId}:${conversationId}`;
     if (pendingConfirmationRequests.current.has(turn.actionId) || conversationScope.current !== scope) return;
-    if (turn.status !== 'pending' || !['students.create', 'scheduling.create', 'memos.create', 'lessons.backfillComplete', 'lessons.backfillMemberZero',
-      'students.updateProfile', 'scheduling.reschedule', 'lessons.updateRecord', 'payments.create', 'payments.update',
-      'students.records.capture', 'memos.update', 'feedback.updateContent', 'feedback.updateStatus',
-      'feedback.draft.create',
-      'scheduling.cancel', 'students.updateStatus', 'memos.updateStatus'].includes(turn.actionName)) return;
-    if (operation === 'confirm' && (!turn.actionToken || Date.parse(turn.expiresAt) <= Date.now())) return;
+    if (turn.status !== 'pending' || !isConfirmableActionName(turn.actionName)) return;
+    if (operation === 'confirm' && (!turn.actionToken || !Number.isFinite(Date.parse(turn.expiresAt)) || Date.parse(turn.expiresAt) <= Date.now())) return;
     pendingConfirmationRequests.current.add(turn.actionId);
     setConfirmationBusy(current => ({ ...current, [turn.actionId]: true }));
     setConfirmationError(current => {
@@ -200,7 +198,8 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
       return;
     }
     writeDraft(teacherId, conversationId, draftBaseline);
-    const pending = turns.filter(turn => (confirmationStatuses[turn.actionId] ?? turn.status) === 'pending'
+    const pending = turns.filter(turn => isConfirmableActionName(turn.actionName)
+      && (confirmationStatuses[turn.actionId] ?? turn.status) === 'pending'
       && !pendingConfirmationRequests.current.has(turn.actionId));
     if (pending.length === 0) return;
     revisionRequestLock.current = true;
@@ -311,5 +310,6 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
       </>}
     </div>
     {session.conversation?.status === 'active' && <AssistantComposer teacherId={teacherId} draftScope={conversationId} messageState={messageState} available={Boolean(transport) && transport?.runtimeAvailability !== 'unavailable'} busy={session.busy} suggestedDraft={suggestedDraft} onSend={draft => send(conversationId, draft)} placeholder="继续交代要处理的教学工作…" />}
+    {session.conversation?.status === 'active' && presentationMode === 'formal' && <MaterialUpload teacherId={teacherId} conversationId={conversationId} inAssistant onSaved={async () => { await session.refresh(); }} />}
   </section>;
 }
