@@ -44,6 +44,8 @@
 
 2026-10-03 A05 整合检查（浏览器未收口）：Node22.19.0 下后端账号4文件25项通过，科目导出4文件20项通过；排期3文件37项、受影响完课/账本/工作台7文件65项、微信39项与隔离挂载9项通过，各自隔离PG已正常释放。全教师页95文件623项原运行621通过/2失败，均为改名后的旧界面定位；仅更新资料按钮/通知和备忘checkbox名称，相关2文件36项复验通过，不声称原全量命令退出0。整套build、后端ESLint、类型、治理/体积检查通过，新增占位地点同义词后Students2文件9项与教师页最终build通过。
 
+2026-10-03 A04微信恢复续接复核：Node22.19.0下，项目隔离PG17.11 harness的微信/教学任务恢复后端8文件81/81通过；教师端恢复与投递状态3文件14/14通过。覆盖重启后队列恢复、数据库CAS唯一认领、活动TaskRuntime租约阻止重放、队列满后可重试、不确定执行拒绝重放、旧绑定代次拒绝及教学处理/回复投递状态区分。临时数据库集群退出并清理，平台/微信provider保持关闭；没有调用真实iLink、发送真实微信消息或改真实业务数据。详细结果见`.local/debug/A04/wechat-recovery-recheck-20261003.txt`。本地恢复与回归已核验；扫码、真实收发仍按K01待本人和目标环境验收。
+
 独立审阅：delay_review 核对账号、备忘和标签反馈，发现切换学生沿用旧稿风险，root 清空新学生稿并重建标签状态；独立真实页面5项回归通过。env_check 只读核对 scope 原子补录和周期成员，发现实际同日改期时间、单次一对一多人、实例自冲突三项，作者修复并以37/63项回归，复审无剩余确定阻断。助手布局3项独立Chrome通过：1440时内容与输入均1120宽、390时318宽无溢出、原生键盘滚动/自动隐藏和回底按钮不改变内容高度。
 
 运行恢复：已使用原合成目录迁移任教科目，3001 后端 PID45728/session18368 恢复，7513 PID79016/session73707继续。外部服务仍关闭；正式页面 A05 保存/刷新/扣课浏览器正在执行，未计通过。Docker仍为冻结 c884214 的独立owner，不变更其运行状态。
@@ -93,7 +95,7 @@ Docker状态真实核对：01a0f086「交互范式」已收到停止要求，当
 | 01a0fc05-a6c0-77c3-9a90-3be014799bde 普通完课 | lesson-service/types/index、app/composition/lesson-attendance-balance-port、daily-review-interact与reminder局部 | idle冻结；42项PG、定向ESLint/diff通过；未碰core-route-dependencies/create-teaching-registry，无运行命令 |
 | 01a0fc35-7f19-71b3-803d-6db2722407b3 材料/删除回调 | student-record删除服务/shared options、app组合与两处studentRecords装配、删除回归 | active；已移除跨feature import并要求必需回调/缺失拒绝，测试收口中；保留root TrustedClock |
 | 01a0fc06-97ef-7021-8bc6-7454b19861c6 额度/架构 | admin五处与iLink局部端口、index宿主装配及admin回归 | active；usage-summary9、feedback-board16通过；admin身份/角色两个旧测试缺新装配依赖正在补，不能计全过 |
-| 01a0fc0b-258f-73e0-9630-277ac57ede5c 微信/Linux验证 | 仅.local/heic-native-linux-script本机WSL验证 | active；原样追踪脚本首轮失败，涉及私有工具pkg-config/zip与默认binary cache；正用私有环境收口。无Docker/SSH权限，不可改追踪脚本或系统包 |
+| 01a0fc0b-258f-73e0-9630-277ac57ede5c 微信/Linux验证 | 微信恢复回归与本机WSL HEIC构建核验 | completed；微信恢复后端8文件81/81、教师端3文件14/14通过；Linux脚本首次链接失败，后续构建期私有rpath-link修复及完整脚本exit0见2026-10-03 01:06与A04-K03。未用Docker/SSH。真实iLink扫码/收发仍待K01 |
 | 01a0fc06-92e2-7b41-a531-f5784f0fa6c9 账号资料 | auth服务/路由、AccountProfile及API/回归 | idle冻结；4PG、此前28前端、tsc/相关lint通过，身份头绕过P2经Astra只读复核关闭 |
 | 01a0fc06-8e62-7560-ba50-4abdfba91923 页面反馈 | SupportFeedback、SupportFeedbackEntry与回归 | idle冻结；5项与tsc通过，安全页面名/前缀长度/useId已做，正式挂载归成本会话 |
 | 01a0fb37-e4b8-7572-8aa9-d7785d7708d6 绘制项目当前结构图 | 仅短而关键只读审阅 | idle；最新F01 P2已复核关闭。不是全项目通过 |
@@ -270,7 +272,7 @@ root在无PG进程窗口正常生成binary Prisma Client，包含Student.ledgerR
 | A04 学生记录与删除闭环；01a0fc06-8e62-7560-ba50-4abdfba91923 | F07记录与F18删除派生失效；capture仅墓碑回放/候选来源过滤；完成后接F09沟通helper | Luna/xhigh；原173PG/29UI及实际记录保存/删除浏览器证据保留；新草稿竞态与沟通收据残留修复独审中，不提前冻结 |
 | A04 管理权限与容量核验；01a0fc06-92e2-7b41-a531-f5784f0fa6c9 | F20角色与F05识别入口已冻结；当前material-candidate-assistant helper及独立测试 | Luna/xhigh；识别4PG/49UI与两端构建通过；候选提案/确认接入待完成，不改中央/作业/预算或预处理 |
 | A04 额度与数据边界独立审阅；01a0fc06-97ef-7021-8bc6-7454b19861c6 | F17/K05独审和F13覆盖审计完成；当前recurring-scheduling-proposals与确认执行器 | Luna/xhigh；周期启停/替换/终止/恢复helper验证中；中央白名单与类型由助手会话接，不改底层排课命令 |
-| A04 微信恢复与流程回归；01a0fc0b-258f-73e0-9630-277ac57ede5c | 微信恢复、DeepSeek OCR JPEG/PNG已冻结；当前受限heif-dec本地HEIC解码与Windows/Linux构建 | Luna/xhigh；JPEG/PNG最终33项聚焦及Astra复核通过；HEIC实施中，锁libheif/libde265动态解码且禁x265编码，保留原件和全分辨率；不改root预算/组合根/非stop保护 |
+| A04 微信恢复与流程回归；01a0fc0b-258f-73e0-9630-277ac57ede5c | 微信持久恢复、DeepSeek OCR JPEG/PNG与HEIC本机解码/构建 | 本地切片冻结；微信恢复后端8文件81/81、教师端3文件14/14通过，回归证据见`.local/debug/A04/wechat-recovery-recheck-20261003.txt`；HEIC Windows/WSL构建及真实公开样本见2026-10-03 01:06/A04-K03。真实iLink扫码收发、真实OCR仍未验；不触碰预算、组合根或DSH非stop保护 |
 | A04 正式助手建档与能力收敛；01a0fc13-9884-7c03-bf4b-401291f9e5b9 | 中央能力目录/策略/registry/确认动作和target类型唯一owner；接四组helper | Luna/xhigh；明确建档切片89项独审、完课授权45项聚焦通过；当前周期/候选/偏好查询整合，沟通helper待后续接入 |
 | A04 任务成本与渠道统计；01a0fc1c-a6e4-7c42-b0bf-25ac9914aa34 | F17成本、150独立教师库容量已冻结；偏好和用量/服务/帮助查询helper已完成 | Luna/xhigh；teacher-preferences-assistant与teacher-service-query-tools及8PG通过，交中央整合；未端到端启用，未调用真实模型/微信 |
 | A04 材料保留与自动清理；01a0fc35-7f19-71b3-803d-6db2722407b3 | F18保留/自动清理；F05后台租户连接、分块读取、状态CAS | Luna/xhigh；切片冻结，root9文件116PG及额外media-tenant-context 1PG通过；无剩余容器，不重跑无变化检查 |
