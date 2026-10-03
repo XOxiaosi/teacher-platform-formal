@@ -11,6 +11,7 @@ import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ModerationAdapter } from '../../shared/platform-services/index.js';
 import type { Logger } from '../../shared/logger/index.js';
 import { createHistoricalCompletionExecutor } from '../teaching-runtime/historical-completion-proposal.js';
+import { createSharedHistoricalCompletionExecutor } from '../teaching-runtime/shared-historical-completion-proposal.js';
 import { createHistoricalMemberZeroExecutor } from '../teaching-runtime/historical-member-zero-proposal.js';
 import { createMemoStatusActionExecutor } from './memo-status-action-executor.js';
 import { createFeedbackDraftCreateActionExecutor } from './feedback-draft-create-action-executor.js';
@@ -53,6 +54,7 @@ export function createDatabaseConfirmableActionRegistry(
   return createConfirmableActionRegistry({
     ...createTeachingCreateExecutors(tx, options?.cipher),
     'lessons.backfillComplete': createHistoricalCompletionExecutor(tx, options?.cipher),
+    'lessons.backfillGroupComplete': createSharedHistoricalCompletionExecutor(tx, options?.cipher),
     'lessons.backfillMemberZero': createHistoricalMemberZeroExecutor(tx, options?.cipher),
     'scheduling.complete': createLessonCompletionActionExecutor(tx, options?.cipher),
     'lessons.correctStatus': createLessonStatusCorrectionActionExecutor(tx, options?.cipher),

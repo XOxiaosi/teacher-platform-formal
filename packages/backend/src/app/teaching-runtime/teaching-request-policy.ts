@@ -1,5 +1,6 @@
 /** Current-turn scope. History supplies facts, never permission to revive old writes. */
 import { isTeachingProposal, teachingProposalNames, type TeachingCapabilityDomain } from './teaching-capabilities.js';
+import { assessCompositeStudentIntake } from './composite-student-intake-policy.js';
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 export interface ExplicitStudentCreateDetails { name: string; grade: string }
@@ -77,6 +78,7 @@ function discoverProposals(active: string): string[] {
   else domains = ['students', 'scheduling', 'records', 'payments', 'feedback'];
   const requiresExplicitIntent = new Set([
     'students.create.prepare',
+    'lessons.backfillGroupComplete.prepare',
     'scheduling.rule.setEnabled.prepare', 'scheduling.rule.replaceFrom.prepare',
     'scheduling.rule.endFrom.prepare', 'scheduling.restore.prepare',
     'teacher.preferences.update.prepare', 'materials.candidates.edit.prepare',
@@ -106,6 +108,21 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   const current = message.trim();
   if (unsupported(current)) return { reply: SCOPE_REPLY, writes: [] };
   if (/^(?:请|帮我)?(?:算了|先不做|不做了|取消(?:刚才|之前|上面|这个|这项|所有).{0,12}(?:操作|任务|提案|修改)|换个话题|换一个话题)[。！!\s]*$/u.test(current)) return { reply: null, writes: [] };
+  const composite = assessCompositeStudentIntake(current, history);
+  if (composite) return { reply: null, writes: composite.writes };
+  // A rejected continuation is not an unrelated, unspecified write request.
+  // Only inspect the most recent user goal; a new intervening goal cuts intake scope.
+  const scopeHistory = [...history];
+  if (scopeHistory.at(-1)?.role === 'user' && scopeHistory.at(-1)?.content === message) scopeHistory.pop();
+  let lastUserIndex = scopeHistory.length - 1;
+  while (lastUserIndex >= 0 && scopeHistory[lastUserIndex]?.role !== 'user') lastUserIndex -= 1;
+  const previousIntake = lastUserIndex >= 0
+    ? assessCompositeStudentIntake(scopeHistory[lastUserIndex]!.content, scopeHistory.slice(0, lastUserIndex)) : null;
+  if (previousIntake && /继续|已(?:点击)?确认|确认(?:刚才|上面)/u.test(current)
+    && (SOURCE_CLAUSE.test(current) || current.match(QUOTED_MATERIAL)
+      || /不要|不用|无需|别|停止|不再|不许|不准|取消|(?:只|仅)(?:查|看|核对|读)/u.test(current))) {
+    return { reply: null, writes: [] };
+  }
   const prior = [...history];
   if (prior.at(-1)?.role === 'user' && prior.at(-1)?.content === message) prior.pop();
   const newGoal = /查|看看|新增|新建|还有.{0,4}学生|加学生|添加|创建|建档|排课|补录|完课|扣课|结算|出勤|备忘|待办|提醒|更新|整理|家长|换个|换一|另外|不要|不用|停止|不再/u.test(current);

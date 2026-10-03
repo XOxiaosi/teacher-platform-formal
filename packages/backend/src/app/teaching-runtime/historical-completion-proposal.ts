@@ -83,7 +83,7 @@ function parseRequest(raw: unknown, now: Date): Result<{
   if (raw.deductionPerSession !== 1) return invalid('本次必须明确每节课扣减 1 次');
   if (raw.location !== undefined && (typeof raw.location !== 'string' || raw.location.length > 200)) return invalid('上课地点格式无效或过长');
   if (raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > 1000)) return invalid('课程备注格式无效或过长');
-  const sessions = [];
+  const sessions: Array<SessionInput & { scheduledStart: Date; scheduledEnd: Date }> = [];
   const keys = new Set<string>();
   for (const item of raw.sessions) {
     if (!plain(item) || Object.keys(item).some(key => !['day', 'start', 'end'].includes(key))
@@ -96,6 +96,7 @@ function parseRequest(raw: unknown, now: Date): Result<{
     if (scheduledEnd.getTime() > now.getTime()) return invalid('历史完课只能补录已经结束的课程');
     const key = `${scheduledStart.toISOString()}|${scheduledEnd.toISOString()}`;
     if (keys.has(key)) return invalid('历史完课不能包含重复课次');
+    if (sessions.some(session => session.scheduledStart < scheduledEnd && session.scheduledEnd > scheduledStart)) return invalid('历史完课不能包含互相重叠的课次');
     keys.add(key);
     sessions.push({ day: item.day, start: item.start, end: item.end, scheduledStart, scheduledEnd });
   }
@@ -106,14 +107,14 @@ function parseRequest(raw: unknown, now: Date): Result<{
 
 async function scheduleSnapshot(db: Db, teacherId: string, studentId: string, start: Date, end: Date, format: '一对一' | '小班'): Promise<Result<SessionSnapshot | null, CommonError>> {
   const rows = await db.schedule.findMany({
-    where: { teacherId, type: 'lesson', scheduledStartTs: start, scheduledEndTs: end,
-      OR: [{ studentId }, { participants: { some: { studentId } } }] },
+    where: { teacherId, type: 'lesson', status: { not: 'cancelled' }, scheduledStartTs: { lt: end }, scheduledEndTs: { gt: start } },
     include: { participants: true, lessons: { where: { studentId },
       include: { lessonLedgerEntries: { where: { entryType: 'attendance_deduction' }, orderBy: { createdAtTs: 'asc' } } } } },
   });
-  if (rows.length > 1) return invalid('同一学生在该时段存在多条课程，请先核对重复记录');
+  if (rows.length > 1) return invalid('该时段存在多条重叠课程，请先核对原记录');
   const row = rows[0];
   if (!row) return ok(null);
+  if (row.scheduledStartTs.getTime() !== start.getTime() || row.scheduledEndTs.getTime() !== end.getTime()) return invalid('该时段与已有课程重叠，请核对原记录');
   const participants = row.participants.length ? row.participants.map(item => item.studentId) : row.studentId ? [row.studentId] : [];
   if (participants.length !== 1 || participants[0] !== studentId) return invalid('已有课程包含其他学生，不能按单个学生批量结算');
   const expectedFormat = format === '小班' ? 'small_group' : 'one_to_one';

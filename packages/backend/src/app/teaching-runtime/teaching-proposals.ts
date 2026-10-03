@@ -15,6 +15,7 @@ import { registerCommunicationProposalTools, type CommunicationCreateProposal } 
 import { createCommunicationService } from '../../features/student-communications/index.js';
 import { parseCreateCandidate, type CreateAction } from '../confirmation/teaching-create-actions.js';
 import { registerHistoricalCompletionProposal } from './historical-completion-proposal.js';
+import { registerSharedHistoricalCompletionProposal } from './shared-historical-completion-proposal.js';
 import { registerHistoricalMemberZeroProposal } from './historical-member-zero-proposal.js';
 import { registerLessonActionProposals } from './lesson-action-proposals.js';
 import { registerLessonStatusCorrectionProposal } from './lesson-status-correction-proposal.js';
@@ -65,6 +66,7 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
     });
   }
   registerHistoricalCompletionProposal(registry, options);
+  registerSharedHistoricalCompletionProposal(registry, options);
   registerHistoricalMemberZeroProposal(registry, options);
   registerLessonActionProposals(registry, options);
   registerLessonStatusCorrectionProposal(registry, options);

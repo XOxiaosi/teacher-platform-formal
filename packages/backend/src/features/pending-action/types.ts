@@ -23,6 +23,7 @@ export const CONFIRMABLE_ACTION_NAMES = [
   'scheduling.create',
   'memos.create',
   'lessons.backfillComplete',
+  'lessons.backfillGroupComplete',
   'lessons.backfillMemberZero',
   'scheduling.rule.setEnabled',
   'scheduling.rule.replaceFrom',

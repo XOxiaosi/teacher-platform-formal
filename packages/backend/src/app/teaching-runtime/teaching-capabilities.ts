@@ -34,6 +34,7 @@ export const TEACHING_CAPABILITIES: readonly Capability[] = Object.freeze([
   { name: 'scheduling.prepare', kind: 'proposal', domain: 'scheduling' },
   { name: 'memos.prepare', kind: 'proposal', domain: 'memos' },
   { name: 'lessons.backfillComplete.prepare', kind: 'proposal', domain: 'scheduling' },
+  { name: 'lessons.backfillGroupComplete.prepare', kind: 'proposal', domain: 'scheduling' },
   { name: 'lessons.complete.prepare', kind: 'proposal', domain: 'scheduling' },
   { name: 'lessons.statusCorrection.prepare', kind: 'proposal', domain: 'scheduling' },
   { name: 'lessons.backfillMemberZero.prepare', kind: 'proposal', domain: 'scheduling' },

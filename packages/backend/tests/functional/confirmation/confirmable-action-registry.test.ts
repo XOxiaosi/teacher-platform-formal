@@ -34,6 +34,7 @@ function completeMap(): ConfirmableActionExecutorMap {
     'students.records.capture': executor('records-capture'),
     'scheduling.create': executor('schedule-create'),
     'lessons.backfillComplete': executor('historical-completion'),
+    'lessons.backfillGroupComplete': executor('shared-historical-completion'),
     'lessons.backfillMemberZero': executor('historical-member-zero'),
     'scheduling.rule.setEnabled': executor('rule-enabled'),
     'scheduling.rule.replaceFrom': executor('rule-replaced'),

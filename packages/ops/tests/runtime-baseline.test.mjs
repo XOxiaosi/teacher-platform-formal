@@ -49,5 +49,5 @@ test('M0 ops baseline：根测试入口执行受控数据库套件与 ops runner
   assert.equal(typeof rootPackage.scripts['test:with-database'], 'string');
   assert.match(rootPackage.scripts['test:with-database'], /npm run test:infrastructure/);
   assert.match(rootPackage.scripts['test:with-database'], /@teacher-platform\/ops run test/);
-  assert.equal(rootPackage.scripts['test:local-safe'], 'node --test scripts/start-local-safe.test.mjs scripts/smoke-built-backend.test.mjs');
+  assert.equal(rootPackage.scripts['test:local-safe'], 'node --test scripts/start-local-safe.test.mjs scripts/start-connected-local.test.mjs scripts/smoke-built-backend.test.mjs');
 });

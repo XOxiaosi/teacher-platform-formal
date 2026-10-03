@@ -72,6 +72,8 @@ const PRESENTATIONS: Record<string, ToolPresentation> = {
   'materials.candidate.update': { displayName: '处理材料候选', sideEffect: 'destructive' },
   'lessons.backfillComplete.prepare': { displayName: '准备历史完课结算', sideEffect: 'create' },
   'lessons.backfillComplete': { displayName: '补录完课并扣课', sideEffect: 'update' },
+  'lessons.backfillGroupComplete.prepare': { displayName: '准备共同历史课结算', sideEffect: 'create' },
+  'lessons.backfillGroupComplete': { displayName: '补录共同历史课并扣课', sideEffect: 'update' },
   'lessons.backfillMemberZero.prepare': { displayName: '准备小班零扣课补录', sideEffect: 'create' },
   'lessons.backfillMemberZero': { displayName: '建档并补录小班出勤', sideEffect: 'update' },
   'scheduling.cancel': { displayName: '取消日程', sideEffect: 'update' },

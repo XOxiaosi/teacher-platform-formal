@@ -38,6 +38,7 @@ const confirmationActions: Record<string, ConfirmationActionDefinition> = {
   'scheduling.create': { label: '安排课程', destination: schedules() },
   'memos.create': { label: '添加待办', destination: () => ({ href: '#/today', label: '查看待办' }) },
   'lessons.backfillComplete': { label: '补录完课并扣课', destination: student('查看学生账本') },
+  'lessons.backfillGroupComplete': { label: '补录共同历史课并扣课', destination: students() },
   'lessons.backfillMemberZero': { label: '建档并补录零扣课出勤', destination: students() },
   'scheduling.rule.setEnabled': { label: '启用或暂停重复排课', destination: schedules() },
   'scheduling.rule.replaceFrom': { label: '替换后续重复安排', destination: schedules() },

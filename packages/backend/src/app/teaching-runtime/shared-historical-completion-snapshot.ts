@@ -1,0 +1,102 @@
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { err, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
+import { createLessonLedgerService, type LessonLedgerBalance } from '../../features/payments/index.js';
+import type { FieldCipher } from '../../shared/field-encryption/index.js';
+
+export const invalidSharedHistory = (message: string) => err(validationError(message, 'parameters'));
+export type HistoryDb = PrismaClient | Prisma.TransactionClient;
+export interface SharedAttendance { studentId: string; status: 'attended' | 'absent'; deductionUnits: number; }
+export interface SharedSession { day: string; start: string; end: string; attendances: SharedAttendance[]; }
+export interface SharedHistoryRequest { sessions: SharedSession[]; location: string; note: string; }
+export interface SharedCourseSnapshot { id: string; status: string; updatedAt: string; participants: string[]; lessons: Array<{ id: string; studentId: string; status: string; updatedAt: string; billingExempt: boolean; entries: Array<{ id: string; delta: number; type: string }> }>; }
+export interface SharedHistoryCandidate extends SharedHistoryRequest {
+  students: Array<{ id: string; name: string; updatedAt: string; before: LessonLedgerBalance; after: LessonLedgerBalance }>;
+  snapshots: Array<SharedCourseSnapshot | null>;
+}
+const plain = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const exactKeys = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every(key => keys.includes(key));
+export const sessionStart = (s: SharedSession) => new Date(`${s.day}T${s.start}:00+08:00`);
+export const sessionEnd = (s: SharedSession) => new Date(`${s.day}T${s.end}:00+08:00`);
+
+export function parseSharedHistory(raw: unknown, now: Date): Result<SharedHistoryRequest, CommonError> {
+  if (!plain(raw) || !exactKeys(raw, ['sessions', 'location', 'note']) || !Array.isArray(raw.sessions) || raw.sessions.length < 1 || raw.sessions.length > 10) return invalidSharedHistory('请提供 1 至 10 堂实际历史课程');
+  if (raw.location !== undefined && (typeof raw.location !== 'string' || raw.location.length > 200)) return invalidSharedHistory('地点格式无效');
+  if (raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > 1000)) return invalidSharedHistory('备注格式无效');
+  const sessions: SharedSession[] = [];
+  for (const row of raw.sessions) {
+    if (!plain(row) || !exactKeys(row, ['day', 'start', 'end', 'attendances']) || typeof row.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.day)
+      || typeof row.start !== 'string' || typeof row.end !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.end) || row.start >= row.end
+      || !Array.isArray(row.attendances) || row.attendances.length < 1 || row.attendances.length > 100) return invalidSharedHistory('每堂必须给出有效北京时间和实际成员的出勤情况');
+    const day = new Date(`${row.day}T00:00:00Z`);
+    if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== row.day) return invalidSharedHistory('历史日期无效');
+    const attendances: SharedAttendance[] = [];
+    for (const item of row.attendances) {
+      if (!plain(item) || !exactKeys(item, ['studentId', 'status', 'deductionUnits']) || typeof item.studentId !== 'string' || !item.studentId.trim() || item.studentId.length > 128
+        || (item.status !== 'attended' && item.status !== 'absent')) return invalidSharedHistory('请明确每名实际成员及出勤状态');
+      // Host business default: one unit for attendance, zero for absence; the preview always exposes the resolved value.
+      const deductionUnits = item.deductionUnits === undefined ? (item.status === 'attended' ? 1 : 0) : item.deductionUnits;
+      const studentId = item.studentId.trim();
+      if (!Number.isSafeInteger(deductionUnits) || (deductionUnits as number) < 0 || (deductionUnits as number) > 2_147_483_647 || (item.status === 'absent' && deductionUnits !== 0)
+        || attendances.some(a => a.studentId === studentId)) return invalidSharedHistory('扣课次数无效、缺勤不能扣课，且成员不能重复');
+      attendances.push({ studentId, status: item.status, deductionUnits: deductionUnits as number });
+    }
+    const session = { day: row.day, start: row.start, end: row.end, attendances: attendances.sort((a, b) => a.studentId.localeCompare(b.studentId)) };
+    if (sessionEnd(session) > now) return invalidSharedHistory('只能补录已经结束的课程');
+    if (sessions.some(s => sessionStart(s) < sessionEnd(session) && sessionEnd(s) > sessionStart(session))) return invalidSharedHistory('历史课程不能重复或互相重叠');
+    sessions.push(session);
+  }
+  return ok({ sessions: sessions.sort((a, b) => sessionStart(a).getTime() - sessionStart(b).getTime()), location: typeof raw.location === 'string' && raw.location.trim() ? raw.location.trim() : '待补充', note: typeof raw.note === 'string' ? raw.note.trim() : '' });
+}
+
+export async function readSharedCourse(db: HistoryDb, teacherId: string, session: SharedSession): Promise<Result<SharedCourseSnapshot | null, CommonError>> {
+  const rows = await db.schedule.findMany({ where: { teacherId, status: { not: 'cancelled' }, scheduledStartTs: { lt: sessionEnd(session) }, scheduledEndTs: { gt: sessionStart(session) } },
+    include: { participants: true, lessons: { include: { lessonLedgerEntries: { orderBy: { id: 'asc' } } }, orderBy: { studentId: 'asc' } } } });
+  if (!rows.length) return ok(null);
+  if (rows.length !== 1) return invalidSharedHistory('该时段存在重叠课程，请先核对');
+  const row = rows[0]!;
+  const participants = (row.participants.length ? row.participants.map(p => p.studentId) : row.studentId ? [row.studentId] : []).sort();
+  if (row.type !== 'lesson' || row.classFormat !== 'small_group' || row.scheduledStartTs.getTime() !== sessionStart(session).getTime() || row.scheduledEndTs.getTime() !== sessionEnd(session).getTime()
+    || JSON.stringify(participants) !== JSON.stringify(session.attendances.map(a => a.studentId).sort()) || !['planned', 'extra', 'completed'].includes(row.status)) return invalidSharedHistory('已有课程时间、形式或成员与补录不一致，请核对原课');
+  if (row.status !== 'completed' && row.lessons.length) return invalidSharedHistory('待完课课程已有出勤记录，请先核对');
+  if (row.status === 'completed') {
+    if (row.lessons.length !== participants.length) return invalidSharedHistory('已有完课记录不完整，请先核对');
+    for (const a of session.attendances) {
+      const lesson = row.lessons.find(l => l.studentId === a.studentId);
+      const entries = lesson?.lessonLedgerEntries.filter(e => ['attendance_deduction', 'attendance_reversal'].includes(e.entryType)) ?? [];
+      if (!lesson || lesson.teacherId !== teacherId || lesson.status !== a.status || lesson.billingExempt !== (a.status === 'attended' && a.deductionUnits === 0)
+        || entries.reduce((sum, e) => sum + e.lessonDelta, 0) !== -a.deductionUnits) return invalidSharedHistory('已有完课的出勤或扣课不同，请先核对原记录');
+    }
+  }
+  return ok({ id: row.id, status: row.status, updatedAt: row.updatedAtTs.toISOString(), participants,
+    lessons: row.lessons.map(l => ({ id: l.id, studentId: l.studentId, status: l.status, updatedAt: l.updatedAtTs.toISOString(), billingExempt: l.billingExempt,
+      entries: l.lessonLedgerEntries.map(e => ({ id: e.id, delta: e.lessonDelta, type: e.entryType })) })) });
+}
+
+export async function buildSharedHistoryCandidate(db: HistoryDb, teacherId: string, request: SharedHistoryRequest, cipher?: FieldCipher): Promise<Result<SharedHistoryCandidate, CommonError>> {
+  const ids = [...new Set(request.sessions.flatMap(s => s.attendances.map(a => a.studentId)))].sort();
+  const rows = await db.student.findMany({ where: { teacherId, id: { in: ids } }, select: { id: true, name: true, updatedAtTs: true }, orderBy: { id: 'asc' } });
+  if (rows.length !== ids.length) return err(notFound('学生不存在'));
+  const snapshots: Array<SharedCourseSnapshot | null> = [];
+  for (const session of request.sessions) { const value = await readSharedCourse(db, teacherId, session); if (!value.ok) return value; snapshots.push(value.value); }
+  const ledger = createLessonLedgerService({ getClient: async () => db, cipher });
+  const students: SharedHistoryCandidate['students'] = [];
+  for (const student of rows) {
+    const balance = await ledger.calculateBalance({ teacherId, studentId: student.id }); if (!balance.ok) return balance;
+    const units = request.sessions.reduce((sum, s, i) => sum + (snapshots[i]?.status === 'completed' ? 0 : s.attendances.find(a => a.studentId === student.id)?.deductionUnits ?? 0), 0);
+    if (balance.value.remaining < units) return invalidSharedHistory(`${student.name}剩余 ${balance.value.remaining} 次，不足以扣减 ${units} 次`);
+    students.push({ id: student.id, name: student.name, updatedAt: student.updatedAtTs.toISOString(), before: balance.value,
+      after: { ...balance.value, attended: balance.value.attended + units, remaining: balance.value.remaining - units } });
+  }
+  return ok({ ...request, students, snapshots });
+}
+
+export function storedSharedHistory(raw: unknown, now: Date): Result<SharedHistoryCandidate, CommonError> {
+  if (!plain(raw) || !exactKeys(raw, ['candidate']) || !plain(raw.candidate) || !exactKeys(raw.candidate, ['sessions', 'location', 'note', 'students', 'snapshots'])) return invalidSharedHistory('多人历史确认快照无效');
+  const c = raw.candidate;
+  const parsed = parseSharedHistory({ sessions: c.sessions, location: c.location, note: c.note }, now);
+  if (!parsed.ok || !Array.isArray(c.students) || !c.students.length || !Array.isArray(c.snapshots) || c.snapshots.length !== parsed.value.sessions.length) return invalidSharedHistory('多人历史确认快照无效');
+  if (JSON.stringify(parsed.value) !== JSON.stringify({ sessions: c.sessions, location: c.location, note: c.note })
+    || c.students.some(s => !plain(s) || typeof s.id !== 'string' || typeof s.name !== 'string' || typeof s.updatedAt !== 'string' || !plain(s.before) || !plain(s.after))) return invalidSharedHistory('多人历史确认快照无效');
+  // Every server-owned field is compared with a fresh canonical snapshot before any write.
+  return ok(c as unknown as SharedHistoryCandidate);
+}
