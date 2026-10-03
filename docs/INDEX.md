@@ -13,6 +13,77 @@
 | 需求到代码和验收的定位 | `docs/INDEX.md` | 能力入口或实现归属改变时 |
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 
+## 当前结构图
+
+2026-10-03 按 A05 开发树核对：这是一个包含 7 个 npm 工作区包的仓库，教师端与管理端分别构建，共用模块化后端。图展示现有代码职责与主要调用关系；不表示所有外部连接已经启用或完成验收。
+
+```mermaid
+flowchart TB
+  subgraph entry[使用入口]
+    web["教师网页 / 手机浏览器 / PWA<br/>packages/frontend"]
+    admin["管理网页<br/>packages/admin"]
+    wechat["教师微信私聊<br/>扫码绑定 / 消息 / 确认回执"]
+  end
+
+  subgraph backend["共用后端 · Node.js + Express + TypeScript"]
+    api["身份校验与接口路由<br/>app/routes · app/middleware"]
+    channel["微信连接与消息处理<br/>features/wechat"]
+    agent["教学任务与助手编排<br/>features/teaching-tasks · app/teaching-runtime"]
+    confirm["待确认操作与事务执行<br/>features/pending-action · app/confirmation"]
+    business["教学业务服务 · features<br/>学生与记录 / 材料与评测 / 排课与出勤<br/>缴费与课时 / 家长沟通与反馈 / 待办与偏好"]
+    platform["平台服务 · features<br/>账号与管理 / 用量与额度 / 隐私与帮助反馈"]
+  end
+
+  web --> api
+  admin --> api
+  wechat <--> channel
+  channel --> agent
+  api --> agent
+  api --> business
+  api --> platform
+  agent -->|查询及获准直接执行的操作| business
+  agent -->|需要确认的变更| confirm
+  confirm -->|确认后写入并回读| business
+
+  model["配置后调用<br/>DSH 运行内核 + DeepSeek API"]
+  agent -.-> model
+  tenant[("教师业务数据库<br/>PostgreSQL / Prisma")]
+  shared[("共享平台数据库<br/>账号注册信息 / 用量 / 额度")]
+  files["加密材料与附件存储<br/>本地文件 / S3 适配"]
+  business --> tenant
+  agent --> tenant
+  platform --> shared
+  business --> files
+```
+
+- 助手和网页复用教学业务服务。多数助手写入走确认事务；F13 已明确授权、姓名和年级齐全的本轮新增学生指令，另有受控直接创建入口，不能将图理解为所有操作都必须二次确认。
+- 教师身份经数据库路由映射到对应业务库；共享库承担平台账号、用量与额度等职责。单库回退装配仍保留，数据库节点表示职责隔离，不代表每个节点都有独立容器。
+- 图片预处理、HEIC 原生解码、OCR/ASR、加密、可信时间、连接池和日志属于后端支撑能力；不分别作为独立业务后端部署。外部模型、识别服务与微信是否可用，以配置及实际验收为准。
+
+代码按以下职责分布，目录连线表示包含关系：
+
+```mermaid
+flowchart LR
+  repo["teacher-platform-formal"]
+  repo --> packages["packages / 7 个工作区包"]
+  packages --> frontend["frontend<br/>教师端 React + Vite / PWA"]
+  packages --> admin["admin<br/>管理端 React + Vite"]
+  packages --> backend["backend<br/>HTTP 服务与教学业务"]
+  packages --> api["api-contracts<br/>Result 与公共错误契约"]
+  packages --> contracts["contracts<br/>共享类型 / Prisma 模型与迁移"]
+  packages --> domain["domain<br/>可信时间与教师时间上下文"]
+  packages --> ops["ops<br/>数据库运维 / 备份恢复 / 导出与存储"]
+  backend --> app["src/app<br/>路由 / 用例 / 确认 / 助手 / 装配"]
+  backend --> features["src/features<br/>按业务能力组织的服务"]
+  backend --> shared["src/shared · src/adapters<br/>公共基础能力与渠道适配"]
+  backend --> native["native/heic<br/>HEIC 探测与原生工具构建"]
+  repo --> deploy["deploy / compose.yaml<br/>Nginx + 后端 + PostgreSQL 部署定义"]
+  repo --> scripts["scripts<br/>构建检查 / 隔离测试 / 开发工具"]
+  repo --> docs["docs / evidence / 根目录文档<br/>代码索引 / 需求 / 唯一状态账本 / 历史证据"]
+```
+
+核对入口：根目录 `package.json` 的 workspaces、`packages/backend/src/app/composition/core-route-dependencies.ts`、`app/middleware/database-router.ts`、`app/teaching-runtime/teaching-proposals.ts`、`packages/backend/native/heic/`、`deploy/nginx.conf` 与 `compose.yaml`。Compose 定义 `web`、`backend`、`db` 三个服务；部署状态另见唯一账本，不由结构图判定。
+
 ## 需求 → 模块 → 文件/接口 → 验收
 
 | 业务能力 | 需求 | 主要实现入口 | 接口与数据边界 | 主要验收入口 |
