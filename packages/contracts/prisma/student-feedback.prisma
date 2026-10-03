@@ -63,8 +63,8 @@ model FeedbackDraftAttempt {
   clientRequestId    String
   requestFingerprint String
   status             String   @default("running") // running | succeeded | failed | evidence_changed | uncertain
-  modelCallStartedAtTs DateTime?
-  modelCallEndedAtTs DateTime?
+  modelCallStartedAtTs DateTime? @db.Timestamptz(3)
+  modelCallEndedAtTs DateTime? @db.Timestamptz(3)
   resultCiphertext   String?
   errorCiphertext    String?
   createdAtTs        DateTime @default(now()) @db.Timestamptz(3)

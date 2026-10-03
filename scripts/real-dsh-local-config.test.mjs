@@ -28,7 +28,7 @@ test('requires explicit fresh isolated paths and two different nonreserved ports
 }));
 
 test('resolves symlink ancestors and rejects credentials within either source tree', () => fixture(({ root, base, input }) => {
-  const link = join(base, 'source-link'); symlinkSync(root, link);
+  const link = join(base, 'source-link'); symlinkSync(root, link, process.platform === 'win32' ? 'junction' : 'dir');
   assert.throws(() => validateRealDshLocalOptions({ ...input, directory: join(link, 'hidden-data') }, root));
   for (const owner of [root, input.runtimeRoot]) {
     const key = join(owner, 'key.env'); writeFileSync(key, 'synthetic');

@@ -48,7 +48,7 @@ export function extractExplicitStudentCreateDetails(message: string): ExplicitSt
   if (UNCERTAIN_STUDENT_NAME.test(beforeGrade)) return null;
   if (/(?:并|同时|然后|随后|再|还要|以及|并且).{0,16}(?:排课|课程|小班|补录|加入|出勤|记录|扣课|缴费|建档|修改)/u.test(beforeGrade)) return null;
   const nameText = beforeGrade.trim()
-    .replace(/[，,、；;。:：\s]*年级\s*(?:是)?$/u, '')
+    .replace(/[，,、；;。:：\s]*年级\s*(?:是)?\s*[:：]?\s*$/u, '')
     .replace(/^[，,、；;。:：\s]+|[，,、；;。:：\s]+$/gu, '')
     .trim();
   const rawName = /^(?:(?:学生|同学|新生)\s*)?(?:(?:姓名|名字)\s*(?:是)?\s*[:：]?\s*|叫\s*[:：]?\s*)?([\p{Script=Han}·]{2,8})$/u.exec(nameText)?.[1];
@@ -143,6 +143,7 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
     .filter(clause => !/不要|不用|无需|别|停止|不再|不想|不打算|不准备|不希望|暂时不|先不/u.test(clause))
     .filter(clause => !READ_REQUEST.test(clause.trim()))
     .filter(clause => !SOURCE_CLAUSE.test(clause.trim())).join('\n');
+  const communicationRecording = /(?:记录|登记|补录|补记|新增)[^\n]{0,80}(?:家长沟通|家校沟通|和家长.{0,8}沟通|(?:电话|微信|线下)沟通)|(?:家长沟通|家校沟通|沟通记录).{0,20}(?:记录|登记|补录|补记|保存)/u.test(active);
   const writes: string[] = [];
   const deniedStudentCreate = NEGATED_STUDENT_CREATE.test(current);
   const newStudent = /(?:新增|新建|添加|创建|登记|加).{0,12}学生|学生.{0,8}建档|还有.{0,6}学生|另.{0,4}个学生/u.test(studentInstruction);
@@ -171,7 +172,8 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
     } else writes.push('lessons.complete.prepare');
   }
   else if (!batchMemberIntent && !recurringRuleManagement && !restoreCancelledCourse && !reschedule
-    && /(?:排课|排期|补录|安排.{0,12}课|准备.{0,12}课程|上课时间)/u.test(active)) writes.push('scheduling.prepare');
+    && (/(?:排课|排期|安排[^\n]{0,80}课|准备[^\n]{0,80}课程|上课时间)/u.test(active)
+      || !communicationRecording && /补录/u.test(active))) writes.push('scheduling.prepare');
   const memoEdit = /(?:修改|更正|更新).{0,16}(?:备忘|待办)|(?:备忘|待办).{0,16}(?:修改|更正|更新)/u.test(active);
   const memoStatus = /(?:完成|做完|办完|归档|恢复).{0,12}(?:备忘|待办|提醒)|(?:备忘|待办|提醒).{0,12}(?:完成|做完|办完|归档|恢复)/u.test(active);
   if (!memoEdit && !memoStatus && /(?:备忘|待办|提醒|记一条|记个)/u.test(active)) writes.push('memos.prepare');
@@ -203,7 +205,7 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   if (paymentEdit) writes.push('payments.update.prepare');
   else if (/(?:登记|记录|录入|新增).{0,16}(?:缴费|付款|购买课时)|(?:缴费|付款).{0,16}(?:了|登记|记录)/u.test(active)) writes.push('payments.create.prepare');
   if (/(?:记录|记下|新增|补录).{0,20}(?:学生情况|课堂观察|作业|测评|成绩|学习状态|教学记录|学生记录|跟进)|(?:学生情况|课堂观察|作业|测评|成绩|学习状态|教学记录).{0,20}(?:记录|记下|补录)/u.test(active)) writes.push('students.records.capture.prepare');
-  if (/(?:记录|登记|补录|补记|新增).{0,20}(?:家长沟通|家校沟通|和家长.{0,8}沟通)|(?:家长沟通|家校沟通|沟通记录).{0,20}(?:记录|登记|补录|补记|保存)/u.test(active)) {
+  if (communicationRecording) {
     writes.push('communications.create.prepare');
   }
   if (memoEdit) writes.push('memos.update.prepare');

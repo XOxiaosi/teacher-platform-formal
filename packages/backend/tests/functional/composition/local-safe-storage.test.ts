@@ -44,4 +44,37 @@ describe('L0 local-safe storage assembly', () => {
     expect(() => createAppStorageForMode(false, { STORAGE_BACKEND: 's3' }, '.data'))
       .toThrow(/SAFETY_BLOCK/);
   });
+
+  it('安全模式仅采用专用绝对本地根，忽略生产存储与供应商配置', async () => {
+    const root = await temporaryRoot();
+    const fallback = await temporaryRoot();
+    const storage = createAppStorageForMode(true, {
+      LOCAL_SAFE_STORAGE_ROOT: root,
+      STORAGE_BACKEND: 's3', STORAGE_LOCAL_ROOT: fallback,
+      STORAGE_S3_ENDPOINT: 'https://attacker.invalid',
+    }, fallback);
+    const saved = await storage.save({ exactRef: 'media/teacher-safe/asset/original', filename: 'original', content: 'owned media' });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    expect(saved.value.absolutePath).toBe(join(root, saved.value.fileRef));
+    expect(await readFile(join(root, saved.value.fileRef), 'utf8')).toBe('owned media');
+    await expect(readFile(join(fallback, saved.value.fileRef))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await storage.read({ fileRef: saved.value.fileRef })).toMatchObject({ ok: true, value: Buffer.from('owned media') });
+  });
+
+  it('拒绝空白或相对安全根，不能悄悄回落到源码目录', () => {
+    for (const root of ['', '  ', '../media', 'media']) {
+      expect(() => createAppStorageForMode(true, { LOCAL_SAFE_STORAGE_ROOT: root })).toThrow(/绝对目录/);
+    }
+  });
+
+  it('非安全模式不采用本地安全启动器的专用根', async () => {
+    const normal = await temporaryRoot(); const safe = await temporaryRoot();
+    const storage = createAppStorageForMode(false, { STORAGE_BACKEND: 'local', STORAGE_LOCAL_ROOT: normal, LOCAL_SAFE_STORAGE_ROOT: safe });
+    const saved = await storage.save({ exactRef: 'media/teacher-normal/asset/original', filename: 'original', content: 'normal' });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    expect(await readFile(join(normal, saved.value.fileRef), 'utf8')).toBe('normal');
+    await expect(readFile(join(safe, saved.value.fileRef))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 });

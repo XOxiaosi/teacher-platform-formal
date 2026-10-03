@@ -72,9 +72,9 @@ model LessonStatusCorrectionConfirmation {
   lesson      Lesson             @relation(fields: [lessonId], references: [id], onDelete: Restrict)
   ledgerEntry LessonLedgerEntry?
 
-  @@unique([teacherId, clientRequestId])
+  @@unique([teacherId, clientRequestId], map: "LessonStatusCorrectionConfirmation_teacherId_clientRequestId_ke")
   @@index([teacherId, lessonId, expectedLessonUpdatedAtTs], map: "LessonStatusCorrectionConfirmation_teacher_lesson_version_idx")
-  @@index([teacherId, studentId, createdAtTs])
+  @@index([teacherId, studentId, createdAtTs], map: "LessonStatusCorrectionConfirmation_teacherId_studentId_createdA")
 }
 
 // 人工退款、赠课和调整必须先创建待确认请求，再由教师明确确认生成不可变流水。
