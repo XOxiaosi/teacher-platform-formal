@@ -110,6 +110,11 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   if (/^(?:请|帮我)?(?:算了|先不做|不做了|取消(?:刚才|之前|上面|这个|这项|所有).{0,12}(?:操作|任务|提案|修改)|换个话题|换一个话题)[。！!\s]*$/u.test(current)) return { reply: null, writes: [] };
   const composite = assessCompositeStudentIntake(current, history);
   if (composite) return { reply: null, writes: composite.writes };
+  // A reference-only retry needs a recognized, uninterrupted user goal.
+  // Failed inheritance must not fall through to a generic write catalog.
+  if (/(?:前面|刚才|上面|之前)(?:那|这)?(?:一)?条(?:信息|消息|指令)(?:你|请|麻烦你)?(?:再|重新)(?:处理|办理|执行)(?:一遍|一次)?(?:吗|么)?(?=$|[，,。；;！!？?“”‘’「」『』\s])|(?:重新处理|重新办理|重试)(?:刚才|上面|前面|之前)(?:(?:这|那)条(?:信息|消息|指令)|(?:的)?(?:全部|所有)?事项)(?:吗|么)?(?=$|[，,。；;！!？?“”‘’「」『』\s])|^(?:(?:请|麻烦|帮我)\s*)?再(?:做|试|处理|办理)(?:一遍|一次)(?:吗|么)?(?=$|[，,。；;！!？?“”‘’「」『』\s])/u.test(current)) {
+    return { reply: null, writes: [] };
+  }
   // A rejected continuation is not an unrelated, unspecified write request.
   // Only inspect the most recent user goal; a new intervening goal cuts intake scope.
   const scopeHistory = [...history];
@@ -119,7 +124,7 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   const previousIntake = lastUserIndex >= 0
     ? assessCompositeStudentIntake(scopeHistory[lastUserIndex]!.content, scopeHistory.slice(0, lastUserIndex)) : null;
   if (previousIntake && /继续|已(?:点击)?确认|确认(?:刚才|上面)/u.test(current)
-    && (SOURCE_CLAUSE.test(current) || current.match(QUOTED_MATERIAL)
+    && (SOURCE_CLAUSE.test(current) || current.match(QUOTED_MATERIAL) || /[？?]|(?:吗|么)\s*[。！!]?$/u.test(current)
       || /不要|不用|无需|别|停止|不再|不许|不准|取消|(?:只|仅)(?:查|看|核对|读)/u.test(current))) {
     return { reply: null, writes: [] };
   }

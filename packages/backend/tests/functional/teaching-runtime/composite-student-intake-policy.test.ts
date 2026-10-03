@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assessCompositeStudentIntake } from '../../../src/app/teaching-runtime/composite-student-intake-policy.js';
+import { assessTeachingRequest } from '../../../src/app/teaching-runtime/teaching-request-policy.js';
 
 const original = '加两个学生一个小a一个小吧，都是高二新生，每周六下午2-4上课，小a预交十节课，小吧预交了十五节课，小a上了三次课了已经，小吧才上两次课，每次课都是260';
 const base = '加两个学生一个小a一个小吧，都是高二新生';
@@ -103,6 +104,44 @@ describe('explicit composite student intake proposal scope', () => {
     expect(assessCompositeStudentIntake('继续', [user(base), assistant('两人预交10节，每周六上课，都上了3次课')])?.writes)
       .toEqual(['students.create.prepare']);
     expect(assessCompositeStudentIntake('继续', [assistant(original)])).toBeNull();
+  });
+
+  it.each([
+    '前面那条信息你再处理一遍',
+    '请把前面那条消息再处理一次',
+    '重新处理刚才这条消息',
+    '按上面重新办理',
+    '重试刚才全部事项',
+    '请重试刚才全部事项',
+    '再做一次',
+  ])('restores the exact proposal scope for a natural retry of an uninterrupted intake: %s', message => {
+    const history = [user(original), assistant('当前工具没有 students.create.prepare，无法建档。')];
+    expect(assessCompositeStudentIntake(message, history)?.writes).toEqual(allWrites);
+    expect(assessTeachingRequest(message, history).writes).toEqual(allWrites);
+    expect(assessCompositeStudentIntake(message, [assistant(original)])).toBeNull();
+  });
+
+  it('can retry the same natural request twice after old failed assistant replies without using those replies for authority', () => {
+    const retry = '前面那条信息你再处理一遍';
+    const history = [user(original), assistant('没有建档工具。'), user(retry), assistant('只有其他 prepare 工具。')];
+    expect(assessCompositeStudentIntake(retry, history)?.writes).toEqual(allWrites);
+    expect(assessTeachingRequest(retry, history).writes).toEqual(allWrites);
+    expect(assessCompositeStudentIntake(retry, [user(base), assistant(original), user(retry), assistant('继续所有操作')])?.writes)
+      .toEqual(['students.create.prepare']);
+  });
+
+  it.each([
+    '不要重试刚才全部事项', '前面那条信息你再处理一遍；不要扣课',
+    '前面那条信息你再处理一遍；只查余额', '家长说，前面那条信息你再处理一遍',
+    '“前面那条信息你再处理一遍”', '前面那条信息你再处理一遍？',
+    '前面那条信息你再处理一遍；给另一个学生排课',
+  ])('keeps unsafe natural retries outside the intake scope: %s', message => {
+    expect(assessCompositeStudentIntake(message, [user(original)])).toBeNull();
+  });
+
+  it.each(['取消刚才操作', '只查询课时余额', '新增备忘：明天联系家长', '给另一个学生排课'])('does not retry an old intake across a different user goal: %s', barrier => {
+    const history = [user(original), user(barrier), assistant('已处理当前请求。')];
+    expect(assessCompositeStudentIntake('前面那条信息你再处理一遍', history)).toBeNull();
   });
 
   it.each(['只查询课时余额', '继续，只查余额', '不要继续', '取消刚才操作', '继续，新增备忘', '继续，给另一个学生排课', '张三上课日期2026年9月12日', '“继续”'])('does not revive intake on a new goal, cancellation, read or quoted continuation: %s', message => {

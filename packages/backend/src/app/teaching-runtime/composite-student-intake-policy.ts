@@ -23,6 +23,7 @@ const ZERO = /(?:不|零|0|无需|不用|别).{0,4}扣(?:减)?课|只记出勤|�
 const NEW_TOPIC = /换个|换一个|另外|另一个|新增|新建|添加|创建|加.{0,6}学生|(?:写|生成).{0,8}(?:反馈|报告)|(?:新增|修改|完成).{0,8}(?:备忘|待办)/u;
 const CONTINUE = /^(?:继续|确认(?:了|完)?|已确认|好(?:的)?|按(?:这个|上面|刚才)|(?:测试)?补充|日期|时间|付款(?:时间|日期)|上课(?:时间|日期)|课次(?:时间|日期)|这(?:两|几)个学生|\d{4}[-/年])/u;
 const SAME_INTAKE_CONTINUE = /^(?:请)?继续(?:刚才|之前|上面)(?:(?:尚未|还未|未)完成的?)?(?:全部|所有|剩余)?事项$/u;
+const SAME_INTAKE_RETRY = /^(?:(?:请|麻烦|帮我)\s*)?(?:(?:把)?(?:前面|刚才|上面|之前)(?:那|这)?(?:一)?条(?:信息|消息|指令)(?:你|请|麻烦你)?(?:再|重新)(?:处理|办理|执行)(?:一遍|一次)?|(?:重新处理|重新办理|重试)(?:刚才|上面|前面|之前)(?:(?:这|那)条(?:信息|消息|指令)|(?:的)?(?:全部|所有)?事项)|再(?:做|试|处理|办理)(?:一遍|一次))$/u;
 const SAVED_REPEAT_GUARD = /^(?:请)?已(?:经)?(?:保存|完成|确认|处理|登记|写入)的(?:请)?(?:不要|不用|无需|别)重复(?:保存|写入|执行|处理|登记|扣课)?$/u;
 const VERIFY_SAVED = /^(?:(?:请|先|帮我)\s*){0,2}(?:查询|查看|核对|读取)(?:一下)?(?:正式|实际|当前|已保存的|已完成的)?(?:结果|保存结果|确认结果|记录|课时余额)$/u;
 
@@ -33,7 +34,7 @@ function continuationClauses(message: string): string[] {
 function followupText(message: string): string | null {
   if (!message.trim() || message.length > 2000 || QUESTION.test(message) || SOURCE.test(message) || message.match(QUOTED)) return null;
   const clauses = continuationClauses(message).filter(value => !SAVED_REPEAT_GUARD.test(value));
-  const continuingSameIntake = clauses.some(value => SAME_INTAKE_CONTINUE.test(value));
+  const continuingSameIntake = clauses.some(value => SAME_INTAKE_CONTINUE.test(value) || SAME_INTAKE_RETRY.test(value));
   // Verification may accompany an explicit continuation, but cannot revive an
   // intake by itself. Deduplication guards do not cancel unfinished operations.
   const remaining = clauses.filter(value => !(continuingSameIntake && VERIFY_SAVED.test(value)));
@@ -67,7 +68,7 @@ function parseStudents(message: string): CompositeStudentIntakePolicy['students'
 function followup(message: string, students: CompositeStudentIntakePolicy['students']): boolean {
   const text = followupText(message);
   if (!text) return false;
-  if (CONTINUE.test(text) || continuationClauses(text).some(value => SAME_INTAKE_CONTINUE.test(value))) return true;
+  if (CONTINUE.test(text) || continuationClauses(text).some(value => SAME_INTAKE_CONTINUE.test(value) || SAME_INTAKE_RETRY.test(value))) return true;
   // A named date answer is sufficient to continue this intake; another child's date is not.
   return students.some(student => text.startsWith(student.name))
     && /\d{1,4}[-/年月日]|上周|本周|周[一二三四五六日天]/u.test(text);
