@@ -1,7 +1,13 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { basename, dirname, join, normalize, posix, relative } from 'node:path';
 import { err, internalError, notFound, ok, validationError } from '@teacher-platform/contracts';
 import type { CreateStorageOptions, DeleteFileInput, ReadFileInput, SaveFileInput, StorageService } from './types.js';
+
+// Match the storage factory's CJS → ESM bridge on the supported Node 22 runtime.
+const { assertSafeLocalKey } = createRequire(__filename)('../../../../ops/lib/storage-backend.mjs') as {
+  assertSafeLocalKey(rootDir: string, key: string): Promise<string>;
+};
 
 /**
  * 创建存储服务（P8 S3 媒体线阶段一 + P11 t2 对象存储落地）。
@@ -27,15 +33,16 @@ export function createStorage(options: CreateStorageOptions): StorageService {
         }
         return ok({ fileRef: ref.value, absolutePath: backendAbsolutePath(backend, options.rootDir, ref.value) });
       }
-      const path = resolveInsideRoot(options.rootDir, ref.value);
+      const path = await resolveInsideRoot(options.rootDir, ref.value);
       if (!path.ok) return path;
 
       try {
         await mkdir(dirname(path.value), { recursive: true });
+        await assertSafeLocalKey(options.rootDir, ref.value);
         await writeFile(path.value, input.content);
         return ok({ fileRef: ref.value, absolutePath: path.value });
       } catch (error) {
-        return err(internalError(`保存文件失败：${errorMessage(error)}`));
+        return err(mapBackendError(error, '保存文件失败'));
       }
     },
 
@@ -47,7 +54,7 @@ export function createStorage(options: CreateStorageOptions): StorageService {
           return err(mapBackendError(error, '读取文件失败'));
         }
       }
-      const path = resolveInsideRoot(options.rootDir, input.fileRef);
+      const path = await resolveInsideRoot(options.rootDir, input.fileRef);
       if (!path.ok) return path;
 
       try {
@@ -67,7 +74,7 @@ export function createStorage(options: CreateStorageOptions): StorageService {
           return err(mapBackendError(error, '删除文件失败'));
         }
       }
-      const path = resolveInsideRoot(options.rootDir, input.fileRef);
+      const path = await resolveInsideRoot(options.rootDir, input.fileRef);
       if (!path.ok) return path;
 
       try {
@@ -94,7 +101,7 @@ export function createStorage(options: CreateStorageOptions): StorageService {
         }
       }
 
-      const path = resolveInsideRoot(options.rootDir, prefix.value);
+      const path = await resolveInsideRoot(options.rootDir, prefix.value);
       if (!path.ok) return path;
       try {
         const entries = await readdir(path.value, { withFileTypes: true });
@@ -139,13 +146,17 @@ function buildFileRef(input: SaveFileInput) {
   return ok(posix.normalize(posix.join(directory, `${Date.now()}-${input.filename}`)));
 }
 
-function resolveInsideRoot(rootDir: string, fileRef: string) {
+async function resolveInsideRoot(rootDir: string, fileRef: string) {
   const fullPath = normalize(join(rootDir, fileRef));
   const rel = relative(rootDir, fullPath);
   if (rel.startsWith('..') || rel === '') {
     return err(validationError('文件路径非法', 'fileRef'));
   }
-  return ok(fullPath);
+  try {
+    return ok(await assertSafeLocalKey(rootDir, fileRef));
+  } catch (error) {
+    return err(mapBackendError(error, '本地存储路径校验失败'));
+  }
 }
 
 /** backend 模式 absolutePath：S3 → s3://<bucket>/<key>；local → 本地绝对路径（与 legacy 一致）。 */

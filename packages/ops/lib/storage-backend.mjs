@@ -13,8 +13,8 @@
  * Windows 盘符、反斜杠注入）；LocalDirStorage 解析后断言仍在 rootDir 内（路径穿越防护）。
  */
 
-import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
-import { dirname, resolve, sep } from 'node:path';
+import { lstat, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { signRequestV4 } from './s3-signer.mjs';
 
 /**
@@ -45,12 +45,34 @@ export function assertStorageKey(key) {
 }
 
 /** 校验 key 为 rootDir 内安全相对路径，返回绝对路径。 */
-function assertSafeLocalKey(root, key) {
+export async function assertSafeLocalKey(rootDir, key) {
+  const root = resolve(rootDir);
   assertStorageKey(key);
   const normalized = key.replaceAll('/', sep);
   const full = resolve(root, normalized);
-  if (full !== root && !full.startsWith(`${root}${sep}`)) {
+  const rel = relative(root, full);
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     throw new Error('SAFETY_BLOCK: storage key escapes root directory');
+  }
+  // Lexical containment alone permits a tenant/asset directory junction to
+  // redirect retention deletion to another asset, even inside the same root.
+  let current = root;
+  const paths = [root];
+  if (full !== root) {
+    for (const segment of rel.split(sep)) {
+      current = resolve(current, segment);
+      paths.push(current);
+    }
+  }
+  for (const path of paths) {
+    try {
+      if ((await lstat(path)).isSymbolicLink()) {
+        throw new Error('SAFETY_BLOCK: local storage path must not contain symbolic links or junctions');
+      }
+    } catch (error) {
+      if (error && error.code === 'ENOENT') break;
+      throw error;
+    }
   }
   return full;
 }
@@ -61,16 +83,17 @@ export function createLocalDirStorage(rootDir) {
   return {
     kind: 'local',
     async put(key, content) {
-      const full = assertSafeLocalKey(root, key);
+      const full = await assertSafeLocalKey(root, key);
       await mkdir(dirname(full), { recursive: true });
+      await assertSafeLocalKey(root, key);
       await writeFile(full, content);
     },
     async get(key) {
-      const full = assertSafeLocalKey(root, key);
+      const full = await assertSafeLocalKey(root, key);
       return readFile(full);
     },
     async list(prefix) {
-      const dir = assertSafeLocalKey(root, prefix);
+      const dir = await assertSafeLocalKey(root, prefix);
       let entries;
       try {
         entries = await readdir(dir, { withFileTypes: true });
@@ -83,7 +106,7 @@ export function createLocalDirStorage(rootDir) {
         .map((entry) => `${prefix}${entry.name}`);
     },
     async delete(key) {
-      const full = assertSafeLocalKey(root, key);
+      const full = await assertSafeLocalKey(root, key);
       await unlink(full);
     },
   };

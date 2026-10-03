@@ -161,6 +161,7 @@ A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 - `shared/platform-services/ocr/deepseek.ts` 仅处理官方图片协议与可信用量解析；`functional/platform-services/deepseek-ocr.test.ts` 验证本地拦截、协议、失败与用量证据，不调用真实供应商。
 - `shared/platform-services/ocr/heic-decoder.ts` 负责HEIC单张静态图片的本机预检、受限子进程解码和临时文件清理，再交现有 `image-preparation.ts` 完整分片；`packages/backend/native/heic/` 单独保存原生预检源、依赖版本/哈希/许可说明及Windows/Linux构建脚本，不承载图片管理或新的产品需求。进程异常由 `functional/platform-services/heic-decoder.test.ts` 覆盖；真实原生样本与各平台构建证据在PROJECT_LOG，替代进程不能冒充原生解码验证。
 - `packages/ops/tests/restore-admin-authority.test.mjs` 专门覆盖管理员角色/会话撤销在备份恢复后不复活；媒体与教学资料恢复仍在现有 `restore-privacy.test.mjs`，不另建状态账本。
+- F18 原件期限与后台扫描在 `features/media/media-asset-retention.ts` / `media-asset-retention-worker.ts`；本地存储复用 `packages/ops/lib/storage-backend.mjs` 的逐组件链接守卫。`functional/media/formal-materials.test.ts` 验证24h/7天/30天、删除重试与正式内容保留；`functional/storage-retention-safety.test.ts` 以临时真实目录验证junction拒绝及其他资产/非媒体对象保持完整。
 - `packages/ops/lib/restore-derived-privacy.mjs` 明确处理草稿、沟通回执和审计副本的当前权威覆盖，并核对历史报告及证据指纹；单独于基础来源删除集合执行，避免恢复独立删除的派生内容。`restore-derived-privacy.test.mjs` 用隔离数据库和加密合成资料验证删除重放、跨教师拒绝、事务回滚、历史证据和中断作业。
 - `shared/platform-services/ocr/image-preparation.ts` 负责 JPEG/PNG 的 EXIF 方向与全覆盖重叠分片，和供应商请求、业务保存分离；Sharp 原生依赖及 HEIC 支持状态以实际实现和 PROJECT_LOG 为准。
 - `tests/functional/use-cases/daily-review-tracked-client.ts` 提取每日回顾原子性测试中的重复数据库写入跟踪与故障注入，保留真实事务和原断言；生产装配的受控存储工厂与其他受控平台服务统一放在现有 `platform-services-assembly.ts`，旧导出保持兼容。

@@ -42,6 +42,8 @@ export interface StorageBackendConfig {
 }
 
 export function assertStorageKey(key: string): void;
+/** Rejects linked local path components, including tenant/asset junctions. */
+export function assertSafeLocalKey(rootDir: string, key: string): Promise<string>;
 export function createLocalDirStorage(rootDir: string): StorageBackend;
 export function createS3Storage(options: S3StorageOptions): StorageBackend;
 export function createStorageBackend(config: StorageBackendConfig): StorageBackend;
