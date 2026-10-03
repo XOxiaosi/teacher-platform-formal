@@ -31,6 +31,9 @@ const MAX_PARAMETERS_LENGTH = 16_384;
 // A draft carries up to 100 versioned evidence snapshots, not just scalar edits.
 // Keep a separate bounded budget; other confirmation actions retain the smaller limit.
 const MAX_FEEDBACK_PARAMETERS_LENGTH = 65_536;
+// One intake contains several dependent operations and their complete preview.
+const MAX_INTAKE_PARAMETERS_LENGTH = 65_536;
+const MAX_INTAKE_SUMMARY_LENGTH = 8_000;
 const AGENDA_SOURCE_LIMIT = 500;
 const MATERIAL_CANDIDATE_ACTION_NAME = 'materials.candidate.update';
 const TARGET_TYPES = new Set<PendingActionTargetType>([
@@ -95,10 +98,11 @@ function validateInput(input: CreatePendingActionInput) {
   if (!CONFIRMABLE_ACTION_NAMES.includes(input.actionName)) return validationError('actionName 不可确认执行', 'actionName');
   if (!TARGET_TYPES.has(input.target.type)) return validationError('targetType 无效', 'targetType');
   if (!nonEmptyString(input.target.id)) return validationError('targetId 无效', 'targetId');
-  if (input.beforeSummary !== null && !nonEmptyString(input.beforeSummary, MAX_SUMMARY_LENGTH)) {
+  const summaryLimit = input.actionName === 'students.intake' ? MAX_INTAKE_SUMMARY_LENGTH : MAX_SUMMARY_LENGTH;
+  if (input.beforeSummary !== null && !nonEmptyString(input.beforeSummary, summaryLimit)) {
     return validationError('beforeSummary 无效', 'beforeSummary');
   }
-  if (!nonEmptyString(input.afterSummary, MAX_SUMMARY_LENGTH)) {
+  if (!nonEmptyString(input.afterSummary, summaryLimit)) {
     return validationError('afterSummary 无效', 'afterSummary');
   }
   if (!input.parameters || typeof input.parameters !== 'object' || Array.isArray(input.parameters)) {
@@ -260,7 +264,8 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
       const inputError = validateInput(input);
       if (inputError) return err(inputError);
       const normalizedParameters = normalizeJson(input.parameters);
-      const maxLength = input.actionName === 'feedback.draft.create' ? MAX_FEEDBACK_PARAMETERS_LENGTH : MAX_PARAMETERS_LENGTH;
+      const maxLength = input.actionName === 'feedback.draft.create' ? MAX_FEEDBACK_PARAMETERS_LENGTH
+        : input.actionName === 'students.intake' ? MAX_INTAKE_PARAMETERS_LENGTH : MAX_PARAMETERS_LENGTH;
       if (!normalizedParameters || canonicalJson(normalizedParameters).length > maxLength) {
         return err(validationError(input.actionName === 'feedback.draft.create'
           ? '反馈正文与依据内容过长，请缩小依据范围或分次整理' : 'parameters 不是有效 JSON 或超过长度限制', 'parameters'));

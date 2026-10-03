@@ -18,6 +18,7 @@ const student = (label: string) => (turn: ConfirmationTurnDto) => {
 };
 
 const confirmationActions: Record<string, ConfirmationActionDefinition> = {
+  'students.intake': { label: '学生与课程完整安排', destination: () => ({ href: '#/students', label: '查看学生与课时' }) },
   'students.create': { label: '登记学生', destination: students() },
   'feedback.draft.create': { label: '生成家长反馈草稿', destination: () => ({ href: '#/feedback', label: '查看家长反馈草稿' }) },
   'scheduling.complete': { label: '完成课程', destination: schedules('核对出勤与课时') },

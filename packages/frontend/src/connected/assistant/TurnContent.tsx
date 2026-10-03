@@ -37,8 +37,8 @@ function inlineText(text: string): ReactNode[] {
   });
 }
 
-function MarkdownContent({ content }: { content: string }) {
-  const lines = collapseRepeatedBlocks(content).split('\n');
+function MarkdownContent({ content, collapseDuplicates = true }: { content: string; collapseDuplicates?: boolean }) {
+  const lines = (collapseDuplicates ? collapseRepeatedBlocks(content) : content).split('\n');
   const blocks: ReactNode[] = [];
   for (let index = 0; index < lines.length;) {
     const line = lines[index]?.trimEnd() ?? '';
@@ -104,8 +104,10 @@ interface ConfirmationActionProps {
   error?: string;
   receipt?: string;
   modifying?: boolean;
+  cancelling?: boolean;
   onConfirm?: () => void;
   onModify?: () => void;
+  onCancel?: () => void;
 }
 
 function confirmationIsExpired(turn: ConfirmationTurnDto): boolean {
@@ -120,18 +122,21 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
   const eligible = !cannotVerifyTestOnlyResult && isConfirmableAction && status === 'pending' && Boolean(turn.actionToken) && !confirmationIsExpired(turn);
   const saved = !cannotVerifyTestOnlyResult && status === 'consumed' && isConfirmableAction;
   const cancelled = !cannotVerifyTestOnlyResult && status === 'cancelled' && isConfirmableAction;
+  const intake = turn.actionName === 'students.intake';
   const destination = confirmationDestination(turn);
   return <Card className="assistant-confirmation"><CardContent>
-    <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : '确认变更' : saved ? demoMode ? '演示已确认' : '变更已保存' : '变更记录'}</h3><p>{cannotVerifyTestOnlyResult ? '当前教学 AI 未启用正式服务，无法核实此项变更是否已保存。请在课表或相关资料中确认实际状态。' : demoMode ? '演示确认仅改变本页状态，不写入正式资料。' : eligible ? '确认后才会保存到教学资料。' : ''}</p></div></div>
+    <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : intake ? '确认本次完整安排' : '确认变更' : saved ? demoMode ? '演示已确认' : '变更已保存' : '变更记录'}</h3><p>{cannotVerifyTestOnlyResult ? '当前教学 AI 未启用正式服务，无法核实此项变更是否已保存。请在课表或相关资料中确认实际状态。' : demoMode ? '演示确认仅改变本页状态，不写入正式资料。' : eligible ? intake ? '一次确认保存下方完整安排；确认前尚未写入正式资料。' : '确认后才会保存到教学资料。' : ''}</p></div></div>
     {turn.beforeSummary && <p className="assistant-change-before">原有内容：{turn.beforeSummary}</p>}
-    <p className="assistant-change-after"><span>拟调整为</span>{turn.afterSummary}</p>
+    {intake ? <div className="mt-4 min-w-0 overflow-x-auto" aria-label="完整安排明细"><MarkdownContent content={turn.afterSummary} collapseDuplicates={false} /></div>
+      : <p className="assistant-change-after"><span>拟调整为</span>{turn.afterSummary}</p>}
     {eligible && <div className="assistant-confirmation-actions">
       <p>{demoMode ? '这是演示数据，不会写入资料。' : '请核对具体内容后确认。'}</p>
       {action?.error && <p role="alert">{action.error}</p>}
-      <div><Button type="button" disabled={action?.busy} onClick={action?.onConfirm}><CheckCircle2 size={16} />{action?.busy ? demoMode ? '正在演示确认…' : '正在保存…' : demoMode ? '演示确认' : '确认'}</Button>
-      <Button type="button" variant="ghost" disabled={action?.busy || action?.modifying} onClick={action?.onModify}><Pencil size={16} />{action?.busy && action?.modifying ? '正在修改…' : '修改'}</Button></div>
+      <div><Button type="button" disabled={action?.busy} onClick={action?.onConfirm}><CheckCircle2 size={16} />{action?.busy && !action?.cancelling && !action?.modifying ? demoMode ? '正在演示确认…' : '正在保存…' : demoMode ? '演示确认' : intake ? '确认全部保存' : '确认'}</Button>
+      <Button type="button" variant="ghost" disabled={action?.busy || action?.modifying} onClick={action?.onModify}><Pencil size={16} />{action?.busy && action?.modifying ? '正在修改…' : '修改'}</Button>
+      {action?.onCancel && <Button type="button" variant="ghost" disabled={action.busy || action.modifying} onClick={action.onCancel}>{action.cancelling ? '正在取消…' : '取消'}</Button>}</div>
     </div>}
-    {saved && <p>{demoMode ? '演示已确认，未写入正式资料。' : <>{action?.receipt || `已保存：${turn.afterSummary}`} {destination && <a href={destination.href}>{destination.label}</a>}</>}</p>}
+    {saved && <p>{demoMode ? '演示已确认，未写入正式资料。' : <>{action?.receipt || (intake ? '本次完整安排已保存。' : `已保存：${turn.afterSummary}`)} {destination && <a href={destination.href}>{destination.label}</a>}</>}</p>}
     {cancelled && <p>该操作已取消。不会写入资料。</p>}
     {!cannotVerifyTestOnlyResult && !eligible && !saved && !cancelled && <p>{confirmationIsExpired(turn) ? '这项确认已过期，请重新核对后提出。' : '这项变更暂时无法确认，请重新提出要求。'}</p>}
   </CardContent></Card>;

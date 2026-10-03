@@ -3,13 +3,15 @@ import { assessTeachingRequest, scopedTeachingTools } from '../../../src/app/tea
 import { parseHostRequest } from '../../../../../scripts/dsh-teaching-host.js';
 
 const original = '加两个学生一个小a一个小吧，都是高二新生，每周六下午2-4上课，小a预交十节课，小吧预交了十五节课，小a上了三次课了已经，小吧才上两次课，每次课都是260';
-const proposals = ['students.create.prepare', 'payments.create.prepare', 'scheduling.prepare', 'lessons.backfillGroupComplete.prepare'];
+const proposals = ['students.intake.prepare'];
 
 describe('compound intake reaches the actual scoped host protocol', () => {
-  it('admits all four requested proposal capabilities without a direct write', () => {
+  it('admits one complete intake proposal and preserves the four requested domains without a direct write', () => {
     const policy = assessTeachingRequest(original);
     expect([...policy.writes].sort()).toEqual([...proposals].sort());
     expect(policy.studentCreateAuthorization).toBeUndefined();
+    expect(policy.intakeAuthorization).toEqual({ students: [{ name: '小a', grade: '高二' }, { name: '小吧', grade: '高二' }],
+      writes: ['students.create.prepare', 'payments.create.prepare', 'scheduling.prepare', 'lessons.backfillGroupComplete.prepare'] });
     const names = scopedTeachingTools(['students.list', 'students.create', ...proposals], policy);
     expect(names).toEqual(['students.list', ...proposals]);
     const parsed = parseHostRequest({ sessionId: 'qa-synthetic', executionId: 'qa-execution',
@@ -26,6 +28,13 @@ describe('compound intake reaches the actual scoped host protocol', () => {
     ]).writes).toEqual(expect.arrayContaining(proposals));
   });
 
+  it.each(['9.15', '缴费日期9月15日', '用第二个；缴费日期9月15日，历史按最近三个和两个已结束周六', '修改刚才完整安排：\n两笔付款日改成2026-09-14'])('retains the same exact intake authorization for a short missing-field answer: %s', message => {
+    const policy = assessTeachingRequest(message, [{ role: 'user', content: original }, { role: 'assistant', content: '请补充缴费日期和历史课程日期；同名档案请选择。' }]);
+    expect(policy.writes).toEqual(proposals);
+    expect(policy.intakeAuthorization).toEqual(assessTeachingRequest(original).intakeAuthorization);
+    expect(assessTeachingRequest(message, [{ role: 'assistant', content: original }]).intakeAuthorization).toBeUndefined();
+  });
+
   it.each([false, true])('admits the actual natural retry after earlier failed replies: repeated=%s', repeated => {
     const message = '前面那条信息你再处理一遍';
     const history: Array<{ role: 'user' | 'assistant'; content: string }> = [
@@ -40,6 +49,8 @@ describe('compound intake reaches the actual scoped host protocol', () => {
   });
 
   it.each(['只查余额', '不要新增学生，也不要扣课', '换个话题'])('does not revive intake for %s', message => {
+    expect(assessTeachingRequest(message, [{ role: 'user', content: original }]).intakeAuthorization).toBeUndefined();
+    expect(scopedTeachingTools(proposals, assessTeachingRequest(message, [{ role: 'user', content: original }]))).toEqual([]);
     expect(assessTeachingRequest(message, [{ role: 'user', content: original }]).writes)
       .not.toContain('students.create.prepare');
     expect(assessTeachingRequest(message, [{ role: 'user', content: original }]).writes)
@@ -80,6 +91,23 @@ describe('compound intake reaches the actual scoped host protocol', () => {
   it('allows a genuinely new feedback goal after intake', () => {
     expect(assessTeachingRequest('继续，生成家长反馈', [{ role: 'user', content: original }]).writes)
       .toContain('feedback.draft.create.prepare');
+  });
+
+  it.each([
+    ['新增学生小明，年级高二，小明预交10节课，每次260元', ['students.create.prepare', 'payments.create.prepare']],
+    ['新增学生小明，年级高二，每周六14:00-16:00上课', ['students.create.prepare', 'scheduling.prepare']],
+    ['新增学生小a，年级高二，小a上过3次课', ['students.create.prepare', 'lessons.backfillGroupComplete.prepare']],
+  ])('automatically includes a missing single student as part of the same draft: %s', (message, domains) => {
+    const policy = assessTeachingRequest(message);
+    expect(policy.writes).toEqual(proposals);
+    expect(policy.intakeAuthorization).toEqual({ students: [{ name: message.includes('小a') ? '小a' : '小明', grade: '高二' }], writes: domains });
+    expect(policy.studentCreateAuthorization).toBeUndefined();
+  });
+
+  it('does not expose the complete intake tool through an unrelated generic catalogue', () => {
+    const policy = assessTeachingRequest('麻烦把这些信息处理妥当');
+    expect(scopedTeachingTools(proposals, policy)).toEqual([]);
+    expect(policy.intakeAuthorization).toBeUndefined();
   });
 
   it.each(['再做一次家长反馈，重点说明小a这周的阅读练习', '前面先不管，重新处理张三的家长反馈'])('keeps a new explicit goal separate from a reference-only retry: %s', message => {

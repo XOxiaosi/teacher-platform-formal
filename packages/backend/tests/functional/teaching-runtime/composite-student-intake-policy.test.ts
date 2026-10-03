@@ -117,7 +117,7 @@ describe('explicit composite student intake proposal scope', () => {
   ])('restores the exact proposal scope for a natural retry of an uninterrupted intake: %s', message => {
     const history = [user(original), assistant('当前工具没有 students.create.prepare，无法建档。')];
     expect(assessCompositeStudentIntake(message, history)?.writes).toEqual(allWrites);
-    expect(assessTeachingRequest(message, history).writes).toEqual(allWrites);
+    expect(assessTeachingRequest(message, history).writes).toEqual(['students.intake.prepare']);
     expect(assessCompositeStudentIntake(message, [assistant(original)])).toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe('explicit composite student intake proposal scope', () => {
     const retry = '前面那条信息你再处理一遍';
     const history = [user(original), assistant('没有建档工具。'), user(retry), assistant('只有其他 prepare 工具。')];
     expect(assessCompositeStudentIntake(retry, history)?.writes).toEqual(allWrites);
-    expect(assessTeachingRequest(retry, history).writes).toEqual(allWrites);
+    expect(assessTeachingRequest(retry, history).writes).toEqual(['students.intake.prepare']);
     expect(assessCompositeStudentIntake(retry, [user(base), assistant(original), user(retry), assistant('继续所有操作')])?.writes)
       .toEqual(['students.create.prepare']);
   });

@@ -13,6 +13,8 @@ const READ = /^(?:(?:请|帮我|麻烦|可以帮我)\s*)?(?:先|只|仅)?(?:查|
 const QUESTION = /[？?]|(?:吗|么)\s*[。！!]?$/u;
 const NON_EXECUTING = /(?:只|仅)(?:查|看|核对|读取|读)|(?:不要|不用|不)(?:保存|写入|执行)|假设|举例|示例|比如/u;
 const COMMAND = /^(?:(?:请|麻烦|帮我|替我|给我|直接|现在|马上|我想|我要|我需要)\s*){0,4}(?:新增|新建|添加|创建|登记|加)\s*(10|[2-9]|两|二|三|四|五|六|七|八|九|十)\s*(?:个|名|位)\s*(?:新)?学生(?:档案)?\s*[:：]?\s*/u;
+const SINGLE_COMMAND = /^(?:(?:请|麻烦|帮我|替我|给我|直接|现在|马上|我想|我要|我需要)\s*){0,4}(?:新增|新建|添加|创建|登记|加)\s*(?:一名|一个|一位|1名|1个|1位)?\s*(?:新)?学生(?:档案)?\s*[:：]?\s*/u;
+const SINGLE_GRADE = /(?:小学[一二三四五六]年级|初中[一二三]年级|高中[一二三]年级|初[一二三]年级|高[一二三]年级|初[一二三]|高[一二三]|[一二三四五六七八九]年级)/u;
 const SHARED_GRADE = /(?:年级\s*)?(?:都(?:是)?|均(?:为|是)?)\s*((?:小学[一二三四五六]年级|初中[一二三]年级|高中[一二三]年级|初[一二三]年级|高[一二三]年级|初[一二三]|高[一二三]|[一二三四五六七八九]年级))/u;
 const UNCERTAIN_NAME = /某|待(?:定|补|填|录入|确认|提供|核实)|未(?:定|命名|填|提供|确定)|未知|不详|匿名|无名|名字|姓名|年级|新生|学生|这个|那个|稍后|以后|缺失|不确定|不清楚|不知道/u;
 const COUNT = '[0-9一二两三四五六七八九十百]+';
@@ -21,7 +23,7 @@ const HISTORY = new RegExp(`(?:已(?:经)?\\s*上(?:了|过)?|上了|上过|才�
 const SCHEDULE = /每(?:周|星期)[一二三四五六日天1-7][^\n，。；;]{0,40}(?:上课|课程|排课|排期)|(?:排课|排期|安排[^\n，。；;]{0,80}课)/u;
 const ZERO = /(?:不|零|0|无需|不用|别).{0,4}扣(?:减)?课|只记出勤|只记录出勤|课时.{0,8}(?:不变|为零)/u;
 const NEW_TOPIC = /换个|换一个|另外|另一个|新增|新建|添加|创建|加.{0,6}学生|(?:写|生成).{0,8}(?:反馈|报告)|(?:新增|修改|完成).{0,8}(?:备忘|待办)/u;
-const CONTINUE = /^(?:继续|确认(?:了|完)?|已确认|好(?:的)?|按(?:这个|上面|刚才)|(?:测试)?补充|日期|时间|付款(?:时间|日期)|上课(?:时间|日期)|课次(?:时间|日期)|这(?:两|几)个学生|\d{4}[-/年])/u;
+const CONTINUE = /^(?:继续|修改刚才完整安排[:：]|确认(?:了|完)?|已确认|好(?:的)?|按(?:这个|上面|刚才)|(?:测试)?补充|日期|时间|(?:缴费|付款)(?:时间|日期)|上课(?:时间|日期)|课次(?:时间|日期)|这(?:两|几)个学生|\d{1,4}[-/年月.]|(?:用|选|选择)(?:第[一二三四五六七八九十0-9]+个|\s*(?:编号|ID|id)))/u;
 const SAME_INTAKE_CONTINUE = /^(?:请)?继续(?:刚才|之前|上面)(?:(?:尚未|还未|未)完成的?)?(?:全部|所有|剩余)?事项$/u;
 const SAME_INTAKE_RETRY = /^(?:(?:请|麻烦|帮我)\s*)?(?:(?:把)?(?:前面|刚才|上面|之前)(?:那|这)?(?:一)?条(?:信息|消息|指令)(?:你|请|麻烦你)?(?:再|重新)(?:处理|办理|执行)(?:一遍|一次)?|(?:重新处理|重新办理|重试)(?:刚才|上面|前面|之前)(?:(?:这|那)条(?:信息|消息|指令)|(?:的)?(?:全部|所有)?事项)|再(?:做|试|处理|办理)(?:一遍|一次))$/u;
 const SAVED_REPEAT_GUARD = /^(?:请)?已(?:经)?(?:保存|完成|确认|处理|登记|写入)的(?:请)?(?:不要|不用|无需|别)重复(?:保存|写入|执行|处理|登记|扣课)?$/u;
@@ -53,7 +55,18 @@ function parseStudents(message: string): CompositeStudentIntakePolicy['students'
   if (QUESTION.test(message) || NON_EXECUTING.test(message) || SOURCE.test(message)) return null;
   const text = activeText(message);
   const command = COMMAND.exec(text);
-  if (!command) return null;
+  if (!command) {
+    const single = SINGLE_COMMAND.exec(text);
+    if (!single || !(PAYMENT.test(text) || SCHEDULE.test(text) || HISTORY.test(text))) return null;
+    const rest = text.slice(single[0].length);
+    const grade = SINGLE_GRADE.exec(rest);
+    if (!grade) return null;
+    const name = rest.slice(0, grade.index).trim()
+      .replace(/[，,、\s]*(?:年级\s*(?:是)?\s*[:：]?)?\s*$/u, '')
+      .replace(/^(?:叫|姓名\s*[:：]?)\s*/u, '').trim();
+    if (!/^[\p{Script=Han}A-Za-z·]{1,24}$/u.test(name) || UNCERTAIN_NAME.test(name)) return null;
+    return [{ name, grade: grade[0] }];
+  }
   const rest = text.slice(command[0].length);
   const grade = SHARED_GRADE.exec(rest);
   if (!grade) return null;
@@ -71,7 +84,7 @@ function followup(message: string, students: CompositeStudentIntakePolicy['stude
   if (CONTINUE.test(text) || continuationClauses(text).some(value => SAME_INTAKE_CONTINUE.test(value) || SAME_INTAKE_RETRY.test(value))) return true;
   // A named date answer is sufficient to continue this intake; another child's date is not.
   return students.some(student => text.startsWith(student.name))
-    && /\d{1,4}[-/年月日]|上周|本周|周[一二三四五六日天]/u.test(text);
+    && /\d{1,4}[-/年月日]|上周|本周|周[一二三四五六日天]|(?:用|选|选择)(?:第[一二三四五六七八九十0-9]+个|\s*(?:编号|ID|id))/u.test(text);
 }
 
 function scope(students: CompositeStudentIntakePolicy['students'], messages: string[], source: CompositeStudentIntakePolicy['source']): CompositeStudentIntakePolicy {

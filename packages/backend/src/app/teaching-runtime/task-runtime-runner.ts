@@ -2,6 +2,7 @@ import { registerTeachingProposals } from './teaching-proposals.js';
 import type { ActionTokenSigner } from '../../features/pending-action/index.js';
 import { createHash } from 'node:crypto';
 import { assessTeachingRequest } from './teaching-request-policy.js';
+import { resolveIntakeStudentSelection } from './student-intake-selection.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, ok, type CommonError, type Result } from '@teacher-platform/contracts';
 import {
@@ -398,6 +399,13 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         const message = decryptFieldValue(options.cipher, userTurn.content);
         const history = conversationHistory(snapshot.conversation.turns, userTurn, options.cipher);
         const policy = assessTeachingRequest(message, history);
+        if (policy.intakeAuthorization && userTurn.seq !== null) policy.intakeAuthorization = await resolveIntakeStudentSelection({
+          db, teacherId: input.teacherId, conversationId: snapshot.conversationId,
+          executions: snapshot.conversation.turns.filter(t => t.role === 'user' && t.seq !== null && t.seq < userTurn.seq!
+            && t.executionId).map(t => ({ id: t.executionId!, seq: t.seq! })),
+          turns: snapshot.conversation.turns.filter(t => t.role === 'user' && t.seq !== null && t.seq <= userTurn.seq!)
+            .map(t => ({ role: 'user', seq: t.seq!, createdAt: t.createdAtTs, content: decryptFieldValue(options.cipher, t.content) })),
+          grant: policy.intakeAuthorization, cipher: options.cipher });
         if (policy.reply) {
           // A locally answered turn is absent from DSH persistence. A later
           // explicit continuation must seed a fresh session from platform
@@ -419,7 +427,8 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           teacherServiceQueries ? { teacherServiceQueries } : {});
         if (options.actionTokenSigner) registerTeachingProposals(registry, { getClient, teacherId: input.teacherId,
           conversationId: snapshot.conversationId, signer: options.actionTokenSigner, cipher: options.cipher,
-          taskId: snapshot.id, executionId: execution.id, studentCreateAuthorization: policy.studentCreateAuthorization });
+          taskId: snapshot.id, executionId: execution.id, studentCreateAuthorization: policy.studentCreateAuthorization,
+          intakeAuthorization: policy.intakeAuthorization });
         const preferences = await createTeacherPreferencesService({ getClient, cipher: options.cipher }).get(input.teacherId);
         if (!preferences.ok) return failed(runtimeFailure('教学偏好暂时无法读取，请稍后重试', true));
         if (monitor.lost) return failed(runtimeFailure('教学任务租约已丢失，拒绝启动运行器', false));

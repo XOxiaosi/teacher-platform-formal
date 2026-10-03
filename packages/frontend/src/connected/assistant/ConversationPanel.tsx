@@ -73,6 +73,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   const [workspaceRefreshError, setWorkspaceRefreshError] = useState('');
   const [confirmationStatuses, setConfirmationStatuses] = useState<Record<string, ConfirmationStatus>>({});
   const [confirmationBusy, setConfirmationBusy] = useState<Record<string, boolean>>({});
+  const [confirmationCancelling, setConfirmationCancelling] = useState<Record<string, boolean>>({});
   const [confirmationError, setConfirmationError] = useState<Record<string, string>>({});
   const [confirmationReceipts, setConfirmationReceipts] = useState<Record<string, string>>({});
   const [suggestedDraft, setSuggestedDraft] = useState<{ draft: AssistantDraft; basedOnRequestId: string } | null>(null);
@@ -89,6 +90,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     setWorkspaceRefreshError('');
     setConfirmationStatuses({});
     setConfirmationBusy({});
+    setConfirmationCancelling({});
     setConfirmationError({});
     setSuggestedDraft(null);
     setRequestChangesErrors({});
@@ -151,10 +153,11 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   const finishConfirmation = async (turn: ConfirmationTurnDto, operation: 'confirm' | 'cancel') => {
     const scope = `${teacherId}:${conversationId}`;
     if (pendingConfirmationRequests.current.has(turn.actionId) || conversationScope.current !== scope) return;
-    if (turn.status !== 'pending' || !isConfirmableActionName(turn.actionName)) return;
+    if ((confirmationStatuses[turn.actionId] ?? turn.status) !== 'pending' || !isConfirmableActionName(turn.actionName)) return;
     if (operation === 'confirm' && (!turn.actionToken || !Number.isFinite(Date.parse(turn.expiresAt)) || Date.parse(turn.expiresAt) <= Date.now())) return;
     pendingConfirmationRequests.current.add(turn.actionId);
     setConfirmationBusy(current => ({ ...current, [turn.actionId]: true }));
+    setConfirmationCancelling(current => ({ ...current, [turn.actionId]: operation === 'cancel' }));
     setConfirmationError(current => {
       const { [turn.actionId]: _removed, ...remaining } = current;
       return remaining;
@@ -181,6 +184,23 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
         }
       }
     } catch {
+      if (operation === 'cancel') {
+        try {
+          const current = transport?.pendingActionApi
+            ? await transport.pendingActionApi.get?.({ teacherId, actionId: turn.actionId })
+            : await getPendingAction(teacherId, turn.actionId);
+          if (current && !['pending', 'running'].includes(current.pendingAction.status)) {
+            if (conversationScope.current === scope) {
+              updateConfirmation(turn.actionId, current.pendingAction.status);
+              void session.load();
+              void session.reloadTasks();
+            }
+            return;
+          }
+        } catch {
+          // An uncertain cancellation remains pending until its saved state can be read.
+        }
+      }
       if (conversationScope.current === scope) setConfirmationError(current => ({
         ...current,
         [turn.actionId]: operation === 'confirm' ? '暂时无法确认保存，请重试。' : '暂时无法取消变更，请重试。',
@@ -188,6 +208,10 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     } finally {
       pendingConfirmationRequests.current.delete(turn.actionId);
       if (conversationScope.current === scope) setConfirmationBusy(current => {
+        const { [turn.actionId]: _removed, ...remaining } = current;
+        return remaining;
+      });
+      if (conversationScope.current === scope) setConfirmationCancelling(current => {
         const { [turn.actionId]: _removed, ...remaining } = current;
         return remaining;
       });
@@ -259,7 +283,9 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
             basedOnRequestId: draftBaseline.requestId,
             draft: {
               requestId: crypto.randomUUID(),
-              text: `${turns.length === 1 ? '请修改这项安排：' : '请修改这些安排：'}\n${turns.map(turn => `- ${turn.afterSummary}`).join('\n')}\n\n我的修改是：`,
+              text: turns.length === 1 && turns[0]?.actionName === 'students.intake'
+                ? '修改刚才完整安排：\n'
+                : `${turns.length === 1 ? '请修改这项安排：' : '请修改这些安排：'}\n${turns.map(turn => `- ${turn.afterSummary}`).join('\n')}\n\n我的修改是：`,
             },
           });
         } else {
@@ -293,9 +319,10 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
         <div className="assistant-turns" aria-label="会话内容">{visibleTurns.map(turn =>
           <div key={turn.id} className="assistant-turn-with-process"><TurnContent turn={turn} testOnlyMode={presentationMode === 'formal' && transport?.runtimeAvailability === 'test_only'} demoMode={presentationMode === 'sample' && transport?.runtimeAvailability === 'test_only'}
             confirmation={turn.kind === 'confirmation' ? {
-              status: confirmationStatuses[turn.actionId], busy: confirmationBusy[turn.actionId], modifying: revisionBusyBatchId !== null,
+              status: confirmationStatuses[turn.actionId], busy: confirmationBusy[turn.actionId], modifying: revisionBusyBatchId !== null, cancelling: confirmationCancelling[turn.actionId],
               error: confirmationError[turn.actionId] ?? requestChangesErrors[turn.actionId], receipt: confirmationReceipts[turn.actionId],
               onConfirm: () => { void finishConfirmation(turn, 'confirm'); }, onModify: () => { void requestConfirmationChanges(turn.actionId, [turn]); },
+              onCancel: () => { void finishConfirmation(turn, 'cancel'); },
             } : undefined} /></div>,
         )}</div>
         {liveTail && <div className="assistant-turn assistant-turn-assistant assistant-live-tail" aria-live="polite"><p>{liveTail.content}</p></div>}

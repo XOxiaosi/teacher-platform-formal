@@ -34,6 +34,62 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(parseHostRequest(request)).toEqual(request);
     expect(parseHostRequest({ ...request, tools: [] }).tools).toEqual([]);
   });
+  it('keeps replies concise while asking only the missing business fields together', () => {
+    expect(TEACHING_SYSTEM_PROMPT).toContain('回复直接给结果、缺少的字段或下一步');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不要在正文再抄一遍确认卡');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('一次只问1–3个明确问题');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不复述已明确的整段需求，直接列出缺失问题');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('已有信息不要重复询问');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不能为减少问题而猜付款日、历史日期或实际参加名单');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('以工具实际回执为准');
+  });
+  it('applies the known weekly start default without asking another intake question', () => {
+    expect(TEACHING_SYSTEM_PROMPT).toContain('直接省略startDate，让平台按北京时间建议最近尚未开始的一次并列入确认卡');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不得把周课起始日作为缺失项单独追问');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('此规则同样适用于完整建档安排');
+  });
+  it('reports verified idempotent replay concisely without inventing a double-booking warning', () => {
+    expect(TEACHING_SYSTEM_PROMPT).toContain('先查本轮正式结果或保存回执');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('证实已保存后只答“已保存，未重复记账”及本轮必要余额');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不警告重复保存会生成重复记录或多记一笔，不添加劝阻理由');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不用“落库”等内部词');
+  });
+  it('prepares one complete intake draft with stable references before any formal write', () => {
+    expect(TEACHING_SYSTEM_PROMPT).toContain('只用 students.intake.prepare 整合一张完整确认卡');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('确认前不新增正式学生、不记缴费、不建课、不扣课');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不要先调用 students.create');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('新学生使用本次草稿稳定key关联');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('studentKey引用同一草稿key');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不能要求教师先单独确认建档或缴费');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('每堂历史课实际成员/出勤/扣次以及保存后的课时余额');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('一次排课填写onceSchedule的day/start/end/participants，不得改成周课');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('未要求的部分省略且不追问');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('即使整份草稿只有一名学生，也必须填写historyFormat为小班');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不能只在weeklySchedule或onceSchedule的format中填写');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('多人小班中某一堂只有一人参加仍保持小班');
+    expect(TEACHING_SYSTEM_PROMPT).not.toContain('建档确认保存后重新查询编号');
+    expect(TEACHING_SYSTEM_PROMPT).not.toContain('缴费必须确认保存并重新查余额');
+  });
+  it('asks for the teacher’s explicit choice when queried names are ambiguous', () => {
+    expect(TEACHING_SYSTEM_PROMPT).toContain('让教师明确选择');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不由模型自行选一个studentId');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不把模型选的编号当作教师已选择');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('教师已有明确选择时沿用，不重复询问');
+  });
+  it('numbers same-name candidates in persisted query order instead of trusting assistant-created choices', () => {
+    expect(TEACHING_SYSTEM_PROMPT).toContain('按本轮students.list返回的同名同年级候选原顺序编号1、2');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不得自行重排候选');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('教师回答“用第二个”时，由服务端依据真实持久students.list查询结果绑定');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不依赖助手文本的编号或顺序');
+  });
+  it('accepts the intake proposal but rejects direct composite writes by the model', () => {
+    const parsed = parseHostRequest({ ...request, tools: [{
+      name: 'students.intake.prepare', description: '准备完整安排确认卡', sideEffect: 'create',
+      parameters: { type: 'object', properties: { students: { type: 'array' } }, required: ['students'] },
+    }] });
+    expect(parsed.tools[0]).toMatchObject({ name: 'students.intake.prepare', sideEffect: 'create' });
+    expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0], name: 'students.intake' }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
+  });
   it('accepts the server-scoped direct student creation capability', () => {
     const parsed = parseHostRequest({ ...request, tools: [{
       name: 'students.create', description: '服务端按本轮授权建档', sideEffect: 'create',
@@ -182,6 +238,32 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(teachingSystemPrompt(parsed)).toContain('不是学生事实或业务授权');
     expect(teachingSystemPrompt(parsed)).toContain(JSON.stringify({ background: prefs.background, expression: prefs.expression }));
     expect(() => parseHostRequest({ ...request, teacherPreferences: { ...prefs, teacherId: 'other' } })).toThrow();
-    expect(teachingSystemPrompt({})).toBe(TEACHING_SYSTEM_PROMPT);
+    expect(teachingSystemPrompt({})).toContain(TEACHING_SYSTEM_PROMPT);
+    expect(teachingSystemPrompt({})).not.toContain('以下 JSON 是偏好资料');
+  });
+  it.each(['UTC', 'America/Los_Angeles', 'Asia/Tokyo'])('renders the same full Beijing clock across host timezone %s and UTC day rollover', timezone => {
+    const previous = process.env.TZ;
+    process.env.TZ = timezone;
+    try {
+      const prompt = teachingSystemPrompt({}, new Date('2026-10-02T16:05:06Z'));
+      expect(prompt).toContain('本轮当前北京时间：2026-10-03 00:05:06 Asia/Shanghai');
+      expect(prompt).toBe(teachingSystemPrompt({}, new Date('2026-10-02T09:05:06-07:00')));
+      expect(prompt).toContain('结束时间不晚于此刻才算已结束');
+      expect(prompt).toContain('今天的课如果已经结束，应计入最近的已结束课程');
+      expect(prompt).toContain('不要求教师重报已知事实');
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
+  it.each([
+    ['2026-10-03T07:59:59Z', '2026-10-03 15:59:59'],
+    ['2026-10-03T08:00:00Z', '2026-10-03 16:00:00'],
+    ['2026-10-03T08:00:01Z', '2026-10-03 16:00:01'],
+  ])('exposes seconds before, at and after the Saturday lesson end: %s', (instant, expected) => {
+    const prompt = teachingSystemPrompt({ teacherPreferences: { background: '高二数学', expression: '简短', revision: 1 } }, new Date(instant));
+    expect(prompt).toContain(`本轮当前北京时间：${expected} Asia/Shanghai`);
+    expect(prompt).toContain('尚未到结束时间则不计入，不要仅因日期是今天就排除');
+    expect(prompt).toContain('不是学生事实或业务授权');
   });
 });

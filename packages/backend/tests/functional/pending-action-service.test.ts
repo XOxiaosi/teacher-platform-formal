@@ -79,6 +79,24 @@ beforeEach(async () => {
 });
 
 describe('PendingActionService.createPendingAction', () => {
+  it('retains the complete bounded intake preview without enlarging other action budgets', async () => {
+    const conversation = await createConversation();
+    const service = createService();
+    const expanded = { afterSummary: '完整安排'.repeat(600), parameters: { snapshot: 'x'.repeat(20_000) } };
+    const created = await service.createPendingAction(createInput(conversation.id, {
+      ...expanded, actionName: 'students.intake', toolCallId: 'complete-intake',
+    }));
+    expect(created.ok).toBe(true);
+    if (created.ok) expect(created.value.pendingAction.afterSummary).toBe(expanded.afterSummary);
+    const ordinary = await service.createPendingAction(createInput(conversation.id, { ...expanded, toolCallId: 'ordinary' }));
+    expect(ordinary.ok).toBe(false);
+    for (const oversized of [{ afterSummary: 'x'.repeat(8_001) }, { parameters: { snapshot: 'x'.repeat(65_537) } }]) {
+      expect((await service.createPendingAction(createInput(conversation.id, {
+        actionName: 'students.intake', toolCallId: 'oversized', ...oversized,
+      }))).ok).toBe(false);
+    }
+    expect(await prisma.pendingAction.count()).toBe(1);
+  });
   it('使用数据库可信时间计算 expiresAt，并返回可验证 token', async () => {
     const conversation = await createConversation();
     const before = await databaseNow();

@@ -153,6 +153,17 @@ flowchart LR
 
 ## 目录职责
 
+A08 完整录入与直接回复继续复用现有确认事务，不拆成教师逐项确认：
+
+| 责任 | 实现入口 | 验证 |
+|---|---|---|
+| 请求权限与同名选择 | `app/teaching-runtime/composite-student-intake-policy.ts`、`student-intake-selection.ts`、`task-runtime-runner.ts` | 只继承教师原请求范围；同名序号绑定较早的真实查询；引用、否定、撤销及新请求不能借用旧选择 |
+| 完整草稿 | 同目录 `student-intake-parser.ts`、`student-intake-proposal.ts`、`student-intake-snapshot.ts`、`student-intake-identity.ts` | 字段和授权校验、逐堂余额预览、语义幂等；确认前不写正式资料 |
+| 统一保存 | 同目录 `student-intake-executor.ts`、`student-intake-history.ts`、确认动作注册表 | 一次事务内建档、缴费、排课和扣课；失败回滚，重放不增长；单人明确小班保持原形式 |
+| 教师交互 | `scripts/dsh-teaching-host.ts`、教师端 `connected/assistant/TurnContent.tsx`、`ConversationPanel.tsx`、`confirmation-actions.ts` | 集中补缺、完整卡、全部保存、取消和整卡修改；host协议、IntakeConfirmation及修改跨层测试 |
+
+新增录入文件分别承载参数、授权身份、预览和事务职责，避免扩大原通用提案文件；`student-intake.test.ts` 用隔离PG覆盖实际保存/回滚/幂等，`student-intake-selection.test.ts` 验证可信选择边界。`dsh-host-intake-replies.test.ts` 单独验证真实事件关联后的简短回复、候选保留和历史兼容，避免扩大原协议测试。真实DeepSeek双轮证据与当前交付状态仅记于PROJECT_LOG。
+
 A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 
 - `app/teaching-runtime/communication-proposals.ts` 为F09家长沟通准备带来源的确认提案，`app/confirmation/communication-create-action-executor.ts` 在统一事务中保存来源、沟通明细与审计，不向家长发送消息；对应两项同名测试负责提案、保存和写入后故障回滚，确认接线与重复确认沿用现有助手确认测试。

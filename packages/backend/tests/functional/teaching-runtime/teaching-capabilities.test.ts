@@ -22,6 +22,7 @@ function registeredTools() {
     cipher: createFieldCipherFromEnv(),
     taskId: 'synthetic-task', executionId: 'synthetic-execution',
     studentCreateAuthorization: { name: '合成新生', grade: '初二' },
+    intakeAuthorization: { students: [{ name: '合成新生', grade: '初二' }], writes: ['students.create.prepare'] },
   });
   return { tools: createTeachingQueryTools(registry, 'synthetic-teacher', ['students.create']), registry, getClient };
 }

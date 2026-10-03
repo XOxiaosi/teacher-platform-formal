@@ -1,0 +1,118 @@
+import { createHash } from 'node:crypto';
+import { err, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
+import { parseCreateCandidate } from '../confirmation/teaching-create-actions.js';
+import { parseSharedHistory, type SharedSession } from './shared-historical-completion-snapshot.js';
+
+export const STUDENT_INTAKE_ACTION = 'students.intake' as const;
+export const STUDENT_INTAKE_TOOL = 'students.intake.prepare';
+export const invalidIntake = (message: string) => err(validationError(message, 'parameters'));
+export const plainIntake = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const keys = (v: Record<string, unknown>, allowed: string[]) => Object.keys(v).every(k => allowed.includes(k));
+const text = (v: unknown, max: number): v is string => typeof v === 'string' && Boolean(v.trim()) && v.length <= max;
+export interface StudentIntakeAuthorization { students: Array<{ name: string; grade: string; studentId?: string }>; writes: string[]; }
+export interface IntakeStudent { key: string; name: string; grade: string; studentId?: string; payment?: { paidAt: string; amount: number; units: number }; }
+export interface IntakeWeekly { startDate: string; endDate?: string; weekdays: number[]; start: string; end: string; participants: string[]; format: '一对一' | '小班'; location: string; }
+export interface IntakeOnce { day: string; start: string; end: string; participants: string[]; format: '一对一' | '小班'; location: string; }
+export interface StudentIntakeRequest { students: IntakeStudent[]; weeklySchedule?: IntakeWeekly; onceSchedule?: IntakeOnce; historySessions: SharedSession[]; historyFormat?: '一对一' | '小班'; location: string; note: string; }
+
+export function parseStudentIntake(raw: unknown, now: Date): Result<StudentIntakeRequest, CommonError> {
+  if (!plainIntake(raw) || !keys(raw, ['students', 'weeklySchedule', 'onceSchedule', 'historySessions', 'historyFormat', 'location', 'note'])
+    || !Array.isArray(raw.students) || !raw.students.length || raw.students.length > 10) return invalidIntake('请提供 1 至 10 名学生及完整安排');
+  const students: IntakeStudent[] = [];
+  for (const s of raw.students) {
+    if (!plainIntake(s) || !keys(s, ['key', 'name', 'grade', 'studentId', 'payment']) || !text(s.key, 64)
+      || !/^[\p{L}\p{N}_-]+$/u.test(s.key) || !text(s.name, 80) || !text(s.grade, 40)
+      || s.studentId !== undefined && !text(s.studentId, 128)) return invalidIntake('学生引用、姓名或年级无效');
+    const name = s.name.trim(); const grade = s.grade.trim();
+    if (students.some(p => p.key === s.key || p.name === name && p.grade === grade
+      || s.studentId !== undefined && p.studentId === s.studentId)) return invalidIntake('学生引用或姓名年级重复，请先明确名单');
+    const value: IntakeStudent = { key: s.key, name, grade, ...(s.studentId ? { studentId: String(s.studentId) } : {}) };
+    if (s.payment !== undefined) {
+      const p = s.payment;
+      if (!plainIntake(p) || !keys(p, ['paidAt', 'amount', 'units']) || typeof p.amount !== 'number' || !Number.isFinite(p.amount) || Math.abs(p.amount * 100 - Math.round(p.amount * 100)) > 1e-7
+        || p.amount <= 0 || p.amount > 99_999_999 || !Number.isSafeInteger(p.units) || (p.units as number) <= 0 || (p.units as number) > 2_147_483_647
+        || typeof p.paidAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(p.paidAt)
+        || !Number.isFinite(Date.parse(p.paidAt)) || new Date(`${p.paidAt.slice(0, 10)}T00:00:00Z`).toISOString().slice(0, 10) !== p.paidAt.slice(0, 10)) return invalidIntake('请补全有效的缴费金额、购买次数和带时区付款日期');
+      value.payment = { paidAt: new Date(p.paidAt).toISOString(), amount: p.amount, units: p.units as number };
+    }
+    students.push(value);
+  }
+  const studentKeys = new Set(students.map(s => s.key));
+  if (raw.weeklySchedule !== undefined && raw.onceSchedule !== undefined) return invalidIntake('请明确本次是一次课还是每周课，不能在同一草稿中混合');
+  let weeklySchedule: IntakeWeekly | undefined;
+  if (raw.weeklySchedule !== undefined) {
+    const w = raw.weeklySchedule;
+    if (!plainIntake(w) || !keys(w, ['weekdays', 'start', 'end', 'startDate', 'endDate', 'participants', 'format', 'location'])) return invalidIntake('每周安排字段无效');
+    const parsed = parseCreateCandidate('scheduling.create', { day: w.startDate, start: w.start, end: w.end, location: w.location,
+      participants: w.participants, format: w.format, recurrence: 'weekly', weekdays: w.weekdays, endDate: w.endDate }, now);
+    if (!parsed.ok) return parsed;
+    if (parsed.value.kind !== 'schedule' || parsed.value.recurrence !== 'weekly' || parsed.value.participants.some(k => !studentKeys.has(k))) return invalidIntake('每周名单只能引用本草稿中的学生');
+    const wv = parsed.value;
+    weeklySchedule = { startDate: wv.day, ...(wv.endDate ? { endDate: wv.endDate } : {}), weekdays: wv.weekdays, start: wv.start, end: wv.end,
+      participants: wv.participants, format: wv.format, location: wv.location };
+  }
+  let onceSchedule: IntakeOnce | undefined;
+  if (raw.onceSchedule !== undefined) {
+    const w = raw.onceSchedule;
+    if (!plainIntake(w) || !keys(w, ['day', 'start', 'end', 'participants', 'format', 'location'])) return invalidIntake('一次课程字段无效');
+    const parsed = parseCreateCandidate('scheduling.create', { ...w, recurrence: 'once' }, now);
+    if (!parsed.ok) return parsed;
+    if (parsed.value.kind !== 'schedule' || parsed.value.participants.some(k => !studentKeys.has(k))) return invalidIntake('一次课程只能引用本草稿中的学生');
+    const v = parsed.value;
+    onceSchedule = { day: v.day, start: v.start, end: v.end, participants: v.participants, format: v.format, location: v.location };
+  }
+  let historySessions: SharedSession[] = [];
+  if (raw.historySessions !== undefined) {
+    if (!Array.isArray(raw.historySessions) || !raw.historySessions.length) return invalidIntake('历史课程不得为空');
+    const transformed = [];
+    for (const s of raw.historySessions) {
+      if (!plainIntake(s) || !keys(s, ['day', 'start', 'end', 'attendances']) || !Array.isArray(s.attendances)) return invalidIntake('历史课程格式无效');
+      const attendances = [];
+      for (const a of s.attendances) {
+        if (!plainIntake(a) || !keys(a, ['studentKey', 'status', 'deductionUnits']) || typeof a.studentKey !== 'string' || !studentKeys.has(a.studentKey)) return invalidIntake('历史出勤只能引用本草稿中的实际学生');
+        attendances.push({ studentId: a.studentKey, status: a.status, ...(a.deductionUnits !== undefined ? { deductionUnits: a.deductionUnits } : {}) });
+      }
+      transformed.push({ day: s.day, start: s.start, end: s.end, attendances });
+    }
+    const parsed = parseSharedHistory({ sessions: transformed, location: raw.location, note: raw.note }, now); if (!parsed.ok) return parsed;
+    historySessions = parsed.value.sessions;
+  }
+  if (raw.historyFormat !== undefined && (raw.historyFormat !== '一对一' && raw.historyFormat !== '小班' || !historySessions.length)) return invalidIntake('历史课程形式必须为一对一或小班，并提供对应历史课程');
+  if (raw.historyFormat === '一对一' && historySessions.some(s => s.attendances.length !== 1)) return invalidIntake('一对一历史课程每堂只能有一名实际成员');
+  if (raw.location !== undefined && (typeof raw.location !== 'string' || raw.location.length > 200)
+    || raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > 1000)) return invalidIntake('地点或备注格式无效');
+  return ok({ students: students.sort((a, b) => a.key.localeCompare(b.key)), ...(weeklySchedule ? { weeklySchedule } : {}), ...(onceSchedule ? { onceSchedule } : {}), historySessions,
+    ...(raw.historyFormat !== undefined ? { historyFormat: raw.historyFormat } : {}),
+    location: typeof raw.location === 'string' && raw.location.trim() ? raw.location.trim() : '待补充', note: typeof raw.note === 'string' ? raw.note.trim() : '' });
+}
+
+export function validateStudentIntakeAuthorization(request: StudentIntakeRequest, grant: StudentIntakeAuthorization | undefined): Result<void, CommonError> {
+  if (!grant || !Array.isArray(grant.students) || !Array.isArray(grant.writes) || !grant.writes.includes('students.create.prepare')) return invalidIntake('当前教师消息未授权复合建档');
+  const identities = (students: Array<{ name: string; grade: string }>) => students.map(s => JSON.stringify([s.name.trim(), s.grade.trim()])).sort();
+  if (JSON.stringify(identities(request.students)) !== JSON.stringify(identities(grant.students))) return invalidIntake('草稿学生名单或年级超出教师明确授权');
+  if (grant.students.some(s => s.studentId !== undefined && request.students.find(r => r.name === s.name && r.grade === s.grade)?.studentId !== s.studentId)) return invalidIntake('草稿学生与教师明确选择的档案不符');
+  if (request.students.some(s => s.payment) && !grant.writes.includes('payments.create.prepare')
+    || (request.weeklySchedule || request.onceSchedule) && !grant.writes.includes('scheduling.prepare')
+    || request.historySessions.length && !grant.writes.includes('lessons.backfillGroupComplete.prepare')) return invalidIntake('草稿包含教师未授权的业务安排');
+  if (grant.writes.includes('payments.create.prepare') && !request.students.some(s => s.payment)
+    || grant.writes.includes('scheduling.prepare') && !request.weeklySchedule && !request.onceSchedule
+    || grant.writes.includes('lessons.backfillGroupComplete.prepare') && !request.historySessions.length) return invalidIntake('本次完整安排仍缺缴费、排课或历史课程关键信息，请补齐后再生成最终确认卡');
+  return ok(undefined);
+}
+
+/** Semantic facts locate retries; identity binding remains a separate, mandatory check. */
+export function studentIntakeFacts(teacherId: string, conversationId: string, request: StudentIntakeRequest): string {
+  const identity = (key: string) => { const s = request.students.find(s => s.key === key)!; return JSON.stringify([s.name, s.grade]); };
+  const students = request.students.map(s => ({ identity: identity(s.key), payment: s.payment ?? null })).sort((a, b) => a.identity.localeCompare(b.identity));
+  const weekly = request.weeklySchedule ? { ...request.weeklySchedule, participants: request.weeklySchedule.participants.map(identity).sort() } : null;
+  const once = request.onceSchedule ? { ...request.onceSchedule, participants: request.onceSchedule.participants.map(identity).sort() } : null;
+  const history = request.historySessions.map(s => ({ day: s.day, start: s.start, end: s.end,
+    attendances: s.attendances.map(a => ({ identity: identity(a.studentId), status: a.status, deductionUnits: a.deductionUnits })).sort((a, b) => a.identity.localeCompare(b.identity)) }));
+  const historyFormat = request.historyFormat ?? (request.students.length === 1 ? '一对一' : '小班');
+  return `intake:${createHash('sha256').update(JSON.stringify([teacherId, conversationId, students, weekly, once, history, historyFormat, request.location, request.note])).digest('hex')}`;
+}
+
+export function studentIntakeIntent(teacherId: string, conversationId: string, request: StudentIntakeRequest): string {
+  const identities = request.students.map(s => [s.name, s.grade, s.studentId ?? null]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  return `${studentIntakeFacts(teacherId, conversationId, request)}:${createHash('sha256').update(JSON.stringify(identities)).digest('hex').slice(0, 24)}`;
+}

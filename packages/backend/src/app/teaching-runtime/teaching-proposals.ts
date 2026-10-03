@@ -16,17 +16,19 @@ import { createCommunicationService } from '../../features/student-communication
 import { parseCreateCandidate, type CreateAction } from '../confirmation/teaching-create-actions.js';
 import { registerHistoricalCompletionProposal } from './historical-completion-proposal.js';
 import { registerSharedHistoricalCompletionProposal } from './shared-historical-completion-proposal.js';
+import { registerStudentIntakeProposal } from './student-intake-proposal.js';
 import { registerHistoricalMemberZeroProposal } from './historical-member-zero-proposal.js';
 import { registerLessonActionProposals } from './lesson-action-proposals.js';
 import { registerLessonStatusCorrectionProposal } from './lesson-status-correction-proposal.js';
 import { registerTeachingDataProposals } from './teaching-data-proposals.js';
 import { createStudentDirectCreateUseCase } from './student-direct-create.js';
-import type { ExplicitStudentCreateDetails } from './teaching-request-policy.js';
+import type { ExplicitStudentCreateDetails, TeachingRequestPolicy } from './teaching-request-policy.js';
 
 interface Options {
   getClient: () => Promise<PrismaClient>; teacherId: string; conversationId: string;
   signer: ActionTokenSigner; cipher: FieldCipher;
   taskId?: string; executionId?: string; studentCreateAuthorization?: ExplicitStudentCreateDetails;
+  intakeAuthorization?: TeachingRequestPolicy['intakeAuthorization'];
 }
 
 function createConversationPendingActions(db: PrismaClient, options: Options) {
@@ -67,6 +69,8 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
   }
   registerHistoricalCompletionProposal(registry, options);
   registerSharedHistoricalCompletionProposal(registry, options);
+  if (options.intakeAuthorization) registerStudentIntakeProposal(registry, { ...options,
+    intakeAuthorization: options.intakeAuthorization });
   registerHistoricalMemberZeroProposal(registry, options);
   registerLessonActionProposals(registry, options);
   registerLessonStatusCorrectionProposal(registry, options);

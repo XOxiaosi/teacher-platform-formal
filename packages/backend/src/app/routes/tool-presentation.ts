@@ -29,6 +29,8 @@ const PRESENTATIONS: Record<string, ToolPresentation> = {
   'teacher.help': { displayName: '查看使用帮助', sideEffect: 'read' },
   'students.create': { displayName: '创建学生', sideEffect: 'create' },
   'students.create.prepare': { displayName: '准备登记学生', sideEffect: 'create' },
+  'students.intake': { displayName: '保存完整入学安排', sideEffect: 'create' },
+  'students.intake.prepare': { displayName: '准备完整入学安排', sideEffect: 'create' },
   'scheduling.create': { displayName: '创建日程', sideEffect: 'create' },
   'scheduling.prepare': { displayName: '准备排课安排', sideEffect: 'create' },
   'payments.create': { displayName: '创建缴费记录', sideEffect: 'create' },

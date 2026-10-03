@@ -1,6 +1,6 @@
 /** Current-turn scope. History supplies facts, never permission to revive old writes. */
 import { isTeachingProposal, teachingProposalNames, type TeachingCapabilityDomain } from './teaching-capabilities.js';
-import { assessCompositeStudentIntake } from './composite-student-intake-policy.js';
+import { assessCompositeStudentIntake, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 export interface ExplicitStudentCreateDetails { name: string; grade: string }
@@ -9,6 +9,8 @@ export interface TeachingRequestPolicy {
   writes: readonly string[];
   /** Server-derived only; the model cannot provide or alter this grant. */
   studentCreateAuthorization?: ExplicitStudentCreateDetails;
+  /** Exact user-authored students and domains, bound by the server to one draft. */
+  intakeAuthorization?: Pick<CompositeStudentIntakePolicy, 'students' | 'writes'>;
 }
 const SCOPE_REPLY = '目前我可以帮助管理学生、课程、课时、缴费记录、家长反馈和待办。课件或讲稿生成、通用学科问答、投资建议及通用编程暂不在范围内。本次没有修改教学资料，也没有继续之前的任务。';
 const FOLLOW_UP = /^(?:继续|好的?|对的?|可以|确认|就这样|按这个|还是|改成|改为|补充|时间是|地点是|名单是|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|\d{1,4}[-/:年月])|(?:还是那个孩子)$/u;
@@ -109,7 +111,8 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   if (unsupported(current)) return { reply: SCOPE_REPLY, writes: [] };
   if (/^(?:请|帮我)?(?:算了|先不做|不做了|取消(?:刚才|之前|上面|这个|这项|所有).{0,12}(?:操作|任务|提案|修改)|换个话题|换一个话题)[。！!\s]*$/u.test(current)) return { reply: null, writes: [] };
   const composite = assessCompositeStudentIntake(current, history);
-  if (composite) return { reply: null, writes: composite.writes };
+  if (composite) return { reply: null, writes: ['students.intake.prepare'],
+    intakeAuthorization: { students: composite.students, writes: composite.writes } };
   // A reference-only retry needs a recognized, uninterrupted user goal.
   // Failed inheritance must not fall through to a generic write catalog.
   if (/(?:前面|刚才|上面|之前)(?:那|这)?(?:一)?条(?:信息|消息|指令)(?:你|请|麻烦你)?(?:再|重新)(?:处理|办理|执行)(?:一遍|一次)?(?:吗|么)?(?=$|[，,。；;！!？?“”‘’「」『』\s])|(?:重新处理|重新办理|重试)(?:刚才|上面|前面|之前)(?:(?:这|那)条(?:信息|消息|指令)|(?:的)?(?:全部|所有)?事项)(?:吗|么)?(?=$|[，,。；;！!？?“”‘’「」『』\s])|^(?:(?:请|麻烦|帮我)\s*)?再(?:做|试|处理|办理)(?:一遍|一次)(?:吗|么)?(?=$|[，,。；;！!？?“”‘’「」『』\s])/u.test(current)) {
@@ -240,6 +243,14 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   // match one is not evidence that an existing platform capability is absent.
   const safeActive = active.replace(QUOTED_MATERIAL, ' ').split(/[，,。；;\n]/u)
     .filter(clause => !SOURCE_CLAUSE.test(clause.trim())).join('\n');
+  const intakeDomains = new Set(['payments.create.prepare', 'scheduling.prepare', 'lessons.backfillComplete.prepare']);
+  if (requestedStudentDetails && writes.length > 0 && writes.every(name => intakeDomains.has(name))) {
+    return { reply: null, writes: ['students.intake.prepare'], intakeAuthorization: {
+      students: [requestedStudentDetails],
+      writes: ['students.create.prepare', ...writes.map(name => name === 'lessons.backfillComplete.prepare'
+        ? 'lessons.backfillGroupComplete.prepare' : name)],
+    } };
+  }
   const studentCreateAuthorization = requestedStudentDetails && writes.length === 0 ? requestedStudentDetails : undefined;
   if (studentCreateAuthorization) writes.push('students.create');
   const incompleteStudentCreate = newStudent && !deniedStudentCreate && !batchMemberIntent && !requestedStudentDetails;
@@ -249,6 +260,7 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
     ...(studentCreateAuthorization ? { studentCreateAuthorization } : {}) };
 }
 export function scopedTeachingTools(names: readonly string[], policy: TeachingRequestPolicy): string[] {
-  return names.filter(name => !isTeachingProposal(name) && name !== 'students.create'
-    || policy.writes.includes(name));
+  return names.filter(name => name === 'students.intake.prepare'
+    ? Boolean(policy.intakeAuthorization) && policy.writes.includes(name)
+    : !isTeachingProposal(name) && name !== 'students.create' || policy.writes.includes(name));
 }
