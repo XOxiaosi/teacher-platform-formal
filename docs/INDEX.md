@@ -200,6 +200,8 @@ A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 
 ## 验证入口
 
+DEP-006 本机交付复用A08完整验证源：`scripts/serve-local-desktop.mjs`提供回环生产网页和API，`start-local-desktop.ps1`核对进程与既有数据、独立启动，根cmd/桌面快捷方式打开工作台。`serve-local-desktop.test.mjs`覆盖真实合成HTTP静态资源/二进制/API身份和来源；实际重复启动、错数据目录拒绝与ClawChat回读见唯一日志。ClawChat接入实现与离线回归由`D:/xiaosi/clawchat`管理。
+
 ```sh
 npm run check:governance
 npm run test:governance
