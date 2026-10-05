@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { createDesktopWeb } from './serve-local-desktop.mjs';
 
 test('desktop serves production assets, preserves API bytes and rejects foreign origins', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'teacher-desktop-'));
+  const temporary = mkdtempSync(join(tmpdir(), 'teacher-desktop-'));
+  // Match the real checkout's hidden .codex parent without allowing hidden asset requests.
+  const root = join(temporary, '.codex', 'worktree');
   let web;
   const calls = [];
   const backend = http.createServer((req, res) => {
@@ -27,6 +29,9 @@ test('desktop serves production assets, preserves API bytes and rejects foreign 
       mkdirSync(join(directory, 'assets'), { recursive: true });
       writeFileSync(join(directory, 'index.html'), content);
       writeFileSync(join(directory, 'assets', 'main.js'), `${name}-bundle`);
+      writeFileSync(join(directory, '.env'), 'synthetic-private-file');
+      mkdirSync(join(directory, '.private'));
+      writeFileSync(join(directory, '.private', 'secret'), 'synthetic-private-file');
     }
     await listen(backend);
     const reservation = http.createServer(); await listen(reservation);
@@ -44,6 +49,19 @@ test('desktop serves production assets, preserves API bytes and rejects foreign 
     assert.equal((await request('/admin/')).body.toString(), 'admin-production');
     assert.equal((await request('/assets/main.js')).body.toString(), 'frontend-bundle');
     assert.equal((await request('/admin/assets/main.js')).body.toString(), 'admin-bundle');
+    for (const [path, content] of [['/register', 'teacher-production'], ['/admin/deep', 'admin-production']]) {
+      const response = await request(path);
+      assert.equal(response.status, 200);
+      assert.equal(response.body.toString(), content);
+      const head = await request(path, { method: 'HEAD' });
+      assert.equal(head.status, 200);
+      assert.equal(head.body.length, 0);
+    }
+    for (const path of ['/.env', '/admin/.env', '/.private/secret', '/admin/.private/secret', '/%2eenv', '/admin/%2eenv', '/%2eprivate/secret', '/admin/%2eprivate/secret']) {
+      const response = await request(path);
+      assert.equal(response.status, 404);
+      assert.notEqual(response.body.toString(), 'synthetic-private-file');
+    }
     for (const path of ['/preview.html', '/@vite/client', '/assets/missing.js', '/package.json', '/%2e%2e/package.json']) assert.equal((await request(path)).status, 404);
     assert.equal((await request('/', { method: 'HEAD' })).body.length, 0);
     const body = Buffer.from([0, 255, 1, 128]);
@@ -63,6 +81,6 @@ test('desktop serves production assets, preserves API bytes and rejects foreign 
   } finally {
     if (web?.listening) await close(web);
     if (backend.listening) await close(backend);
-    rmSync(root, { recursive: true, force: true });
+    rmSync(temporary, { recursive: true, force: true });
   }
 });

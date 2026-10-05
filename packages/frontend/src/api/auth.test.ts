@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, authRequest, apiRequest, onSessionExpired } from './client';
-import { acceptInvitation, login, logout, me, updateDisplayName } from './auth';
+import { acceptInvitation, login, logout, me, register, updateDisplayName } from './auth';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -16,6 +16,26 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('auth api', () => {
+  it('register 提交姓名、邮箱和密码，使用会话 cookie 且不携带邀请或激活码', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ ok: true, data: null }, 201));
+
+    await register({ email: 'new@example.com', displayName: '新老师', password: 'password123' });
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ email: 'new@example.com', displayName: '新老师', password: 'password123' }),
+    });
+  });
+
+  it('register 保留重复邮箱的业务错误供表单提示', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ ok: false, error: { code: 'CONFLICT', message: '该邮箱已注册，请直接登录。' } }, 409));
+
+    await expect(register({ email: 'used@example.com', displayName: '老师', password: 'password123' }))
+      .rejects.toMatchObject({ name: 'ApiError', status: 409, message: '该邮箱已注册，请直接登录。' });
+  });
+
   it('acceptInvitation 打邀请接受接口且不带邮箱', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ ok: true, data: null }, 201));
 

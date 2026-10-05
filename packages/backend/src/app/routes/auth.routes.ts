@@ -78,9 +78,9 @@ function readStringBody(body: unknown, key: string): string | undefined {
 export interface AuthRouterOptions {
   /** 登录失败锁定限流器（P1，t38 §2.4）；缺省不启用锁定（向后兼容） */
   loginLimiter?: RateLimiter;
-  /** 邀请接受限流器（沿用旧配置名，避免装配层失配）；缺省不启用（直连路由测试可注入）。 */
+  /** 自助注册与邀请接受共用限流器；缺省不启用（直连路由测试可注入）。 */
   registerLimiter?: RateLimiter;
-  /** 邀请接受限流配置（配置名沿用既有环境变量，避免无关迁移）。 */
+  /** 注册与邀请接受限流配置（沿用既有环境变量）。 */
   registerLimitConfig?: RegisterRateLimitConfig;
 }
 
@@ -90,21 +90,43 @@ export function createAuthRouter(authService: AuthService, options: AuthRouterOp
   const loginLockout = options.loginLimiter
     ? createLoginLockoutMiddleware({ limiter: options.loginLimiter })
     : null;
-  // 邀请接受限流中间件（handler 之前：成功/失败请求一律计数）；缺省不启用。
-  const invitationAcceptLimit = options.registerLimiter
+  // handler 之前执行：自助注册和邀请接受的成功/失败请求一律计数。
+  const registrationLimit = options.registerLimiter
     ? createRegisterRateLimitMiddleware({
         limiter: options.registerLimiter,
         ...(options.registerLimitConfig ? { config: options.registerLimitConfig } : {}),
       })
     : null;
 
-  // 公开自注册显式 404：阻断后续业务 guard 把未命中请求改写为 401；这里不调用任何认证服务。
-  router.post('/auth/register', (_req, res) => {
-    res.status(404).json({ ok: false, error: { code: 'NOT_FOUND', message: '资源不存在' } });
+  // POST /api/v1/auth/register → 201 + Set-Cookie sessionToken
+  router.post('/auth/register', registrationLimit ?? ((_req, _res, next) => next()), async (req, res) => {
+    const body: unknown = req.body;
+    if (typeof body !== 'object' || body === null || Array.isArray(body)
+      || Object.keys(body).some((key) => !['email', 'password', 'displayName'].includes(key))) {
+      sendAuthError(res, validationError('请求体仅允许 email/password/displayName', 'body'));
+      return;
+    }
+    const email = readStringBody(body, 'email');
+    const password = readStringBody(body, 'password');
+    const displayName = readStringBody(body, 'displayName');
+    if (email === undefined || password === undefined || displayName === undefined) {
+      sendAuthError(res, validationError('请求体必须包含 email/password/displayName 字符串', 'body'));
+      return;
+    }
+    const result = await authService.register({ email, password, displayName });
+    if (!result.ok) {
+      sendAuthError(res, result.error);
+      return;
+    }
+    setSessionCookie(res, result.value.token);
+    res.status(201).json({
+      ok: true,
+      data: { teacher: result.value.teacher, expiresAtTs: result.value.expiresAtTs },
+    });
   });
 
   // POST /api/v1/auth/invitations/accept → 201 + Set-Cookie sessionToken
-  router.post('/auth/invitations/accept', invitationAcceptLimit ?? ((_req, _res, next) => next()), async (req, res) => {
+  router.post('/auth/invitations/accept', registrationLimit ?? ((_req, _res, next) => next()), async (req, res) => {
     const token = readStringBody(req.body, 'token');
     const password = readStringBody(req.body, 'password');
     const displayName = readStringBody(req.body, 'displayName');

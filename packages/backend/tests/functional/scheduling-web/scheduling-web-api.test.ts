@@ -240,18 +240,29 @@ describe('Scheduling Web persistent bridge', () => {
   it('moves one materialized anchor exactly once and updates its fields and participants at T', async () => {
     const first = await prisma.student.create({ data: { teacherId: teacherA, name: '改期甲', grade: '初二' } });
     const second = await prisma.student.create({ data: { teacherId: teacherA, name: '改期乙', grade: '初二' } });
-    const created = await command(cookieA, { clientRequestId: 'anchor-source', kind: 'save-rule', rule: rule(first.id, { start: '13:00', end: '14:00' }) });
+    const state = await request(app).get('/api/v1/scheduling-web/state').set('Cookie', cookieA);
+    expect(state.status).toBe(200);
+    const serverNow = new Date(state.body.data.refreshedAt);
+    // Membership additions require an unstarted anchor; choose a future Monday from server time.
+    const monday = new Date(serverNow.getTime() + 8 * 3600_000);
+    monday.setUTCHours(0, 0, 0, 0);
+    monday.setUTCDate(monday.getUTCDate() + (8 - monday.getUTCDay()) % 7 + 7);
+    const sourceDay = monday.toISOString().slice(0, 10);
+    monday.setUTCDate(monday.getUTCDate() + 7);
+    const targetDay = monday.toISOString().slice(0, 10);
+    expect(new Date(`${sourceDay}T13:00:00+08:00`) > serverNow).toBe(true);
+    const created = await command(cookieA, { clientRequestId: 'anchor-source', kind: 'save-rule', rule: rule(first.id, { startDate: sourceDay, start: '13:00', end: '14:00' }) });
     const source = created.body.data.recurrenceRules[0];
-    const materialized = await command(cookieA, { clientRequestId: 'anchor-materialize', kind: 'save-schedule', before: projected(source, '2026-10-05'), schedule: projected(source, '2026-10-05') });
+    const materialized = await command(cookieA, { clientRequestId: 'anchor-materialize', kind: 'save-schedule', before: projected(source, sourceDay), schedule: projected(source, sourceDay) });
     expect(materialized.status).toBe(200);
     const anchor = materialized.body.data.schedules[0];
-    const replacementRule = rule(first.id, { startDate: '2026-10-12', start: '15:00', end: '16:30', location: '二楼 B', participants: [first.id, second.id], format: '小班', note: '仅改这一期后续规则' });
-    const replaced = await command(cookieA, { clientRequestId: 'anchor-forward', kind: 'replace-rule', ruleId: source.id, from: '2026-10-05', expectedUpdatedAt: source.updatedAt, rule: replacementRule });
-    expect(replaced.status).toBe(200);
+    const replacementRule = rule(first.id, { startDate: targetDay, start: '15:00', end: '16:30', location: '二楼 B', participants: [first.id, second.id], format: '小班', note: '仅改这一期后续规则' });
+    const replaced = await command(cookieA, { clientRequestId: 'anchor-forward', kind: 'replace-rule', ruleId: source.id, from: sourceDay, expectedUpdatedAt: source.updatedAt, rule: replacementRule });
+    expect(replaced.status, JSON.stringify(replaced.body)).toBe(200);
     const newRule = replaced.body.data.recurrenceRules.find((item: any) => item.id !== source.id);
     const moved = replaced.body.data.schedules.find((item: any) => item.id === anchor.id);
-    expect(moved).toMatchObject({ id: anchor.id, day: '2026-10-12', start: '15:00', end: '16:30', location: '二楼 B', participants: [first.id, second.id], format: '小班', note: '仅改这一期后续规则', status: '已排期', recurrenceRuleId: newRule.id, recurrenceDay: '2026-10-12' });
-    expect(replaced.body.data.schedules.filter((item: any) => item.recurrenceRuleId === newRule.id && item.recurrenceDay === '2026-10-12')).toHaveLength(1);
+    expect(moved).toMatchObject({ id: anchor.id, day: targetDay, start: '15:00', end: '16:30', location: '二楼 B', participants: [first.id, second.id], format: '小班', note: '仅改这一期后续规则', status: '已排期', recurrenceRuleId: newRule.id, recurrenceDay: targetDay });
+    expect(replaced.body.data.schedules.filter((item: any) => item.recurrenceRuleId === newRule.id && item.recurrenceDay === targetDay)).toHaveLength(1);
     expect(await prisma.scheduleParticipant.count({ where: { scheduleId: anchor.id } })).toBe(2);
   });
 

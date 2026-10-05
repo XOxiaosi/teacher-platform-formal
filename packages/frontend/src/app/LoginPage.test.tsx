@@ -29,5 +29,7 @@ describe('local initial login', () => {
     render(<LoginPage onRetry={vi.fn()} />);
     expect(screen.getByLabelText('邮箱')).toHaveAttribute('type','email');
     expect(screen.queryByLabelText('账号或邮箱')).toBeNull();
+    expect(screen.getByRole('link', { name: '注册账号' })).toHaveAttribute('href', '/register');
+    expect(screen.queryByText(/仅限受邀教师|不开放公共注册/)).not.toBeInTheDocument();
   });
 });

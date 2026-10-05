@@ -136,23 +136,23 @@ describe('historical completion and recurring membership', () => {
     const state = await request(app).get('/api/v1/scheduling-web/state').set('Cookie', cookie);
     const serverNow = new Date(state.body.data.refreshedAt);
     const local = (value: Date) => new Date(value.getTime() + 8 * 3600_000).toISOString();
-    const today = local(serverNow).slice(0, 10);
+    // Noon on an adjacent day never overlaps the rule's midnight/23:00 slots,
+    // including when the test runs near midnight. Keep nominal and actual time on opposite sides of now.
+    const nominalDay = local(new Date(serverNow.getTime() + (unstarted ? 0 : 1) * 86400_000)).slice(0, 10);
+    const actualDay = local(new Date(serverNow.getTime() + (unstarted ? 1 : -1) * 86400_000)).slice(0, 10);
     const nominal = unstarted ? { start: '00:00', end: '00:30' } : { start: '23:00', end: '23:30' };
-    const inputRule = { ...fields([a.id]), ...nominal, startDate: today, weekdays: [1, 2, 3, 4, 5, 6, 7] };
+    const inputRule = { ...fields([a.id]), ...nominal, startDate: nominalDay, weekdays: [1, 2, 3, 4, 5, 6, 7] };
     const created = await command({ kind: 'save-rule', clientRequestId: 'member-actual-rule', rule: inputRule });
     expect(created.status).toBe(200); const rule = created.body.data.recurrenceRules[0];
-    let actualStart = new Date(serverNow.getTime() + (unstarted ? 2 : -2) * 3600_000);
-    let actualEnd = new Date(actualStart.getTime() + 15 * 60_000);
-    if (local(actualEnd).slice(0, 10) !== local(actualStart).slice(0, 10)) {
-      actualStart = new Date(`${local(actualStart).slice(0, 10)}T12:00:00+08:00`);
-      if (unstarted) actualStart = new Date(actualStart.getTime() + 86400_000);
-      actualEnd = new Date(actualStart.getTime() + 15 * 60_000);
-    }
-    const before = { ...fields([a.id], today), ...nominal, id: `${rule.id}@${today}`, version: rule.version };
+    const actualStart = new Date(`${actualDay}T12:00:00+08:00`);
+    const actualEnd = new Date(actualStart.getTime() + 15 * 60_000);
+    expect(new Date(`${nominalDay}T${nominal.start}:00+08:00`) <= serverNow).toBe(unstarted);
+    expect(actualStart > serverNow).toBe(unstarted);
+    const before = { ...fields([a.id], nominalDay), ...nominal, id: `${rule.id}@${nominalDay}`, version: rule.version };
     const edited = await command({ kind: 'save-schedule', clientRequestId: 'member-actual-exception', before, schedule: { ...before, day: local(actualStart).slice(0, 10), start: local(actualStart).slice(11, 16), end: local(actualEnd).slice(11, 16), location: '独立改期地点', note: '保留例外', format: '一对一' } });
-    expect(edited.status).toBe(200); const exception = edited.body.data.schedules[0];
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200); const exception = edited.body.data.schedules[0];
     const storedBefore = await prisma.schedule.findUniqueOrThrow({ where: { id: exception.id } });
-    const changed = await command({ kind: 'replace-rule', clientRequestId: 'member-actual-add', ruleId: rule.id, from: today, expectedUpdatedAt: rule.version, rule: { ...inputRule, participants: [a.id, b.id] } });
+    const changed = await command({ kind: 'replace-rule', clientRequestId: 'member-actual-add', ruleId: rule.id, from: nominalDay, expectedUpdatedAt: rule.version, rule: { ...inputRule, participants: [a.id, b.id] } });
     expect(changed.status).toBe(unstarted ? 200 : 400);
     const storedAfter = await prisma.schedule.findUniqueOrThrow({ where: { id: exception.id }, include: { participants: true } });
     expect(storedAfter.scheduledStartTs).toEqual(storedBefore.scheduledStartTs);

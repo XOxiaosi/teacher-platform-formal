@@ -1,8 +1,8 @@
 /**
  * 测试专用邀请构造器。
  *
- * 只位于 tests/ 下，生产代码绝不导出/装配等价的免邀请注册入口。它直接写入 tokenHash，
- * 让跨域测试能获得真实会话而不重新开放 /auth/register。
+ * 只位于 tests/ 下，直接写入合成邀请的 tokenHash；
+ * 让跨域测试继续验证邀请接受链路，不借用真实邀请或账号。
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';

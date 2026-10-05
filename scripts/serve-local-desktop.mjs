@@ -57,8 +57,10 @@ export function createDesktopWeb({ projectRoot = root, port = 7513, backendPort 
   app.use(express.static(frontend, staticOptions));
   app.use((req, res) => {
     // Only extension-free navigation gets the SPA; missing bundles/files stay 404.
-    if (req.path.includes('.') || req.path.includes('\\') || req.path.startsWith('/@')) { res.status(404).end(); return; }
-    res.sendFile(resolve(req.path.startsWith('/admin/') ? admin : frontend, 'index.html'));
+    const path = decodeURIComponent(req.path);
+    if (path.includes('.') || path.includes('\\') || path.startsWith('/@')) { res.status(404).end(); return; }
+    // The trusted root may live under .codex; only the relative index.html is eligible.
+    res.sendFile('index.html', { root: path.startsWith('/admin/') ? admin : frontend });
   });
   app.use((_error, _req, res, _next) => { if (!res.headersSent) res.status(400).end(); else res.destroy(); });
   return app;

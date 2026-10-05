@@ -1,5 +1,5 @@
 /**
- * P7/T-014 认证领域服务：邀请接受 / 登录 / 登出 / me / session 校验
+ * 认证领域服务：自助注册 / 邀请接受 / 登录 / 登出 / me / session 校验
  *
  * - 密码哈希：node:crypto scrypt + 随机盐 + timingSafeEqual 比对（不引入 bcrypt 等新依赖）。
  * - session：token = randomBytes(32).toString('base64url')，只把 sha256(token) 落库；
@@ -17,7 +17,9 @@ import type { TrustedClock } from '../../shared/trusted-clock/index.js';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 天
 const DEFAULT_DATABASE_NAME = 'teacher_platform';
 const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
 const MAX_DISPLAY_NAME_LENGTH = 80;
+const MAX_EMAIL_LENGTH = 254;
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_SALT_BYTES = 16;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -77,6 +79,11 @@ export interface AuthSessionData {
 }
 
 export interface AuthService {
+  register(input: {
+    email: string;
+    password: string;
+    displayName: string;
+  }): Promise<Result<AuthSessionData, CommonError>>;
   acceptInvitation(input: {
     token: string;
     password: string;
@@ -145,6 +152,53 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   }
 
   return {
+    async register(input) {
+      if (typeof input !== 'object' || input === null || Array.isArray(input)
+        || Object.keys(input).some((key) => !['email', 'password', 'displayName'].includes(key))) {
+        return err(validationError('请求体仅允许 email/password/displayName', 'body'));
+      }
+      if (typeof input.email !== 'string') return err(validationError('邮箱必须是字符串', 'email'));
+      const email = input.email.trim().toLowerCase();
+      if (email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email)) {
+        return err(validationError(`邮箱格式不正确或超过 ${MAX_EMAIL_LENGTH} 个字符`, 'email'));
+      }
+      if (typeof input.password !== 'string' || input.password.length < MIN_PASSWORD_LENGTH
+        || input.password.length > MAX_PASSWORD_LENGTH) {
+        return err(validationError(`密码长度须为 ${MIN_PASSWORD_LENGTH}–${MAX_PASSWORD_LENGTH} 位`, 'password'));
+      }
+      if (typeof input.displayName !== 'string') return err(validationError('昵称必须是字符串', 'displayName'));
+      const displayName = input.displayName.trim();
+      if (!displayName || Array.from(displayName).length > MAX_DISPLAY_NAME_LENGTH) {
+        return err(validationError(`昵称须为 1–${MAX_DISPLAY_NAME_LENGTH} 个字符`, 'displayName'));
+      }
+
+      try {
+        const passwordHash = hashPassword(input.password);
+        // 邮箱唯一索引是并发建号的闸门；教师与会话必须同事务成功，不能留下半注册账号。
+        const result = await (prisma as PrismaClient).$transaction(async (tx) => {
+          const teacher = await tx.teacherRegistry.create({
+            data: { email, passwordHash, displayName, databaseName: DEFAULT_DATABASE_NAME, status: 'active' },
+          });
+          const session = await issueSession(tx, teacher.id);
+          if (!session.ok) throw new Error('SESSION_ISSUE_FAILED');
+          return { teacher, session: session.value };
+        });
+        return ok({
+          teacher: toTeacherData(result.teacher),
+          token: result.session.token,
+          expiresAtTs: result.session.expiresAtTs,
+        });
+      } catch (error) {
+        const target = typeof error === 'object' && error !== null
+          ? (error as { meta?: { target?: unknown } }).meta?.target : undefined;
+        if (isUniqueViolation(error) && Array.isArray(target) && target.includes('email')) {
+          return err({ code: 'VERSION_CONFLICT', message: '该邮箱已注册，请登录或使用其他邮箱', field: 'email' });
+        }
+        // 不回传数据库、密码或会话异常细节。
+        return err(internalError('注册失败，请稍后重试'));
+      }
+    },
+
     async acceptInvitation(input) {
       if (typeof input.token !== 'string' || input.token.length < 20) {
         return err(permissionDenied('邀请无效、已失效或已被使用'));

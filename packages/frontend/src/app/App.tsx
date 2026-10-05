@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth, TeacherProvider } from './teacher-context';
 import { LoginPage } from './LoginPage';
+import { RegisterPage } from './RegisterPage';
 import { AcceptInvitationPage } from './AcceptInvitationPage';
 import { ConnectedWorkspace } from '../connected/ConnectedWorkspace';
 import './auth-shell.css';
@@ -10,21 +11,25 @@ export function App() { return <TeacherProvider><DesktopNetworkNotice /><AuthGat
 
 function AuthGate() {
   const auth = useAuth();
-  const [isInvitationRoute, setIsInvitationRoute] = useState(isAcceptInvitationRoute);
+  const [publicRoute, setPublicRoute] = useState(currentPublicRoute);
   useEffect(() => {
-    const syncRoute = () => setIsInvitationRoute(isAcceptInvitationRoute());
+    const syncRoute = () => setPublicRoute(currentPublicRoute());
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
     return () => { window.removeEventListener('popstate', syncRoute); window.removeEventListener('hashchange', syncRoute); };
   }, []);
-  if (isInvitationRoute) {
+  if (publicRoute === '/accept-invitation') {
     return <AcceptInvitationPage onAccepted={async () => { await auth.refresh(); window.history.replaceState(null, '', '/'); window.dispatchEvent(new PopStateEvent('popstate')); }} />;
   }
   if (auth.status === 'loading') return <main className="auth-shell auth-state" aria-live="polite"><p>正在恢复登录状态…</p></main>;
+  if (publicRoute === '/register') {
+    return <RegisterPage currentAccount={auth.status === 'authed' ? { displayName: auth.displayName ?? '当前账号', email: auth.email ?? '' } : undefined}
+      onRegistered={async () => { await auth.refresh(); window.history.replaceState(null, '', '/#/agent'); window.dispatchEvent(new PopStateEvent('popstate')); }} />;
+  }
   if (auth.status === 'anon') return <LoginPage error={auth.error} onRetry={auth.refresh} />;
   return <ConnectedWorkspace key={auth.teacherId} />;
 }
 
-function isAcceptInvitationRoute() {
-  return window.location.pathname.replace(/\/$/, '') === '/accept-invitation';
+function currentPublicRoute() {
+  return window.location.pathname.replace(/\/$/, '');
 }

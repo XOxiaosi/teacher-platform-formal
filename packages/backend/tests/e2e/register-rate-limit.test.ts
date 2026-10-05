@@ -9,7 +9,7 @@ import { seedInvitation } from '../helpers/invitations.js';
 /**
  * 邀请接受限流（P17 契约 t3/t4，reports/security/register-rate-limit-fix-contract.md §5 测试矩阵 M1–M5）：
  * - M1 限额内邀请接受成功（默认 20/1h，env 默认值语义 M6 合并）
- * - M2 超限 429：精确信封 {ok:false,error:{code:'RATE_LIMITED',message:'邀请接受请求过于频繁，请稍后重试',field:'rate'}} + Retry-After≥1 + 无 Set-Cookie
+ * - M2 超限 429：精确信封 {ok:false,error:{code:'RATE_LIMITED',message:'注册或邀请接受请求过于频繁，请稍后重试',field:'rate'}} + Retry-After≥1 + 无 Set-Cookie
  * - M3 失败请求（400 校验失败）也计数（中间件在 handler 前）
  * - M4 键隔离：register:ip:* 与 login:* 互不影响（注册 429 后 login 仍 401）
  * - M5 429 请求不落库（TeacherRegistry/SessionStore 零写入）
@@ -102,7 +102,7 @@ describe('邀请接受限流：超限 429（注入 max=2, windowMs=3600000）', 
     expect(third.status).toBe(429);
     expect(third.body).toEqual({
       ok: false,
-      error: { code: 'RATE_LIMITED', message: '邀请接受请求过于频繁，请稍后重试', field: 'rate' },
+      error: { code: 'RATE_LIMITED', message: '注册或邀请接受请求过于频繁，请稍后重试', field: 'rate' },
     });
     expect(Number(third.headers['retry-after'])).toBeGreaterThanOrEqual(1);
     expect(third.headers['set-cookie']).toBeUndefined();
@@ -122,7 +122,7 @@ describe('邀请接受限流：超限 429（注入 max=2, windowMs=3600000）', 
     expect(valid.status).toBe(429);
     expect(valid.body).toEqual({
       ok: false,
-      error: { code: 'RATE_LIMITED', message: '邀请接受请求过于频繁，请稍后重试', field: 'rate' },
+      error: { code: 'RATE_LIMITED', message: '注册或邀请接受请求过于频繁，请稍后重试', field: 'rate' },
     });
   });
 

@@ -19,9 +19,51 @@ const demoMe: MeData = { id: 'teacher-1', email: 'teacher@example.com', displayN
 
 beforeEach(() => {
   vi.resetAllMocks();
+  window.history.replaceState(null, '', '/');
 });
 
 describe('认证壳', () => {
+  it('注册路由等待会话恢复，不在已有会话未知时开放注册表单', async () => {
+    window.history.replaceState(null, '', '/register/');
+    let resolveMe!: (value: MeData | null) => void;
+    vi.mocked(authApi.me).mockReturnValue(new Promise<MeData | null>(resolve => { resolveMe = resolve; }));
+    render(<App />);
+    expect(screen.getByText('正在恢复登录状态…')).toBeInTheDocument();
+    expect(screen.queryByLabelText('确认密码')).not.toBeInTheDocument();
+    resolveMe(null);
+    expect(await screen.findByRole('heading', { name: '注册教师账号' })).toBeInTheDocument();
+  });
+
+  it('注册成功重新回读身份并进入助手工作台路由', async () => {
+    window.history.replaceState(null, '', '/register');
+    vi.mocked(authApi.me).mockResolvedValueOnce(null).mockResolvedValue(demoMe);
+    vi.mocked(authApi.register).mockResolvedValue(undefined);
+    render(<App />);
+    await screen.findByRole('heading', { name: '注册教师账号' });
+    fireEvent.change(screen.getByLabelText('姓名'), { target: { value: ' 张老师 ' } });
+    fireEvent.change(screen.getByLabelText('邮箱'), { target: { value: 'teacher@example.com' } });
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'password123' } });
+    fireEvent.change(screen.getByLabelText('确认密码'), { target: { value: 'password123' } });
+    fireEvent.click(screen.getByRole('button', { name: '注册并进入工作台' }));
+    expect(await screen.findByRole('heading', { name: '欢迎回来，张老师' })).toBeInTheDocument();
+    expect(authApi.register).toHaveBeenCalledWith({ email: 'teacher@example.com', displayName: '张老师', password: 'password123' });
+    expect(authApi.me).toHaveBeenCalledTimes(2);
+    expect(window.location.pathname).toBe('/');
+    expect(window.location.hash).toBe('#/agent');
+  });
+
+  it('已登录访问注册路由保留当前身份，不调用注册或退出接口', async () => {
+    window.history.replaceState(null, '', '/register');
+    vi.mocked(authApi.me).mockResolvedValue(demoMe);
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: '你已登录教师工作台' })).toBeInTheDocument();
+    expect(screen.getByText('张老师')).toBeInTheDocument();
+    expect(screen.queryByLabelText('确认密码')).not.toBeInTheDocument();
+    expect(authApi.register).not.toHaveBeenCalled();
+    expect(authApi.logout).not.toHaveBeenCalled();
+    expect(authApi.login).not.toHaveBeenCalled();
+  });
+
   it('邀请接受路由绕过登录页并显示创建账号表单', async () => {
     window.history.replaceState(null, '', '/accept-invitation#token=synthetic-token');
     vi.mocked(authApi.me).mockReturnValue(new Promise<MeData | null>(() => undefined));

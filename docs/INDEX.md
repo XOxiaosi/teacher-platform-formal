@@ -12,6 +12,7 @@
 | 启动、部署和使用导航 | `README.md` | 可执行命令或运行入口改变时 |
 | 需求到代码和验收的定位 | `docs/INDEX.md` | 能力入口或实现归属改变时 |
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
+| 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
 ## 当前结构图
 
@@ -89,6 +90,7 @@ flowchart LR
 | 业务能力 | 需求 | 主要实现入口 | 接口与数据边界 | 主要验收入口 |
 |---|---|---|---|---|
 | 账号、工作空间和多端身份 | F01、F14、F15、F17、F18 | `packages/backend/src/app/middleware/`、`packages/backend/src/app/policies/`、`packages/frontend/src/connected/` | `packages/api-contracts/`、工作空间作用域与鉴权中间件 | 后端 boundary/e2e、教师端 connected 测试 |
+| 自助注册与激活码设计 | REG-001、F01 | `features/auth/index.ts`、`app/routes/auth.routes.ts`、教师端`app/RegisterPage.tsx`、`app/App.tsx`与`api/auth.ts` | `POST /api/v1/auth/register`创建教师身份和会话；激活码仅[交互设计](DESIGN.md)，无代码或数据迁移 | 后端认证/路由/限流回归，教师注册表单/API/路由交互及隔离数据库浏览器验证 |
 | 今日工作台、待核对和每日回顾 | F02、F05、F06、F12 | `packages/backend/src/features/teaching-tasks/`、`features/memos/`、`features/daily-review/`、教师端 connected 页面 | `app/routes/teaching-tasks.routes.ts`、`daily-review.routes.ts` | 对应 functional/routes 测试与教师端交互测试 |
 | 学生档案、长期记录和证据 | F03、F07、F08、F09 | `features/students/`、`features/student-records/`、`app/use-cases/student-profile/` | `students.routes.ts`、`student-records.routes.ts`、`student-timeline.routes.ts` | `tests/functional/students/`、`student-records/`、`student-timeline/` 及 e2e 回读 |
 | 排课、出勤、完课和重复安排 | F04、F11 | `features/scheduling-commands/`、`features/scheduling/`、`features/lessons/`、`app/use-cases/lesson-completion/`、`app/use-cases/lesson-status-fix/`、教师端 `connected/LessonCompletion.tsx` | 网页与助手共用正式排课命令；完课逐人快照与课时账本事务、状态更正复核课次版本和余额快照；Student.ledgerRevision 在余额写事务内串行化并发扣课/购课；`Lesson.billingExempt` 表示零扣课 | `scheduling-command-parity.test.ts`、`lesson-completion.test.ts`、`lesson-status-fix.test.ts`、`lesson-status-correction-api.test.ts`、`lesson-completion-status-roundtrip-review.test.ts`、`lesson-action-proposals.test.ts`、`lesson-status-correction-proposal.test.ts` |

@@ -436,9 +436,9 @@ export function recordLoginResult(
 
 /** 邀请接受限流配置（env 名为兼容旧部署保持不变）。 */
 export interface RegisterRateLimitConfig {
-  /** 每 IP 每窗口最大邀请接受尝试次数，默认 20 */
+  /** 每 IP 每窗口最大注册/邀请接受尝试次数，默认 20 */
   max: number;
-  /** 邀请接受限流窗口（ms），默认 1 小时 */
+  /** 注册/邀请接受限流窗口（ms），默认 1 小时 */
   windowMs: number;
 }
 
@@ -450,7 +450,7 @@ export function parseRegisterRateLimitEnv(env: NodeJS.ProcessEnv = process.env):
 }
 
 /**
- * 邀请接受限流中间件（挂载在 POST /auth/invitations/accept handler 之前）。
+ * 注册与邀请接受限流中间件（挂载在对应公开 handler 之前）。
  *
  * 设计依据：reports/security/register-rate-limit-fix-contract.md（t2/t3 双线交叉印证冻结）
  * - 键 `register:ip:${ip}`（复用 resolveRequestIp；IP 无法解析 → next() 跳过，与 requestKey 同语义）；
@@ -482,7 +482,7 @@ export function createRegisterRateLimitMiddleware(options: {
     }
     const result = await options.limiter.check(key, config.windowMs, config.max);
     if (!result.allowed) {
-      sendRateLimited(res, result.retryAfterMs, '邀请接受请求过于频繁，请稍后重试');
+      sendRateLimited(res, result.retryAfterMs, '注册或邀请接受请求过于频繁，请稍后重试');
       return;
     }
     next();

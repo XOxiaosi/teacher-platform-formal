@@ -20,12 +20,14 @@ function uniqueEmail(prefix = 'auth-flow'): string {
   return `${prefix}-${randomBytes(6).toString('hex')}@example.com`;
 }
 
-describe('邀请制教师认证', () => {
-  it('公开 /auth/register 不存在；接受邀请才可创建账户并签发 cookie', async () => {
-    const closed = await request(app)
+describe('自助注册与邀请教师认证', () => {
+  it('公开注册与接受邀请均可创建账户并签发 cookie', async () => {
+    const registered = await request(app)
       .post('/api/v1/auth/register')
-      .send({ email: uniqueEmail(), password: 'password123', displayName: '不应创建' });
-    expect(closed.status).toBe(404);
+      .send({ email: uniqueEmail(), password: 'password123', displayName: '注册老师' });
+    expect(registered.status).toBe(201);
+    createdTeacherIds.push(registered.body.data.teacher.id);
+    expect(registered.headers['set-cookie'][0]).toContain('sessionToken=');
 
     const email = uniqueEmail();
     const invitation = await seedInvitation(prisma, { email });
