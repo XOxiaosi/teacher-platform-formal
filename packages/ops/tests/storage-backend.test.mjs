@@ -218,17 +218,28 @@ test('s3: 配置缺失 → SAFETY_BLOCK 快速失败（不静默回退本地）'
   assert.throws(() => createS3Storage({ endpoint: 'http://127.0.0.1:9', bucket: 'b' }), /SAFETY_BLOCK/);
 });
 
+function createPagedListServer(totalPages, tokens) {
+  return createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (req.method !== 'GET' || url.pathname !== '/test' || url.searchParams.get('list-type') !== '2' || url.searchParams.get('prefix') !== 'media/') {
+      res.writeHead(404); res.end(); return;
+    }
+    const token = url.searchParams.get('continuation-token');
+    const match = token === null ? null : /^page\+([1-9][0-9]*)\/next=$/.exec(token);
+    if (token !== null && !match) { res.writeHead(400); res.end(); return; }
+    // Request count is observability only: a repeated GET must not consume a page.
+    const page = token === null ? 1 : Number(match[1]) + 1;
+    tokens.push(token);
+    const next = page < totalPages ? `<NextContinuationToken>page+${page}/next=</NextContinuationToken>` : '';
+    res.writeHead(200, { 'Content-Type': 'application/xml' });
+    res.end(`<ListBucketResult><Contents><Key>media/page-${page}.bin</Key></Contents>${next}</ListBucketResult>`);
+  });
+}
+
 for (const totalPages of [100, 101]) {
   test(`s3: 分页 ${totalPages} 页${totalPages === 100 ? '完整返回' : '明确失败而非返回部分清单'}`, { timeout: 5_000 }, async () => {
     const tokens = [];
-    const server = createServer((req, res) => {
-      const url = new URL(req.url, 'http://127.0.0.1');
-      tokens.push(url.searchParams.get('continuation-token'));
-      const page = tokens.length;
-      const next = page < totalPages ? `<NextContinuationToken>page+${page}/next=</NextContinuationToken>` : '';
-      res.writeHead(200, { 'Content-Type': 'application/xml' });
-      res.end(`<ListBucketResult><Contents><Key>media/page-${page}.bin</Key></Contents>${next}</ListBucketResult>`);
-    });
+    const server = createPagedListServer(totalPages, tokens);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     try {
@@ -251,6 +262,24 @@ for (const totalPages of [100, 101]) {
     }
   });
 }
+
+test('s3: 分页 fixture 以 continuation token 定位，同页重放不推进页码', async () => {
+  const tokens = [];
+  const server = createPagedListServer(100, tokens);
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/test`;
+    const url = `${base}?list-type=2&prefix=media%2F&continuation-token=${encodeURIComponent('page+72/next=')}`;
+    const first = await (await fetch(url)).text();
+    const replay = await (await fetch(url)).text();
+    assert.equal(replay, first, '同一个 S3 continuation token 必须返回同一页');
+    assert.match(first, /<Key>media\/page-73\.bin<\/Key>/);
+    assert.match(first, /<NextContinuationToken>page\+73\/next=<\/NextContinuationToken>/);
+  } finally {
+    const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    server.closeAllConnections(); await closed;
+  }
+});
 
 test('s3: 请求超时配置只接受 1–300000 毫秒整数', () => {
   const server = { url: 'http://127.0.0.1:9', bucket: 'test' };

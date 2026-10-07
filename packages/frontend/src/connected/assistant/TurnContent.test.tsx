@@ -17,6 +17,17 @@ const newerActionCases: Array<[string, ConfirmationTurnDto['target']['type'], st
 ];
 
 describe('assistant turn presentation', () => {
+  it('keeps the user message time without repeating it below the assistant response', () => {
+    const createdAt = '2026-10-07T09:00:00Z';
+    const { container } = render(<>
+      <TurnContent turn={{ id: 'u1', conversationId: 'c1', kind: 'user', content: '查询课程', inputSource: 'text', createdAt }} />
+      <TurnContent turn={{ id: 'a1', conversationId: 'c1', kind: 'assistant', content: '课程已查询。', references: [], createdAt }} />
+    </>);
+    expect(container.querySelector('.assistant-turn-user time')).toHaveAttribute('dateTime', createdAt);
+    expect(container.querySelector('.assistant-turn-assistant time')).toBeNull();
+    expect(container.querySelectorAll('time')).toHaveLength(1);
+  });
+
   it('renders headings and tables instead of exposing markdown markers', () => {
     render(<TurnContent turn={{
       id: 'turn-1', conversationId: 'conversation-1', kind: 'assistant',

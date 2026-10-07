@@ -1,6 +1,6 @@
 /** Current-turn scope. History supplies facts, never permission to revive old writes. */
 import { isTeachingProposal, teachingProposalNames, type TeachingCapabilityDomain } from './teaching-capabilities.js';
-import { assessCompositeStudentIntake, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
+import { assessCompositeStudentIntake, isIntakeExplanationQuestion, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 export interface ExplicitStudentCreateDetails { name: string; grade: string }
@@ -108,11 +108,15 @@ function hasPositiveLessonDeduction(text: string): boolean {
 
 export function assessTeachingRequest(message: string, history: readonly Turn[] = []): TeachingRequestPolicy {
   const current = message.trim();
+  if (isIntakeExplanationQuestion(current)) return { reply: null, writes: [] };
   if (unsupported(current)) return { reply: SCOPE_REPLY, writes: [] };
   if (/^(?:请|帮我)?(?:算了|先不做|不做了|取消(?:刚才|之前|上面|这个|这项|所有).{0,12}(?:操作|任务|提案|修改)|换个话题|换一个话题)[。！!\s]*$/u.test(current)) return { reply: null, writes: [] };
   const composite = assessCompositeStudentIntake(current, history);
   if (composite) return { reply: null, writes: ['students.intake.prepare'],
     intakeAuthorization: { students: composite.students, writes: composite.writes } };
+  // An unbound, subject-free intake retry cannot degrade into a scheduling-only
+  // catalogue after a cancelled, unrelated or untrusted historical request.
+  if (/^(?:(?:请|麻烦|帮我)\s*)?(?:继续|重新)?建档(?:并|和|、|然后)?排课(?:吗|么)?[。！!？?\s]*$/u.test(current)) return { reply: null, writes: [] };
   // A reference-only retry needs a recognized, uninterrupted user goal.
   // Failed inheritance must not fall through to a generic write catalog.
   if (/(?:前面|刚才|上面|之前)(?:那|这)?(?:一)?条(?:信息|消息|指令)(?:你|请|麻烦你)?(?:再|重新)(?:处理|办理|执行)(?:一遍|一次)?(?:吗|么)?(?=$|[，,。；;！!？?“”‘’「」『』\s])|(?:重新处理|重新办理|重试)(?:刚才|上面|前面|之前)(?:(?:这|那)条(?:信息|消息|指令)|(?:的)?(?:全部|所有)?事项)(?:吗|么)?(?=$|[，,。；;！!？?“”‘’「」『』\s])|^(?:(?:请|麻烦|帮我)\s*)?再(?:做|试|处理|办理)(?:一遍|一次)(?:吗|么)?(?=$|[，,。；;！!？?“”‘’「」『』\s])/u.test(current)) {

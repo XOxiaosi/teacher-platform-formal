@@ -6,6 +6,40 @@ const original = '加两个学生一个小a一个小吧，都是高二新生，�
 const proposals = ['students.intake.prepare'];
 
 describe('compound intake reaches the actual scoped host protocol', () => {
+  const singleIntake = '添加第一个学生，测试生，每周日上午十到十二上课，高三学生。';
+  const explanation = '刚才为什么没有直接生成确认卡，是平台限制吗';
+  it.each([singleIntake, '添加一个学生，测试生，每周日上午十到十二上课，高三学生。', '添加学生测试生，高三，每周日上午十到十二上课。'])('retains identity when grade and timetable arrive in different clauses: %s', message => {
+    const policy = assessTeachingRequest(message);
+    expect(policy.intakeAuthorization).toEqual({ students: [{ name: '测试生', grade: '高三' }], writes: ['students.create.prepare', 'scheduling.prepare'] });
+    expect(scopedTeachingTools(['students.list', 'students.create', 'students.intake.prepare'], policy)).toEqual(['students.list', 'students.intake.prepare']);
+  });
+  it('keeps an explanation read-only, then allows explicit same-task restart through that explanation', () => {
+    const history = [{ role: 'user' as const, content: singleIntake }, { role: 'assistant' as const, content: '没有建档工具，尚未保存。' }];
+    expect(assessTeachingRequest(explanation, history).writes).toEqual([]);
+    const policy = assessTeachingRequest('建档排课', [...history, { role: 'user', content: explanation }, { role: 'assistant', content: '可以继续原请求。' }]);
+    expect(policy.intakeAuthorization).toEqual({ students: [{ name: '测试生', grade: '高三' }], writes: ['students.create.prepare', 'scheduling.prepare'] });
+    expect(policy.writes).toEqual(['students.intake.prepare']);
+    const fullHistory = [...history, { role: 'user' as const, content: explanation }, { role: 'assistant' as const, content: '可以继续原请求。' },
+      { role: 'user' as const, content: '建档排课' }, { role: 'assistant' as const, content: '执行失败，未保存。' },
+      { role: 'user' as const, content: '什么情况' }, { role: 'assistant' as const, content: '本次尚未完成。' }];
+    expect(assessTeachingRequest('建档排课', fullHistory).intakeAuthorization).toEqual(policy.intakeAuthorization);
+  });
+  it.each(['取消刚才操作', '只查询课时余额', '新增备忘：联系家长', '给另一个学生排课', '为什么给小明排课失败', '为什么为小明建档失败', '为什么查询余额之后没有确认卡', '假设刚才没有生成确认卡，是平台限制吗'])('does not let an explicit retry cross a revoked or different goal: %s', barrier => {
+    expect(assessTeachingRequest('建档排课', [{ role: 'user', content: singleIntake }, { role: 'user', content: barrier }]).writes).toEqual([]);
+  });
+  it.each([`家长说：${singleIntake}`, `“${singleIntake}”`, `不要${singleIntake}`, '添加第一个学生，测试生，新增第二个学生小明，高三，每周日上课', '添加第一个学生，测试生，高三，小明高一，每周日上课'])('does not promote material, denial or ambiguous identities into intake: %s', original => {
+    expect(assessTeachingRequest(original).intakeAuthorization).toBeUndefined();
+    expect(assessTeachingRequest('建档排课', [{ role: 'user', content: original }, { role: 'user', content: explanation }]).writes).toEqual([]);
+  });
+  it('does not inherit authority from assistant suggestions, stale history, bare acknowledgements or a quoted restart', () => {
+    expect(assessTeachingRequest('建档排课', [{ role: 'assistant', content: singleIntake }]).writes).toEqual([]);
+    expect(assessTeachingRequest('建档排课', [{ role: 'user', content: singleIntake }, ...Array.from({ length: 8 }, () => ({ role: 'user' as const, content: explanation }))]).writes).toEqual([]);
+    expect(assessTeachingRequest('继续', [{ role: 'user', content: singleIntake }, { role: 'user', content: explanation }]).intakeAuthorization).toBeUndefined();
+    for (const message of ['“建档排课”', '家长说建档排课', '建档排课吗？', '不要建档排课', '什么情况', '是平台限制吗']) {
+      expect(assessTeachingRequest(message, [{ role: 'user', content: singleIntake }]).intakeAuthorization).toBeUndefined();
+      expect(assessTeachingRequest(message, [{ role: 'user', content: singleIntake }]).writes).toEqual([]);
+    }
+  });
   it('admits one complete intake proposal and preserves the four requested domains without a direct write', () => {
     const policy = assessTeachingRequest(original);
     expect([...policy.writes].sort()).toEqual([...proposals].sort());

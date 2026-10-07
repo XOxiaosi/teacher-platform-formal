@@ -13,6 +13,9 @@ import { createConfirmPendingActionUseCase } from '../../../src/app/use-cases/co
 import { registerStudentIntakeProposal } from '../../../src/app/teaching-runtime/student-intake-proposal.js';
 import { createStudentIntakeExecutor } from '../../../src/app/teaching-runtime/student-intake-executor.js';
 import { parseStudentIntake, studentIntakeIntent, validateStudentIntakeAuthorization, type StudentIntakeAuthorization } from '../../../src/app/teaching-runtime/student-intake-parser.js';
+import { assessTeachingRequest, scopedTeachingTools } from '../../../src/app/teaching-runtime/teaching-request-policy.js';
+import { registerTeachingProposals } from '../../../src/app/teaching-runtime/teaching-proposals.js';
+import { parseHostRequest } from '../../../../../scripts/dsh-teaching-host.js';
 
 let database: IsolatedPostgres;
 let prisma: PrismaClient;
@@ -29,12 +32,13 @@ const request = () => ({ students: [{ key: 'a', name: '小a', grade: '高二', p
 beforeAll(async () => { database = await createIsolatedPostgres(); prisma = database.prisma; });
 afterAll(async () => { await database?.cleanup(); });
 
-async function setup(authorization: StudentIntakeAuthorization | undefined = grant) {
+async function setup(authorization: StudentIntakeAuthorization | undefined = grant, fullRegistration = false) {
   const teacherId = `intake-${randomUUID()}`;
   const conversation = await createTeachingTaskService({ prisma, cipher, runtimeAvailability: 'test_only' }).createConversation({ teacherId });
   if (!conversation.ok) throw new Error('conversation');
   const registry = createToolRegistry();
-  registerStudentIntakeProposal(registry, { getClient: async () => prisma, teacherId, conversationId: conversation.value.id, signer, cipher, intakeAuthorization: authorization });
+  const register = fullRegistration ? registerTeachingProposals : registerStudentIntakeProposal;
+  register(registry, { getClient: async () => prisma, teacherId, conversationId: conversation.value.id, signer, cipher, intakeAuthorization: authorization });
   const prepare = (args: unknown = request()) => registry.execute('students.intake.prepare', args, { teacherId });
   const preparedInput = async (args?: unknown) => {
     const result = await prepare(args); if (!result.ok) throw new Error(JSON.stringify(result.error));
@@ -59,6 +63,35 @@ async function setup(authorization: StudentIntakeAuthorization | undefined = gra
 }
 
 describe('one atomic student intake confirmation', () => {
+  it('carries the exact ordinal-student request through explanation, scoped host, atomic card confirmation and replay', async () => {
+    const original = '添加第一个学生，测试生，每周日上午十到十二上课，高三学生。';
+    const explanation = '刚才为什么没有直接生成确认卡，是平台限制吗';
+    const history = [{ role: 'user' as const, content: original }, { role: 'assistant' as const, content: '未生成确认卡。' },
+      { role: 'user' as const, content: explanation }, { role: 'assistant' as const, content: '请重试原安排。' }];
+    expect(assessTeachingRequest(explanation, history.slice(0, 2)).writes).toEqual([]);
+    const policy = assessTeachingRequest('建档排课', history);
+    expect(policy.intakeAuthorization).toEqual(assessTeachingRequest(original).intakeAuthorization);
+    expect(policy.intakeAuthorization).toBeDefined();
+    const s = await setup(policy.intakeAuthorization!, true);
+    const names = scopedTeachingTools(s.registry.list().map(tool => tool.name), policy);
+    expect(names).toContain('students.intake.prepare'); expect(names).not.toContain('students.create');
+    const host = parseHostRequest({ sessionId: 'synthetic-intake', executionId: 'synthetic-intake-execution', sessionRoot: process.cwd(), resume: false,
+      message: '建档排课', history, model: 'synthetic-only', budget: { model: 'synthetic-only', version: 1, maxInputTokens: 50000, maxOutputTokens: 1000 },
+      tools: s.registry.list().filter(tool => names.includes(tool.name)) });
+    expect(host.tools.map(tool => tool.name)).toContain('students.intake.prepare');
+    const proposal = { students: [{ key: 'first', name: '测试生', grade: '高三' }],
+      weeklySchedule: { weekdays: [7], start: '10:00', end: '12:00', startDate: '2099-09-06', participants: ['first'] } };
+    const input = await s.preparedInput(proposal);
+    expect(await s.counts()).toEqual(Array(10).fill(0));
+    const saved = await s.confirm().confirm(input); expect(saved.ok, JSON.stringify(saved)).toBe(true);
+    const students = await prisma.student.findMany({ where: { teacherId: s.teacherId } });
+    expect(students).toHaveLength(1); expect(students[0]).toMatchObject({ name: '测试生', grade: '高三' });
+    const rules = await prisma.recurrenceRule.findMany({ where: { teacherId: s.teacherId }, include: { participants: true } });
+    expect(rules).toHaveLength(1); expect(rules[0]).toMatchObject({ weekdays: [7], startTime: '10:00', endTime: '12:00', enabled: true });
+    expect(rules[0]!.participants.map(row => row.studentId)).toEqual([students[0]!.id]);
+    const counts = await s.counts(); expect(await s.confirm().confirm(input)).toEqual(saved); expect(await s.counts()).toEqual(counts);
+    expect(await s.prepare(proposal)).toMatchObject({ ok: true, value: { status: 'already_saved', saved: true } });
+  });
   it('prepares one card with zero business writes, confirms 3 shared courses/5 deductions and reads 7/13, then replays unchanged', async () => {
     const s = await setup(); const input = await s.preparedInput();
     expect(await s.counts()).toEqual(Array(10).fill(0));

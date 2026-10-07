@@ -112,7 +112,8 @@
 .assistant-composer { display: grid; width: min(800px, calc(100% - 48px)); gap: 8px; margin: 0 auto; padding: 12px 0 max(14px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid #eef3f1; background: #fff; }
 .assistant-composer-box { display: grid; gap: 5px; padding: 9px 10px 8px 13px; border: 1px solid #cfded9; border-radius: 20px; background: #fff; box-shadow: 0 4px 16px rgb(23 83 70 / 7%); }
 .assistant-composer textarea { width: 100%; min-height: 54px; max-height: 180px; resize: none; overflow-y: auto; border: 0; background: transparent; padding: 4px 1px; box-shadow: none; line-height: 1.55; }
-.assistant-composer textarea:focus { border: 0; box-shadow: none; }
+.assistant-composer textarea:focus, .assistant-composer textarea:focus-visible { border: 0; box-shadow: none; outline: none; }
+.assistant-composer-box:focus-within { border-color: #77a699; box-shadow: 0 0 0 2px rgb(23 107 91 / 12%), 0 4px 16px rgb(23 83 70 / 7%); }
 .assistant-composer-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .assistant-composer-footer > span, .assistant-hint { color: var(--assistant-muted); font-size: 11px; }
 .assistant-composer-footer button { width: 34px; height: 34px; min-width: 34px; padding: 0; border-radius: 11px; background: var(--assistant-primary); color: #fff; }
