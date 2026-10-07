@@ -58,7 +58,7 @@ export function registerStudentIntakeProposal(registry: ToolRegistry, options: S
     const summary = studentIntakeSummary(parsed.value, snapshot.value);
     const created = await pending.createPendingAction({ teacherId: options.teacherId, conversationId: options.conversationId, toolCallId, actionName: STUDENT_INTAKE_ACTION,
       target: { type: 'Student', id: intent }, parameters: { request: parsed.value, snapshot: snapshot.value, authorization },
-      beforeSummary: '尚未执行本次安排；当前学生、付款和课次均保持原状', afterSummary: summary });
+      beforeSummary: null, afterSummary: summary });
     if (!created.ok) return created;
     return ok({ status: 'pending_confirmation', saved: false, pendingActionId: created.value.pendingAction.id, toolCallId, summary });
   });

@@ -98,9 +98,11 @@ export function createStudentIntakeExecutor(tx: Prisma.TransactionClient, cipher
       for (const s of request.students) {
         const balance = await ledger.calculateBalance({ teacherId: input.teacherId, studentId: ids.get(s.key)! }); if (!balance.ok) return balance;
         if (JSON.stringify(balance.value) !== JSON.stringify(before.value.students.find(row => row.key === s.key)!.after)) return err(versionConflict());
-        lines.push(`${s.name}：已购${balance.value.purchased}次，已扣${balance.value.attended}次，剩余${balance.value.remaining}次`);
+        if (s.payment || request.historySessions.some(session => session.attendances.some(a => a.studentId === s.key && a.deductionUnits > 0))) {
+          lines.push(`${s.name}：已购${balance.value.purchased}次，已扣${balance.value.attended}次，剩余${balance.value.remaining}次`);
+        }
       }
-      return ok({ summary: `全部安排已一次保存。${lines.join('；')}。相同付款、周课和已完成历史未重复写入。`,
+      return ok({ summary: `已保存${request.students.map(s => s.name).join('、')}的档案${request.weeklySchedule ? '与周课' : request.onceSchedule ? '与一次课' : ''}${request.historySessions.length ? '及历史出勤' : ''}。${lines.length ? `${lines.join('；')}。` : ''}`,
         references: [...new Map(references.map(r => [`${r.type}:${r.id}`, r])).values()] });
     } catch (caught) {
       if (caught instanceof SchedulingCommandRollback && !caught.result.ok) return err(caught.result.error);

@@ -110,16 +110,21 @@ export async function buildStudentIntakeSnapshot(db: Db, teacherId: string, requ
 
 export function studentIntakeSummary(request: StudentIntakeRequest, snapshot: StudentIntakeSnapshot): string {
   const name = (key: string) => request.students.find(s => s.key === key)!.name;
-  const lines = ['确认后一次保存以下安排；任一步失败整批不保存。'];
+  const lines: string[] = [];
   for (const s of request.students) {
     const state = snapshot.students.find(x => x.key === s.key)!;
-    lines.push(`${s.name}（${s.grade}）：${state.id ? `复用现有档案（ID ${state.id}）` : '新建档案'}；${s.payment ? `${state.paymentId ? '复用已入账' : '登记缴费'} ${s.payment.amount} 元/${s.payment.units} 次，付款日 ${localDay(new Date(s.payment.paidAt))}；` : ''}剩余 ${state.before.remaining} → ${state.after.remaining} 次。`);
+    const details: string[] = [];
+    if (state.id) details.push('已有档案');
+    if (s.payment) details.push(`${state.paymentId ? '已入账' : '缴费'} ${s.payment.amount} 元 / ${s.payment.units} 次，${localDay(new Date(s.payment.paidAt))}`);
+    if (state.before.remaining !== state.after.remaining) details.push(`剩余 ${state.before.remaining} → ${state.after.remaining} 次`);
+    lines.push(`${s.name}（${s.grade}）${details.length ? ` · ${details.join('；')}` : ''}`);
   }
+  const location = (value: string) => value && value !== '待补充' ? ` · ${value}` : '';
   const w = request.weeklySchedule;
-  if (w) lines.push(`${snapshot.rule ? '复用' : '新增'}周课：${w.startDate}起${w.endDate ? `至${w.endDate}` : '，无结束日期'}，每周${w.weekdays.map(d => '一二三四五六日'[d - 1]).join('、')} ${w.start}–${w.end}；${w.participants.map(name).join('、')}；${w.format}；${w.location}，排课不扣次。`);
+  if (w) lines.push(`${snapshot.rule ? '已有周课' : '周课'} · 每周${w.weekdays.map(d => '一二三四五六日'[d - 1]).join('、')} ${w.start}–${w.end} · ${w.startDate}起${w.endDate ? `至${w.endDate}` : ''} · ${w.participants.map(name).join('、')} · ${w.format}${location(w.location)}`);
   const o = request.onceSchedule;
-  if (o) lines.push(`${snapshot.once ? '复用' : '新增'}一次课：${o.day} ${o.start}–${o.end}；${o.participants.map(name).join('、')}；${o.format}；${o.location}，排课不扣次。`);
-  request.historySessions.forEach((s, index) => lines.push(`${snapshot.sessions[index]?.status === 'completed' ? '复用已完成' : '补录'} ${s.day} ${s.start}–${s.end}（${intakeHistoryFormat(request)}，${request.location}）：${s.attendances.map(a => `${name(a.studentId)}${a.status === 'attended' ? '出勤' : '缺勤'}扣${a.deductionUnits}次`).join('、')}。`));
+  if (o) lines.push(`${snapshot.once ? '已有一次课' : '一次课'} · ${o.day} ${o.start}–${o.end} · ${o.participants.map(name).join('、')} · ${o.format}${location(o.location)}`);
+  request.historySessions.forEach((s, index) => lines.push(`${snapshot.sessions[index]?.status === 'completed' ? '已完成' : '补录'} · ${s.day} ${s.start}–${s.end} · ${intakeHistoryFormat(request)}${location(request.location)} · ${s.attendances.map(a => `${name(a.studentId)}${a.status === 'attended' ? '出勤' : '缺勤'}扣${a.deductionUnits}次`).join('、')}`));
   if (request.note) lines.push(`备注：${request.note}`);
   return lines.join('\n\n');
 }

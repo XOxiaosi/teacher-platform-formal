@@ -16,6 +16,12 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A11 / UI-016 历史补录与紧凑确认卡定位
+
+- `teaching-request-policy.ts` 与历史补录提案承担自然完课表达、独立补录范围和负余额；对应 policy、historical-completion-proposal 集成测试验证确认、扣课与幂等。
+- `student-intake-snapshot.ts`、`student-intake-executor.ts` 简化卡片及保存回执；前端 `intake-summary-display.ts` 专门兼容已保存的旧系统模板，保留业务备注。`TurnContent.tsx`、`AssistantComposer.tsx` 和 `assistant.css` 承担紧凑展示。
+- 需求与负余额业务决定见 PRODUCT A11；实际验证证据集中在 PROJECT_LOG A11，不能以实现存在代替验收。
+
 ## A10 / UI-015 建档排课复发修复定位
 
 - F03/F04/F13：`packages/backend/src/app/teaching-runtime/composite-student-intake-policy.ts` 负责真实用户复合建档授权，`teaching-request-policy.ts` 负责当轮读写范围；`teaching-proposals.ts` 与 `real-dsh-runtime.ts` 按同一授权注册/过滤能力。验收定位 `composite-intake-runtime-scope.test.ts` 及学生完整录入集成测试。

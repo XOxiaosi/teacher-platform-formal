@@ -7,7 +7,7 @@ import { createLessonService } from '../../features/lessons/index.js';
 import { advanceStudentLedgerRevision, createLessonLedgerService, type LessonLedgerBalance } from '../../features/payments/index.js';
 import { createChangelogService, runWithAutomaticChangelogSuppressed } from '../../shared/changelog/index.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
-import type { FieldCipher } from '../../shared/field-encryption/index.js';
+import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { createScheduleCompleteUseCaseWithServices } from '../use-cases/schedule-complete/index.js';
 import type { ConfirmableActionExecutor } from '../confirmation/types.js';
@@ -194,7 +194,9 @@ export function registerHistoricalCompletionProposal(registry: ToolRegistry, opt
         summary: `${student.name}的这 ${sessions.length} 次课程已有完课和扣课流水；账本已上 ${balance.value.attended} 次，剩余 ${balance.value.remaining} 次，本次未重复写入。` });
     }
     const expectedBalanceAfter = afterBalance(balance.value, additionalAttendance);
-    if (expectedBalanceAfter.remaining < 0) return invalid(`当前剩余 ${balance.value.remaining} 次，不足以结算这 ${additionalAttendance} 次出勤`);
+    // Actual historical attendance remains a fact when prepaid lessons run out.
+    // The explicit confirmation records the resulting debt; it never invents a
+    // payment or waives the one-unit deduction for an attended lesson.
     const candidate: HistoricalCompletionCandidate = { studentId: student.id,
       expectedStudentUpdatedAt: student.updatedAtTs.toISOString(), expectedBalance: balance.value, expectedBalanceAfter,
       sessions, format: parsed.value.format, location: parsed.value.location, note: parsed.value.note, deductionPerSession: 1 };
@@ -206,7 +208,8 @@ export function registerHistoricalCompletionProposal(registry: ToolRegistry, opt
       || (row.status === 'pending' && row.expiresAtTs > now.value));
     const toolCallId = reusable?.toolCallId ?? `${key}:${previous.length}`;
     const days = sessions.map(item => `${item.day} ${item.start}–${item.end}`).join('、');
-    const summary = `${student.name}：补录 ${sessions.length} 次已出勤${parsed.value.format}课（${days}），每次应扣 1 次，共 ${sessions.length} 次${alreadySettled ? `，其中 ${alreadySettled} 次已结算且不会重复扣` : ''}；账本剩余 ${balance.value.remaining} → ${expectedBalanceAfter.remaining} 次（已上 ${balance.value.attended} → ${expectedBalanceAfter.attended} 次），确认后原子写入缺少的课表、完课记录和扣课流水。`;
+    const debt = expectedBalanceAfter.remaining < 0 ? `，欠 ${-expectedBalanceAfter.remaining} 次课时` : '';
+    const summary = `${student.name}：补录 ${sessions.length} 次已出勤${parsed.value.format}课（${days}），每次应扣 1 次，共 ${sessions.length} 次${alreadySettled ? `，其中 ${alreadySettled} 次已结算且不会重复扣` : ''}；账本剩余 ${balance.value.remaining} → ${expectedBalanceAfter.remaining} 次（已上 ${balance.value.attended} → ${expectedBalanceAfter.attended} 次${debt}）。`;
     const pending = createPendingActionService({ prisma: db, cipher: options.cipher, actionTokenSigner: options.signer,
       conversationOwner: { async getOwnedConversation(input) {
         const row = await db.conversation.findFirst({ where: { id: input.conversationId, teacherId: input.teacherId, status: 'active' } });
@@ -286,6 +289,7 @@ export function createHistoricalCompletionExecutor(tx: Prisma.TransactionClient,
     const finalBalance = await ledger.calculateBalance({ teacherId: input.teacherId, studentId: student.id });
     if (!finalBalance.ok) return finalBalance;
     if (!sameBalance(finalBalance.value, candidate.expectedBalanceAfter)) return err(versionConflict());
-    return ok({ summary: `已为${student.name}补录 ${candidate.sessions.length} 次完课并结算，每次扣 1 次；账本已上 ${finalBalance.value.attended} 次，剩余 ${finalBalance.value.remaining} 次。`, references });
+    const debt = finalBalance.value.remaining < 0 ? `（欠 ${-finalBalance.value.remaining} 次课时）` : '';
+    return ok({ summary: `已为${decryptFieldValue(cipher, student.name)}补录 ${candidate.sessions.length} 次完课并结算，每次扣 1 次；账本已上 ${finalBalance.value.attended} 次，剩余 ${finalBalance.value.remaining} 次${debt}。`, references });
   } };
 }

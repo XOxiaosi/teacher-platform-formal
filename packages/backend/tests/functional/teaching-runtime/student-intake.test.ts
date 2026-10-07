@@ -254,7 +254,7 @@ describe('one atomic student intake confirmation', () => {
       weeklySchedule: { ...original.weeklySchedule, participants: ['a'], format: '小班' },
       historySessions: [original.historySessions[0]], historyFormat: '小班' };
     const prepared = await s.prepare(raw); expect(prepared.ok, JSON.stringify(prepared)).toBe(true); if (!prepared.ok) return;
-    expect((prepared.value as { summary: string }).summary).toContain('（小班，');
+    expect((prepared.value as { summary: string }).summary).toContain('· 小班');
     const input = await s.preparedInput(raw);
     const parsed = parseStudentIntake(raw, now); const implicit = parseStudentIntake({ ...raw, historyFormat: undefined }, now);
     expect(parsed.ok && implicit.ok && studentIntakeIntent(s.teacherId, s.conversationId, parsed.value) !== studentIntakeIntent(s.teacherId, s.conversationId, implicit.value)).toBe(true);

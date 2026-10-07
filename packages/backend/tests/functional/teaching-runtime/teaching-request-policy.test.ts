@@ -2,6 +2,65 @@ import { describe, expect, it } from 'vitest';
 import { assessTeachingRequest, scopedTeachingTools } from '../../../src/app/teaching-runtime/teaching-request-policy.js';
 
 describe('BUG-001 current request scope', () => {
+  const savedIntake = [
+    { role: 'user' as const, content: '添加第一个学生，测试生，每周日上午十到十二上课，高三学生。' },
+    { role: 'assistant' as const, content: '已确认保存学生与从十月十一日开始的每周日课程。' },
+  ];
+  it.each([
+    '刚才那个学生国庆十月246上了三次课，早上10-12',
+    '测试生十月2、4、6日上过三次课，早上10-12',
+    '测试生已经上了3堂课',
+    '测试生上过两节课',
+    '测试生上完了三次课',
+    '测试生完成了三节课',
+    '测试生已经完成三节课',
+  ])('opens only historical completion for a new attendance statement after saved intake: %s', message => {
+    const policy = assessTeachingRequest(message, savedIntake);
+    expect(policy.writes).toEqual(['lessons.backfillComplete.prepare']);
+    expect(policy.intakeAuthorization).toBeUndefined();
+    expect(scopedTeachingTools(['students.list', 'students.intake.prepare', 'students.create',
+      'scheduling.prepare', 'payments.create.prepare', 'lessons.complete.prepare', 'lessons.backfillComplete.prepare'], policy))
+      .toEqual(['students.list', 'lessons.backfillComplete.prepare']);
+  });
+  it.each([
+    '刚才那个学生国庆上了三次课吗？',
+    '查一下刚才那个学生国庆上了三次课的记录',
+    '测试生没有上过三次课',
+    '测试生没上过三次课',
+    '如果测试生上了三次课，余额是多少',
+    '假设测试生上了三次课',
+    '测试生可能上了三次课',
+    '家长说测试生上了三次课',
+    '家长说，测试生上了三次课',
+    '“测试生上了三次课”',
+    '不要补录，测试生上了三次课',
+    '测试生上了三次课，先不保存',
+  ])('does not turn questions, denial or quoted past attendance into write authority: %s', message => {
+    expect(assessTeachingRequest(message, savedIntake).writes).toEqual([]);
+    const rejectedHistory = [...savedIntake, { role: 'user' as const, content: message },
+      { role: 'assistant' as const, content: '了解。' }];
+    for (const continuation of ['继续', '对的', '10:00到12:00']) {
+      expect(assessTeachingRequest(continuation, rejectedHistory).writes).toEqual([]);
+    }
+  });
+  it('does not offer a deducting historical proposal when the new statement explicitly requests zero deduction', () => {
+    const policy = assessTeachingRequest('刚才那个学生上了三次课，只记录出勤不扣课', savedIntake);
+    expect(policy.writes).not.toContain('lessons.backfillComplete.prepare');
+    expect(policy.writes).not.toContain('lessons.complete.prepare');
+    expect(policy.intakeAuthorization).toBeUndefined();
+  });
+  it.each(['继续', '对的', '10:00到12:00'])('continues the newest attendance goal without reopening saved intake: %s', message => {
+    const history = [...savedIntake, { role: 'user' as const, content: '测试生十月2、4、6日上过三次课，早上10-12' },
+      { role: 'assistant' as const, content: '请核对三堂历史补录确认卡。' }];
+    const policy = assessTeachingRequest(message, history);
+    expect(policy.writes).toEqual(['lessons.backfillComplete.prepare']);
+    expect(policy.intakeAuthorization).toBeUndefined();
+  });
+  it.each(['不要补录，只查余额', '查另一个学生的余额', '取消刚才所有操作'])('does not revive attendance or intake across a cancellation or new object query: %s', barrier => {
+    const history = [...savedIntake, { role: 'user' as const, content: '测试生十月2、4、6日上过三次课，早上10-12' },
+      { role: 'user' as const, content: barrier }];
+    expect(assessTeachingRequest('继续', history).writes).toEqual([]);
+  });
   const old = [{ role: 'user' as const, content: '补录合成学生两次课程，扣除课时' }];
   it.each(['写一个高一物理第一章的教学ppt讲稿', '帮我生成教案', '推荐明天买什么股票', '帮我写一段 Python 代码'])('declines unsupported new work without inheriting old writes: %s', message => {
     expect(assessTeachingRequest(message, old).reply).toContain('目前');

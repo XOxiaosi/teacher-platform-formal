@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConfirmationTurnDto } from '../../api/conversations';
 import { TurnContent } from './TurnContent';
+import { intakeSummaryDisplay } from './intake-summary-display';
 
 const turn: ConfirmationTurnDto = {
   id: 'intake-turn', conversationId: 'synthetic-conversation', kind: 'confirmation', actionId: 'intake-action',
@@ -30,7 +31,8 @@ describe('one complete student intake confirmation', () => {
     const confirm = vi.fn();
     render(<TurnContent turn={turn} confirmation={{ onConfirm: confirm }} />);
     expect(screen.getByRole('heading', { name: '确认本次完整安排' })).toBeInTheDocument();
-    expect(screen.getByText('一次确认保存下方完整安排；确认前尚未写入正式资料。')).toBeInTheDocument();
+    expect(screen.queryByText('一次确认保存下方完整安排；确认前尚未写入正式资料。')).not.toBeInTheDocument();
+    expect(screen.queryByText('请核对具体内容后确认。')).not.toBeInTheDocument();
     const details = within(screen.getByLabelText('完整安排明细'));
     expect(details.getAllByRole('heading')).toHaveLength(4);
     expect(details.getAllByRole('listitem')).toHaveLength(8);
@@ -43,6 +45,41 @@ describe('one complete student intake confirmation', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).not.toContain(turn.actionToken);
     expect(document.body.textContent).not.toContain(turn.target.id);
+  });
+
+  it('cleans exact legacy intake templates while preserving real payments, deductions, notes and actions', () => {
+    const summary = [
+      '确认后一次保存以下安排；任一步失败整批不保存。',
+      '小明（高二）：新建档案；剩余 0 → 0 次。',
+      '小红（高一）：复用现有档案（ID private-student）;自由备注不符合模板',
+      '小张（初三）：新建档案；登记缴费 600 元/3 次，付款日 2026-10-07；剩余 0 → 2 次。',
+      '新增周课：2026-10-08起，无结束日期，每周四 08:00–09:00；小明；一对一；待补充，排课不扣次。',
+      '补录 2026-10-01 08:00–09:00（小班，工作室）：小张出勤扣1次。',
+      '备注：请核对具体内容后确认。地点待补充，余额 0 → 0 是原始备注。',
+    ].join('\n\n');
+    render(<TurnContent turn={{ ...turn, beforeSummary: '尚未执行本次安排；当前学生、付款和课次均保持原状', afterSummary: summary }} confirmation={{ onConfirm: vi.fn(), onModify: vi.fn(), onCancel: vi.fn() }} />);
+    expect(screen.getByText('小明（高二）')).toBeInTheDocument();
+    expect(screen.getByText(/登记缴费 600 元\/3 次.*剩余 0 → 2 次/)).toBeInTheDocument();
+    expect(screen.getByText(/小张出勤扣1次/)).toBeInTheDocument();
+    expect(screen.getByText('备注：请核对具体内容后确认。地点待补充，余额 0 → 0 是原始备注。')).toBeInTheDocument();
+    expect(screen.queryByText(/确认后一次保存以下安排|尚未执行本次安排|无结束日期|排课不扣次/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '修改' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '取消' })).toBeEnabled();
+  });
+
+  it('preserves every line after the note boundary even when notes reproduce complete old templates', () => {
+    const boilerplate = '确认后一次保存以下安排；任一步失败整批不保存。';
+    const student = '小明（高二）：新建档案；剩余 0 → 0 次。';
+    const schedule = '新增周课：2026-10-08起，无结束日期，每周四 08:00–09:00；小明；一对一；待补充，排课不扣次。';
+    const note = `备注：教师原文\n${boilerplate}\n${student}\n${schedule}\n\n原文尾部空格  \n`;
+    expect(intakeSummaryDisplay(`${boilerplate}\n\n${student}\n\n${note}`)).toBe(`小明（高二）\n\n${note}`);
+    expect(intakeSummaryDisplay(note)).toBe(note);
+  });
+
+  it('simplifies a legacy saved receipt but retains real balances', () => {
+    render(<TurnContent turn={{ ...turn, status: 'consumed' }} confirmation={{ receipt: '全部安排已一次保存。小明：已购0次，已扣0次，剩余0次；小张：已购3次，已扣1次，剩余2次。相同付款、周课和已完成历史未重复写入。' }} />);
+    expect(screen.getByText(/安排已保存。小张：已购3次，已扣1次，剩余2次。/)).toBeInTheDocument();
+    expect(screen.queryByText(/已购0次，已扣0次，剩余0次|相同付款/)).not.toBeInTheDocument();
   });
 
   it('preserves every server summary block instead of applying assistant duplicate folding', () => {

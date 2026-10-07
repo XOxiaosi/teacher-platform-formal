@@ -1,3 +1,4 @@
+import { intakeBeforeDisplay, intakeReceiptDisplay, intakeSummaryDisplay } from './intake-summary-display';
 import type { AgentTurnDto, ConfirmationStatus, ConfirmationTurnDto, ObjectReferenceDto } from '../../api/conversations';
 import type { PresentationDocument } from '@teacher-platform/contracts';
 import type { ReactNode } from 'react';
@@ -124,19 +125,21 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
   const cancelled = !cannotVerifyTestOnlyResult && status === 'cancelled' && isConfirmableAction;
   const intake = turn.actionName === 'students.intake';
   const destination = confirmationDestination(turn);
+  const beforeSummary = intake ? intakeBeforeDisplay(turn.beforeSummary) : turn.beforeSummary;
+  const description = cannotVerifyTestOnlyResult ? '当前教学 AI 未启用正式服务，无法核实此项变更是否已保存。请在课表或相关资料中确认实际状态。' : demoMode ? '演示确认仅改变本页状态，不写入正式资料。' : null;
   return <Card className="assistant-confirmation"><CardContent>
-    <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : intake ? '确认本次完整安排' : '确认变更' : saved ? demoMode ? '演示已确认' : '变更已保存' : '变更记录'}</h3><p>{cannotVerifyTestOnlyResult ? '当前教学 AI 未启用正式服务，无法核实此项变更是否已保存。请在课表或相关资料中确认实际状态。' : demoMode ? '演示确认仅改变本页状态，不写入正式资料。' : eligible ? intake ? '一次确认保存下方完整安排；确认前尚未写入正式资料。' : '确认后才会保存到教学资料。' : ''}</p></div></div>
-    {turn.beforeSummary && <p className="assistant-change-before">原有内容：{turn.beforeSummary}</p>}
-    {intake ? <div className="mt-4 min-w-0 overflow-x-auto" aria-label="完整安排明细"><MarkdownContent content={turn.afterSummary} collapseDuplicates={false} /></div>
+    <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : intake ? '确认本次完整安排' : '确认变更' : saved ? demoMode ? '演示已确认' : '变更已保存' : '变更记录'}</h3>{description && <p>{description}</p>}</div></div>
+    {beforeSummary && <p className="assistant-change-before">原有内容：{beforeSummary}</p>}
+    {intake ? <div className="assistant-intake-details" aria-label="完整安排明细"><MarkdownContent content={intakeSummaryDisplay(turn.afterSummary)} collapseDuplicates={false} /></div>
       : <p className="assistant-change-after"><span>拟调整为</span>{turn.afterSummary}</p>}
     {eligible && <div className="assistant-confirmation-actions">
-      <p>{demoMode ? '这是演示数据，不会写入资料。' : '请核对具体内容后确认。'}</p>
+      {demoMode && <p>这是演示数据，不会写入资料。</p>}
       {action?.error && <p role="alert">{action.error}</p>}
       <div><Button type="button" disabled={action?.busy} onClick={action?.onConfirm}><CheckCircle2 size={16} />{action?.busy && !action?.cancelling && !action?.modifying ? demoMode ? '正在演示确认…' : '正在保存…' : demoMode ? '演示确认' : intake ? '确认全部保存' : '确认'}</Button>
       <Button type="button" variant="ghost" disabled={action?.busy || action?.modifying} onClick={action?.onModify}><Pencil size={16} />{action?.busy && action?.modifying ? '正在修改…' : '修改'}</Button>
       {action?.onCancel && <Button type="button" variant="ghost" disabled={action.busy || action.modifying} onClick={action.onCancel}>{action.cancelling ? '正在取消…' : '取消'}</Button>}</div>
     </div>}
-    {saved && <p>{demoMode ? '演示已确认，未写入正式资料。' : <>{action?.receipt || (intake ? '本次完整安排已保存。' : `已保存：${turn.afterSummary}`)} {destination && <a href={destination.href}>{destination.label}</a>}</>}</p>}
+    {saved && <p>{demoMode ? '演示已确认，未写入正式资料。' : <>{(action?.receipt ? intake ? intakeReceiptDisplay(action.receipt) : action.receipt : undefined) || (intake ? '本次完整安排已保存。' : `已保存：${turn.afterSummary}`)} {destination && <a href={destination.href}>{destination.label}</a>}</>}</p>}
     {cancelled && <p>该操作已取消。不会写入资料。</p>}
     {!cannotVerifyTestOnlyResult && !eligible && !saved && !cancelled && <p>{confirmationIsExpired(turn) ? '这项确认已过期，请重新核对后提出。' : '这项变更暂时无法确认，请重新提出要求。'}</p>}
   </CardContent></Card>;
@@ -145,7 +148,7 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
 export function TurnContent({ turn, confirmation, testOnlyMode = false, demoMode = false }: { turn: AgentTurnDto; confirmation?: ConfirmationActionProps; testOnlyMode?: boolean; demoMode?: boolean }) {
   if (turn.kind === 'tool' && (turn.status !== 'success' || turn.eventKind === 'task_state' || turn.toolName.endsWith('.prepare')
     || (!['create', 'update', 'delete'].includes(turn.sideEffect) && turn.eventKind !== 'pending_action_confirmation_result'))) return null;
-  const resultSummary = turn.kind === 'tool' ? turn.resultSummary?.trim() : null;
+  const resultSummary = turn.kind === 'tool' ? (turn.eventKind === 'pending_action_confirmation_result' ? intakeReceiptDisplay(turn.resultSummary?.trim() ?? '') : turn.resultSummary?.trim()) : null;
   const resultIsInternal = resultSummary && /^(?:\{|\[\s*[\[{"\d\]]|```|工具(?:返回|调用)|tool[_ .-]?(?:result|call)\b)/i.test(resultSummary);
   const presentation = turn.kind === 'assistant' ? turn.presentation : undefined;
   const presentationSummaryIsTurnContent = turn.kind === 'assistant' && presentation

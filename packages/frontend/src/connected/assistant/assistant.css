@@ -209,3 +209,14 @@
 .assistant-composer-tools .material-upload-compact { margin: 0; padding: 0; width: auto; }
 .assistant-composer-tools .material-upload-compact > button { background: transparent; color: var(--assistant-primary); border: 0; display: grid; place-items: center; }
 .assistant-composer-tools .material-upload-compact > button:hover { background: #e8f3ef; }
+
+/* Confirmation cards keep the actionable arrangement within a readable compact width. */
+.assistant-turn .assistant-confirmation { width: min(100%, 560px); max-width: 560px; border-radius: 14px; background: #fff; box-shadow: 0 3px 14px rgb(23 83 70 / 5%); }
+.assistant-confirmation > div { padding: 14px 16px !important; }
+.assistant-confirmation .assistant-confirmation-heading { align-items: center; gap: 8px; }
+.assistant-confirmation .assistant-confirmation-icon { width: 26px; height: 26px; border-radius: 8px; }
+.assistant-confirmation h3 { font-size: 14px; }
+.assistant-intake-details { min-width: 0; overflow-x: auto; margin-top: 10px; }
+.assistant-intake-details .assistant-markdown p { margin: 6px 0; font-size: 14px; line-height: 1.6; }
+.assistant-intake-details .assistant-markdown h3, .assistant-intake-details .assistant-markdown h4 { margin: 10px 0 4px; font-size: 14px; }
+.assistant-confirmation .assistant-confirmation-actions { margin-top: 12px; padding-top: 10px; border-top: 1px solid #e8efec; }

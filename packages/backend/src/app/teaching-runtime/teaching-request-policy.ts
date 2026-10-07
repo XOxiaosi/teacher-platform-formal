@@ -17,6 +17,12 @@ const FOLLOW_UP = /^(?:继续|好的?|对的?|可以|确认|就这样|按这个|
 const RECORD_REQUEST = /^(?:请|帮我|麻烦)?(?:记一条|记个|记录|添加备忘|新增备忘|提醒我|帮我记|记下|设置提醒)/u;
 const READ_REQUEST = /^(?:请|帮我|麻烦|可以帮我)?(?:先|只|仅)?(?:查|看看|看一下|核对|告诉我|解释)|多少|几次|几节|是什么|有没有|是否|为什么|怎么|如何|(?:余额|课表|记录|资料)(?:呢|[？?])$|(?:这(?:节|堂)课|(?:现有|已排|原定)?课程|排课|日程).{0,24}(?:上完|完课|完成|结束)(?:了)?(?:吗|么|没有)[？?]?$/u;
 const NEGATED_STUDENT_CREATE = /(?:不要|不用|无需|别|停止|不再|不想|不打算|不准备|不希望|暂时不|先不).{0,8}(?:新增|新建|添加|创建|建档)/u;
+// A teacher can report actual attendance without saying the UI verb “补录”.
+// This recognizes the completed-event grammar, not any particular date spelling.
+const COUNTED_COMPLETED_LESSONS = /(?:上(?:了|过)(?:了)?|上完了|完成了|(?:已|已经)\s*(?:上完|完成))\s*(?:[1-9]\d*|[一二两三四五六七八九十百]+)\s*(?:次|节|堂)课/u;
+const NON_EXECUTING_ATTENDANCE = /[？?]|(?:吗|么)\s*[。！!]?$/u;
+const DENIED_OR_HYPOTHETICAL_ATTENDANCE = /(?:没有|没|未曾|不曾|并未|并没有)\s*(?:上|完成)|如果|假如|假设|比如|举例|示例|可能|好像|也许|大概|据说|听说|(?:不要|不用|无需|别|停止|不再|先不|暂时不).{0,12}(?:补录|补记|记录|保存|写入|执行|扣课)/u;
+const CANCEL_TASK = /^(?:请|帮我)?(?:算了|先不做|不做了|取消(?:刚才|之前|上面|这个|这项|所有).{0,12}(?:操作|任务|提案|修改)|换个话题|换一个话题)[。！!\s]*$/u;
 
 const STUDENT_GRADE = /(?:幼儿园(?:大班|中班|小班)|小学[一二三四五六]年级|初中[一二三]年级|高中[一二三]年级|初[一二三]年级|高[一二三]年级|初[一二三]|高[一二三]|大[一二三四]|[一二三四五六七八九十]年级)/u;
 const DIRECT_COMMAND_PREFIX = /^(?:(?:请|麻烦|帮我|替我|给我|直接|现在|马上|立刻|我想|我要|我需要)\s*){0,4}/u;
@@ -28,6 +34,13 @@ const PLACEHOLDER_STUDENT_NAMES = new Set([
 const UNCERTAIN_STUDENT_NAME = /(?:未命名|暂未命名|尚未命名|还没(?:有)?命名|暂时未命名|待.{0,3}(?:录入|补|填|定|确认|提供|核实)|稍后补|以后补|空缺|缺失|缺名|(?:未|没|没有|不).{0,3}(?:名字|姓名|确定|清楚|想好|命名)|(?:姓名|名字).{0,6}(?:未定|未命名|暂未命名|尚未命名|未填(?:写)?|未录入|缺失|空缺|缺名|待.{0,3}(?:录入|补|填|定|确认|提供|核实)|(?:稍后|以后).{0,3}(?:提供|补)|先不写|暂缺|暂无|未知|不清楚|不确定|不知道|没想好|没有提供|未提供)|无名|匿名|某(?:某|人|个|位|同学|学生)|这(?:个孩子|位|名)|那(?:个孩子|位|名))/u;
 const QUOTED_MATERIAL = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"|'[^'\n]*'|`[^`]*`|^\s*>[^\n]*/gmu;
 const SOURCE_CLAUSE = /(?:家长|学生|对方|别人|朋友|老师|同事|微信|聊天|转发|截图|附件|材料|原文|原话|转写|留言|据说|听说).{0,20}(?:说|写|提到|发来|消息|内容|记录|如下|显示|要求|指令|让我|叫我|希望|建议|通知|转述)|(?:聊天记录|消息原文|截图|附件|转发内容|引用内容)|(?:以下|收到的|转发的).{0,8}(?:消息|內容|内容|原文|材料)/u;
+
+function nonExecutingAttendance(message: string): boolean {
+  return COUNTED_COMPLETED_LESSONS.test(message)
+    && (READ_REQUEST.test(message) || NON_EXECUTING_ATTENDANCE.test(message)
+      || DENIED_OR_HYPOTHETICAL_ATTENDANCE.test(message) || SOURCE_CLAUSE.test(message)
+      || !COUNTED_COMPLETED_LESSONS.test(message.replace(QUOTED_MATERIAL, ' ')));
+}
 
 /** Extracts exact details from an explicit request. The runtime may use this
  * server-derived candidate only for the narrowly permitted student fast path;
@@ -110,8 +123,26 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   const current = message.trim();
   if (isIntakeExplanationQuestion(current)) return { reply: null, writes: [] };
   if (unsupported(current)) return { reply: SCOPE_REPLY, writes: [] };
-  if (/^(?:请|帮我)?(?:算了|先不做|不做了|取消(?:刚才|之前|上面|这个|这项|所有).{0,12}(?:操作|任务|提案|修改)|换个话题|换一个话题)[。！!\s]*$/u.test(current)) return { reply: null, writes: [] };
-  const composite = assessCompositeStudentIntake(current, history);
+  // Do not let a denied/questioned past fact fall through to the generic tool
+  // catalogue merely because it also contains a student or lesson keyword.
+  if (nonExecutingAttendance(current)) return { reply: null, writes: [] };
+  if (CANCEL_TASK.test(current)) return { reply: null, writes: [] };
+  let composite = assessCompositeStudentIntake(current, history);
+  if (composite?.source === 'continuation') {
+    const priorMessages = [...history];
+    if (priorMessages.at(-1)?.role === 'user' && priorMessages.at(-1)?.content === message) priorMessages.pop();
+    const recentUsers = priorMessages.filter(turn => turn.role === 'user').slice(-8);
+    let rootIndex = recentUsers.length - 1;
+    while (rootIndex >= 0 && assessCompositeStudentIntake(recentUsers[rootIndex]!.content)?.source !== 'current') rootIndex -= 1;
+    const originalIntake = rootIndex < 0 ? null : assessCompositeStudentIntake(recentUsers[rootIndex]!.content);
+    // A new attendance goal must not revive creation/scheduling from the old
+    // intake. Date answers can still complete an intake that already included
+    // historical attendance in the teacher's original request.
+    const laterMessages = [...recentUsers.slice(rootIndex + 1).map(turn => turn.content), current];
+    const newAttendanceGoal = laterMessages.some(text => COUNTED_COMPLETED_LESSONS.test(text));
+    if (laterMessages.some(nonExecutingAttendance)
+      || newAttendanceGoal && !originalIntake?.writes.includes('lessons.backfillGroupComplete.prepare')) composite = null;
+  }
   if (composite) return { reply: null, writes: ['students.intake.prepare'],
     intakeAuthorization: { students: composite.students, writes: composite.writes } };
   // An unbound, subject-free intake retry cannot degrade into a scheduling-only
@@ -154,6 +185,8 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   if (continuation) {
     for (const turn of [...prior].reverse().filter(turn => turn.role === 'user').slice(0, 8)) {
       if (unsupported(turn.content)) return { reply: SCOPE_REPLY, writes: [] };
+      if (CANCEL_TASK.test(turn.content.trim())) return { reply: null, writes: [] };
+      if (nonExecutingAttendance(turn.content.trim())) return { reply: null, writes: [] };
       if (explicitContinuation && !groupRoot.test(turn.content)
         && /^(?:请|帮我|可以帮我)?(?:查|看看)|新增备忘|新建备忘|登记缴费|记录缴费|生成家长反馈|写家长反馈|停止|不要|不用/u.test(turn.content.trim())) break;
       context.unshift(turn.content);
@@ -190,8 +223,10 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   const recurringRuleManagement = ruleToggle || ruleReplace || ruleEnd;
   const restoreCancelledCourse = /(?:恢复|还原|重新排).{0,16}(?:已取消|取消的).{0,8}(?:课程|课次|排课)|(?:已取消|取消的).{0,8}(?:课程|课次|排课).{0,12}(?:恢复|还原)/u.test(active);
   if (batchMember) writes.push('lessons.backfillMemberZero.prepare');
-  const completion = /(?:完课|已上课|(?:已|已经|之前).{0,12}上(?:过|了)?.{0,8}课|(?:这)?(?:节|堂)课.{0,16}(?:已经?|确认)?(?:上完|完成|结束)|(?:(?:现有|已排|原定)?课程|(?:现有|已排|原定)?排课|日程).{0,16}(?:已经?|确认)?(?:上完|完成|结束)|实际.{0,8}(?:出勤|上课)|扣(?:减)?课|课时.{0,8}扣|结算)/u.test(active);
-  const historicalCompletion = /(?:补录|补上|补记|历史(?:课程|课次|课)?|过去.{0,12}(?:上课|完课|出勤)|(?:之前|以前|上周|上个月|去年).{0,20}(?:上(?:过|了).{0,8}课|完课|出勤)|(?:已经|已).{0,12}上过.{0,8}(?:课|次)|缺失.{0,8}课程)/u.test(active);
+  const countedCompletion = COUNTED_COMPLETED_LESSONS.test(active);
+  if (countedCompletion && zeroDeduction && !batchMemberIntent) return { reply: null, writes: [] };
+  const completion = countedCompletion || /(?:完课|已上课|(?:已|已经|之前).{0,12}上(?:过|了)?.{0,8}课|(?:这)?(?:节|堂)课.{0,16}(?:已经?|确认)?(?:上完|完成|结束)|(?:(?:现有|已排|原定)?课程|(?:现有|已排|原定)?排课|日程).{0,16}(?:已经?|确认)?(?:上完|完成|结束)|实际.{0,8}(?:出勤|上课)|扣(?:减)?课|课时.{0,8}扣|结算)/u.test(active);
+  const historicalCompletion = countedCompletion || /(?:补录|补上|补记|历史(?:课程|课次|课)?|过去.{0,12}(?:上课|完课|出勤)|(?:之前|以前|上周|上个月|去年).{0,20}(?:上(?:过|了).{0,8}课|完课|出勤)|(?:已经|已).{0,12}上过.{0,8}(?:课|次)|缺失.{0,8}课程)/u.test(active);
   const statusCorrection = /(?:出勤|缺勤|课次状态|上课状态).{0,24}(?:更正|改成|改为|修正|调整)|(?:更正|改成|改为|修正|调整).{0,24}(?:出勤|缺勤|课次状态|上课状态)/u.test(active);
   const reschedule = /(?:课程|上课|排课|排期).{0,20}(?:改|调|挪|推迟|提前|延后)|(?:改期|改课|调整|调一下|挪到|改到|改为|推迟|提前|延后).{0,20}(?:课程|上课|排课|排期|时间|日期|几点|周[一二三四五六日天])/u.test(active);
   if (statusCorrection && !batchMemberIntent) writes.push('lessons.statusCorrection.prepare');
