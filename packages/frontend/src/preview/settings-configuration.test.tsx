@@ -39,6 +39,7 @@ describe('SettingsConfiguration UI-005', () => {
   it('keeps import and export in the same privacy content pane', () => {
     setup('#/settings/privacy', { dataImport: <div>导入已导出的数据包</div> });
     expect(screen.getByText('导入已导出的数据包')).toBeInTheDocument();
+    expect(screen.queryByText('可读导出')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '演示下载可读数据包' })).toBeInTheDocument();
   });
 

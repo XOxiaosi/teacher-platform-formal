@@ -87,5 +87,5 @@ function PrivacySettings({ actions }: { actions: PreviewActions }) {
       throw new Error('导出等待超时，请稍后重试');
     } catch (error) { setState('failed'); setMessage(error instanceof Error ? error.message : '导出失败，请稍后重试'); }
   };
-  return <Card className="white-card settings-form"><CardContent><h2>数据操作</h2><p>可下载当前账号的教师记录和媒体原件。下载包只提供给当前登录账号，完成后服务端清理一次性产物。</p>{!actions.connected && <p className="settings-helper">当前为预览演示：按钮不会导出数据，也不会访问真实隐私接口。</p>}<div className="privacy-note"><b>可读导出</b><span>字段和媒体均经过严格完整性校验后解密，认证资料和凭据不会包含在包内。</span></div><div className="button-row"><Button type="button" onClick={download} disabled={state === 'running'}>{state === 'running' ? '准备中…' : actions.connected ? '下载可读数据包' : '演示下载可读数据包'}</Button></div>{message && <p className={state === 'failed' ? 'error' : 'saved'} role="status">{message}</p>}</CardContent></Card>;
+  return <Card className="white-card settings-form"><CardContent><h2>数据操作</h2><p>可下载当前账号的教师记录和媒体原件。下载包只提供给当前登录账号，完成后服务端清理一次性产物。</p>{!actions.connected && <p className="settings-helper">当前为预览演示：按钮不会导出数据，也不会访问真实隐私接口。</p>}<div className="button-row"><Button type="button" onClick={download} disabled={state === 'running'}>{state === 'running' ? '准备中…' : actions.connected ? '下载可读数据包' : '演示下载可读数据包'}</Button></div>{message && <p className={state === 'failed' ? 'error' : 'saved'} role="status">{message}</p>}</CardContent></Card>;
 }

@@ -62,6 +62,6 @@ describe('connected teaching preference destination', () => {
     location.hash = '#/settings/desktop';
     render(<ConnectedWorkspace />);
     expect(await screen.findByRole('heading', { name: '设备与应用' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '在设备上打开工作室' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '在电脑上打开' })).toBeInTheDocument();
   });
 });

@@ -26,12 +26,12 @@ export function DataImportPanel({ onImported }: { onImported?: () => Promise<voi
     catch (error) { setMessage(error instanceof Error ? error.message : '导入未完成，请保留数据包重试'); }
     finally { setBusy(false); }
   }
-  return <Card className="white-card settings-form"><CardContent><section className="settings-stack" aria-label="恢复数据包">
+  return <Card className="white-card settings-form"><CardContent><section className="data-import-panel" aria-label="恢复数据包">
     <h2>导入数据包</h2>
     <p>将本平台导出的可读 ZIP 数据包恢复到空工作台，用于恢复或迁移。先检查内容，再由你确认导入。</p>
     <label>选择数据包（最大 100 MB）<input type="file" accept=".zip,application/zip" disabled={busy} onChange={event => { void inspect(event.target.files?.[0]); event.target.value = ''; }} /></label>
     {busy && <p role="status">正在处理，请保持页面打开…</p>}
-    {preview && !done && <div className="settings-stack">
+    {preview && !done && <div className="data-import-preview">
       <p>导出时间：{new Date(preview.summary.exportedAt).toLocaleString('zh-CN')}</p>
       <p>学生 {preview.summary.students} 名 · 排期 {preview.summary.schedules} 条 · 缴费 {preview.summary.payments} 条 · 课程 {preview.summary.lessons} 条 · 学生记录 {preview.summary.records} 条 · 家长反馈 {preview.summary.feedback} 条 · 媒体 {preview.summary.media} 项</p>
       <p>恢复教学业务、对话历史和原有媒体。保留当前账号与密码；不恢复 API 密钥、渠道连接、平台用量与费用记录、问题反馈及回复。历史任务不会自动恢复执行，待确认操作将失效。</p>

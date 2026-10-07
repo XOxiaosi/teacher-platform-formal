@@ -54,6 +54,25 @@ describe('StudentTimelineReadback', () => {
     expect(within(categories).getByRole('checkbox', { name: '观察' })).not.toBeChecked();
   });
 
+  it('clears record categories when courses or feedback are selected and omits them from the query', async () => {
+    render(<StudentTimelineReadback teacherId="teacher-a" studentId="student-a" />);
+    await screen.findByText('暂无学生时间线记录');
+    const types = screen.getByRole('group', { name: '显示内容' });
+    const categories = screen.getByRole('group', { name: '记录类别' });
+    fireEvent.click(within(categories).getByRole('checkbox', { name: '目标' }));
+    fireEvent.click(within(types).getByRole('checkbox', { name: '课程' }));
+    expect(within(categories).getByRole('checkbox', { name: '目标' })).not.toBeChecked();
+    expect(within(categories).getByRole('checkbox', { name: '目标' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '应用筛选' }));
+    await waitFor(() => expect(mock.timeline).toHaveBeenLastCalledWith('teacher-a', 'student-a', { page: 1, pageSize: 50, types: ['lesson'] }));
+    fireEvent.click(within(types).getByRole('checkbox', { name: '反馈' }));
+    fireEvent.click(within(types).getByRole('checkbox', { name: '课程' }));
+    expect(within(categories).getByRole('checkbox', { name: '目标' })).toBeDisabled();
+    fireEvent.click(within(types).getByRole('checkbox', { name: '反馈' }));
+    expect(within(categories).getByRole('checkbox', { name: '目标' })).not.toBeDisabled();
+    expect(within(categories).getByRole('checkbox', { name: '目标' })).not.toBeChecked();
+  });
+
   it('loads another page without replacing the previous items', async () => {
     mock.timeline.mockResolvedValueOnce(page([entry({ title: '第一页' })], 2, { hasMore: true })).mockResolvedValueOnce(page([entry({ id: 'second', title: '第二页' })], 2, { page: 2 }));
     render(<StudentTimelineReadback teacherId="teacher-a" studentId="student-a" />); await screen.findByText('第一页'); fireEvent.click(screen.getByRole('button', { name: '加载更多' }));

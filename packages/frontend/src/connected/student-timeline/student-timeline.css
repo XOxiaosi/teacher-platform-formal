@@ -13,9 +13,9 @@
 .student-timeline-date-fields input { min-height: 34px; border: 1px solid var(--border); border-radius: 7px; padding: 0 8px; background: var(--surface); color: var(--foreground); font: inherit; font-weight: 400; }
 .student-timeline-filters fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .student-timeline-filters legend { color: var(--foreground); font-size: 12px; font-weight: 600; }
-.student-timeline-filter-options { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 7px; }
-.student-timeline-filter-options label { display: inline-flex; align-items: center; min-height: 32px; gap: 6px; color: var(--foreground); font-size: 12px; cursor: pointer; }
-.student-timeline-filter-options input { accent-color: var(--primary-active); }
+.student-timeline-filter-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 8px; }
+.student-timeline-filter-options label { display: inline-flex; align-items: center; min-height: 36px; gap: 8px; margin: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--foreground); font-size: 12px; cursor: pointer; }
+.student-timeline-filter-options input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--primary-active); }
 .student-timeline-filter-options input:focus-visible { outline: 2px solid var(--primary-active); outline-offset: 3px; }
 .student-timeline-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .student-timeline-filter-actions button, .student-timeline-load-more { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--foreground); padding: 8px 12px; font: inherit; cursor: pointer; }
@@ -50,3 +50,10 @@
 .student-timeline-source-meta { color: var(--text-muted); font-size: 12px; }
 .student-timeline-source pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; border-radius: 8px; background: var(--surface-soft); font: inherit; font-size: 13px; line-height: 1.6; }
 @media (max-width: 640px) { .student-timeline-heading, .student-timeline-entry-heading, .student-timeline-error { align-items: flex-start; flex-direction: column; } .student-timeline-detail-backdrop { padding: 8px; place-items: end center; } .student-timeline-detail { max-height: 92vh; border-radius: 12px 12px 0 0; padding: 16px; } .student-timeline-detail-fields > div { grid-template-columns: 76px minmax(0, 1fr); } }
+
+.student-timeline-filters .student-timeline-category-filter { padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.student-timeline-category-filter legend { padding: 0 4px; }
+.student-timeline-filter-options label:has(input:checked) { background: var(--surface); border-color: var(--primary-active); }
+.student-timeline-filters fieldset:disabled .student-timeline-filter-options { opacity: .55; }
+.student-timeline-filters fieldset:disabled label { cursor: default; }
+.student-timeline-date-fields label { flex: 1 1 180px; margin: 0; }

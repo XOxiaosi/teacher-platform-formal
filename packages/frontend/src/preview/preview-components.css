@@ -246,7 +246,7 @@
 }
 .detail-grid textarea,
 textarea,
-input,
+input:not([type="checkbox"]):not([type="radio"]),
 select {
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
@@ -406,7 +406,7 @@ label {
   font-size: 13px;
   font-weight: 500;
 }
-label input,
+label input:not([type="checkbox"]):not([type="radio"]),
 label select,
 label textarea {
   width: 100%;

@@ -20,6 +20,7 @@ describe('desktop installation and update', () => {
   it('provides usable fallback instructions without claiming the application is installed', () => {
     render(<DesktopAppSettings />);
     expect(screen.getByText(/Edge 或 Chrome/)).toBeInTheDocument();
+    expect(screen.queryByText(/手机|主屏幕/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '安装教师工作室' })).not.toBeInTheDocument();
     expect(screen.getByText(/卸载不会删除账号/)).toBeInTheDocument();
   });

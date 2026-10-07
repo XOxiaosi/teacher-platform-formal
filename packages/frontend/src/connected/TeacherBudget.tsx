@@ -27,7 +27,7 @@ export function TeacherBudget() {
         <p>费用按平台配置的供应商计价估算，预留包括正在处理和结果未核实的调用；这不是向您收取的账单。</p>
         {value.unresolvedCalls > 0 && <p>有 {value.unresolvedCalls} 次调用尚待结算，相关额度继续保留。</p>}
         {value.reconciliationRequired ? <p role="status">平台正在核对未结算用量，暂不开始新的 AI 调用。核对完成后恢复，已保存资料不受影响。</p>
-          : <p>额度按北京时间每日恢复，下一次为 {new Date(value.resetsAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}。不足以预留一次调用时会停止新请求。</p>}
+          : <p>下一计费日开始于 {new Date(value.resetsAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}；待核对调用继续占用额度。剩余额度不足时会停止新请求。</p>}
       </>}
     <button className="button secondary" onClick={() => setRefresh(current => current + 1)}>刷新额度</button>
   </section>;

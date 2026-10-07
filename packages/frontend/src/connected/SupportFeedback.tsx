@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { submitSupportFeedback, listSupportFeedback, type SupportFeedbackItem, type SupportFeedbackSubmission } from '../api/support-feedback';
 import type { PreviewActions } from '../preview/PreviewApp';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 
 const newDraft = (): SupportFeedbackSubmission => ({ submissionKey: crypto.randomUUID(), title: '', description: '', category: 'bug_report', shareExcerpt: false, attachmentExcerpt: '' });
@@ -33,13 +32,12 @@ export function SupportFeedback({ pageName, actions, showFormToggle = true, onBu
   const currentPageName = safeSupportFeedbackPageName(pageName ?? DEFAULT_PAGE_NAME);
   const pageContextPrefix = `所在页面：${currentPageName}\n\n`;
   const fieldId = useId();
-  const subjectId = `${fieldId}-subject`;
   const detailId = `${fieldId}-detail`;
-  const categoryId = `${fieldId}-category`;
-  const excerptId = `${fieldId}-excerpt`;
   const [draft, setDraftState] = useState<SupportFeedbackSubmission>(() => {
     const saved = actions?.ui?.[DRAFT_KEY];
-    return saved && typeof saved === 'object' ? saved as SupportFeedbackSubmission : newDraft();
+    if (!saved || typeof saved !== 'object') return newDraft();
+    const previous = saved as SupportFeedbackSubmission;
+    return { ...previous, title: '', description: [previous.title, previous.description, previous.shareExcerpt ? previous.attachmentExcerpt : ''].filter(Boolean).join('\n\n'), shareExcerpt: false, attachmentExcerpt: '' };
   });
   const setDraft = useCallback((next: SupportFeedbackSubmission) => {
     setDraftState(next);
@@ -72,13 +70,14 @@ export function SupportFeedback({ pageName, actions, showFormToggle = true, onBu
   }
   async function submit(event: FormEvent) {
     event.preventDefault(); if (lock.current) return;
-    if (!draft.title.trim() || !draft.description.trim()) { setError('请填写问题标题和具体情况。'); return; }
+    if (!draft.description.trim()) { setError('请填写反馈内容。'); return; }
     lock.current = true; setBusy(true); onBusyChange?.(true); setError(''); setNotice('');
     try {
       const result = await submitSupportFeedback({
         ...draft,
+        title: draft.description.trim().replace(/\s+/gu, ' ').slice(0, 80),
         description: `${pageContextPrefix}${draft.description.trim()}`,
-        attachmentExcerpt: draft.shareExcerpt ? draft.attachmentExcerpt : undefined,
+        category: 'other', shareExcerpt: false, attachmentExcerpt: undefined,
       });
       if (!mounted.current) return;
       setDraft(newDraft()); setNotice(`问题已提交，编号：${result.id}。可在下方查看状态和回复。`);
@@ -89,14 +88,8 @@ export function SupportFeedback({ pageName, actions, showFormToggle = true, onBu
   const form = <form onSubmit={event => void submit(event)}>
         <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0 }}>
           <p className="support-current-page">问题发生页面：<strong>{currentPageName}</strong></p>
-          <label htmlFor={subjectId}>问题标题<Input id={subjectId} maxLength={120} value={draft.title} onChange={event => edit({ title: event.target.value })} /></label>
-          <label htmlFor={detailId}>具体情况<Textarea id={detailId} maxLength={6000 - pageContextPrefix.length} value={draft.description} placeholder="描述发生时间、操作步骤和看到的情况；请避免填写无关学生资料。" onChange={event => edit({ description: event.target.value })} /></label>
-          <label htmlFor={categoryId}>问题类型<select id={categoryId} value={draft.category} onChange={event => edit({ category: event.target.value })}>
-            <option value="bug_report">功能异常</option><option value="ux">使用体验</option><option value="feature">功能建议</option><option value="privacy">隐私请求</option><option value="other">其他</option>
-          </select></label>
-          <label><input type="checkbox" checked={draft.shareExcerpt} onChange={event => edit({ shareExcerpt: event.target.checked })} />自选并附带必要文字片段</label>
-          {draft.shareExcerpt && <label htmlFor={excerptId}>补充片段<Textarea id={excerptId} maxLength={4000} value={draft.attachmentExcerpt} placeholder="仅粘贴排查所需片段，可先隐去姓名等信息。" onChange={event => edit({ attachmentExcerpt: event.target.value })} /></label>}
-          <p className="support-hint">点击提交后会附带上方显示的页面名称，以及你填写的标题、具体情况和问题类型{draft.shareExcerpt ? '，还有你自选的补充片段' : ''}。不会自动附上完整网址、页面 ID、聊天、学生档案、截图或原始材料。</p>
+          <label htmlFor={detailId}>反馈内容<Textarea id={detailId} rows={5} maxLength={6000 - pageContextPrefix.length} value={draft.description} placeholder="说说遇到的问题或你的建议…" onChange={event => edit({ description: event.target.value })} /></label>
+          <p className="support-hint">仅提交你填写的内容和当前页面名称。</p>
           <Button type="submit">{busy ? '正在提交…' : '提交问题'}</Button>
         </fieldset>
         {error && <p role="alert">{error}</p>}

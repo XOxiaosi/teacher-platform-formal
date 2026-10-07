@@ -31,6 +31,8 @@
 .studio-account-button { font-size: 12px; padding-inline: 5px; height: 36px; gap: 9px; }
 .studio-account-menu { min-width: 250px; padding: 10px; }
 .studio-account-actions { display: flex; flex-direction: column; gap: 8px; }
+.studio-account-menu, .studio-account-actions [role="menuitem"] { font-family: var(--font-sans); font-size: 13px; line-height: 1.5; }
+.studio-account-actions [role="menuitem"] { font-weight: 400; }
 .studio-account-actions > span { padding: 4px 8px; font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .studio-account-actions > .button { justify-content: flex-start; border: none; background: transparent; }
 .studio-account-actions > .button:hover { background: var(--accent); }

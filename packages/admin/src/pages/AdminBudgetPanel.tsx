@@ -75,7 +75,7 @@ export function AdminBudgetPanel() {
       {pending && <p role="status">正在处理额度…</p>}
       {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
       {usage?.configured && <p>平台今日已用及预留 {usage.heldTokens.toLocaleString('zh-CN')} Token / ¥{money(usage.heldCostMicroCny)}；剩余 {usage.remainingTokens.toLocaleString('zh-CN')} Token / ¥{money(usage.remainingCostMicroCny)}。未结算 {usage.unresolvedCalls} 次。</p>}
-      {usage?.configured && usage.reconciliationRequired && <p role="alert">存在跨日未结算或超出单次上限的调用，平台暂停新调用，需核对供应商用量。</p>}
+      {usage?.configured && usage.reconciliationRequired && <p role="alert">存在超出单次预占上限的调用，平台暂停新调用，需核对供应商用量。</p>}
       {state && canManage && <form onSubmit={event => { event.preventDefault(); void save(); }}>
         <div className="admin-usage-controls">{fields.map(([key, label, currency]) => <label key={key}>
           {label}<input aria-label={label} value={form[key]} disabled={pending}

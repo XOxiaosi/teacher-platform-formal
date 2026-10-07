@@ -16,6 +16,12 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A12 / UI-017 控件与跨日额度定位
+
+- `provider-usage/ai-budget-service.ts` 统一跨日未决费用预占与查询；`ai-budget.test.ts` 覆盖结转、同日去重、并发与超限阻断。
+- `assistant/conversation-time.ts` 为消息列表分组时间，`preview-components.css`/`redesign-business.css` 隔离文本与选择控件样式。
+- 学生详情由 `CommunicationPanel`、`StudentTimelineReadback`、`student-ledger.css` 整理；设置由 `SupportFeedback`、`DesktopAppSettings`、`DataImportPanel`、`SettingsConfiguration` 承担。业务写入及导入确认边界不变。
+
 ## A11 / UI-016 历史补录与紧凑确认卡定位
 
 - `teaching-request-policy.ts` 与历史补录提案承担自然完课表达、独立补录范围和负余额；对应 policy、historical-completion-proposal 集成测试验证确认、扣课与幂等。

@@ -188,8 +188,7 @@
 .assistant-markdown, .assistant-presentation, .assistant-confirmation { max-width: none; }
 .assistant-turn-user { width: fit-content; max-width: min(82%, 650px); margin-left: auto; padding: 11px 15px; border: 1px solid #dcebe6; border-radius: 17px 17px 5px 17px; background: #eaf4f1; }
 .assistant-turn-assistant { margin-right: auto; }
-.assistant-turn-time { display: block; margin-top: 6px; text-align: right; }
-.assistant-turn-user .assistant-turn-time { opacity: .8; }
+.assistant-time-divider { display: block; margin: 20px auto 16px; text-align: center; color: var(--assistant-muted); font-size: 11px; font-weight: 400; line-height: 1.4; }
 .assistant-live-tail { padding: 13px 0; border: 0; background: transparent; }
 .assistant-composer { position: relative; width: min(var(--assistant-content-width, 1120px), calc(100% - 2 * var(--assistant-inset, 32px))); padding: 13px 0 max(18px, env(safe-area-inset-bottom, 0px)); border-top: 0; background: #f6f8f7; }
 .assistant-composer-box { border-color: #cbded8; border-radius: 18px; box-shadow: 0 7px 24px rgb(23 83 70 / 9%); }

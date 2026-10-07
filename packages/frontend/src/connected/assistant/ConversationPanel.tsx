@@ -12,6 +12,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { ArrowDown, CircleAlert, LoaderCircle, Sparkles } from 'lucide-react';
 import { MaterialUpload } from '../captures/MaterialUpload';
 import { isConfirmableActionName } from './confirmation-actions';
+import { conversationTimeLabels } from './conversation-time';
 
 interface Props {
   teacherId: string; conversationId: string; transport?: AssistantTransport; messageState?: MessageState;
@@ -101,6 +102,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     messageState?.pendingTurn,
   );
   const latestAssistantEvent = [...session.events].reverse().find(event => event.eventKind === 'assistant_message' && event.content.trim());
+  const timeLabels = conversationTimeLabels(visibleTurns);
   const liveTail = latestAssistantEvent && !visibleTurns.some(turn => turn.kind === 'assistant' && turn.content.trim() === latestAssistantEvent.content.trim())
     ? latestAssistantEvent : null;
   const contentSignature = `${visibleTurns.map(turn => `${turn.id}:${'content' in turn ? turn.content.length : turn.kind}`).join('|')}|${liveTail?.eventKey ?? ''}:${liveTail?.content.length ?? 0}`;
@@ -317,7 +319,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
       {session.error && <Card className="assistant-inline-alert" role="alert"><CardContent><CircleAlert size={18} /><p>{session.error}</p><Button type="button" size="sm" variant="outline" disabled={session.busy} onClick={() => { void session.load(); }}>重新读取会话</Button></CardContent></Card>}
       {session.conversation && <>
         <div className="assistant-turns" aria-label="会话内容">{visibleTurns.map(turn =>
-          <div key={turn.id} className="assistant-turn-with-process"><TurnContent turn={turn} testOnlyMode={presentationMode === 'formal' && transport?.runtimeAvailability === 'test_only'} demoMode={presentationMode === 'sample' && transport?.runtimeAvailability === 'test_only'}
+          <div key={turn.id} className="assistant-turn-with-process">{timeLabels.has(turn.id) && <time className="assistant-time-divider" dateTime={turn.createdAt}>{timeLabels.get(turn.id)}</time>}<TurnContent turn={turn} testOnlyMode={presentationMode === 'formal' && transport?.runtimeAvailability === 'test_only'} demoMode={presentationMode === 'sample' && transport?.runtimeAvailability === 'test_only'}
             confirmation={turn.kind === 'confirmation' ? {
               status: confirmationStatuses[turn.actionId], busy: confirmationBusy[turn.actionId], modifying: revisionBusyBatchId !== null, cancelling: confirmationCancelling[turn.actionId],
               error: confirmationError[turn.actionId] ?? requestChangesErrors[turn.actionId], receipt: confirmationReceipts[turn.actionId],

@@ -52,13 +52,13 @@
 .preview-main .preview-page .back { color: var(--business-teal); font-weight: 600; }
 .preview-main .preview-page .muted,
 .preview-main .preview-page .empty { color: var(--business-muted); }
-.preview-main .preview-page :where(input, select, textarea) {
+.preview-main .preview-page :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
   border-color: #cbdad5;
   border-radius: 9px;
   background: #fff;
   color: var(--business-ink);
 }
-.preview-main .preview-page :where(input, select, textarea):focus {
+.preview-main .preview-page :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus {
   border-color: var(--business-teal);
   box-shadow: 0 0 0 3px rgb(23 107 91 / .12);
   outline: 0;

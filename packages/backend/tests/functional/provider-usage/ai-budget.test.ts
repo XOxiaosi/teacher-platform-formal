@@ -121,19 +121,48 @@ describe('持久AI额度与费用预占', () => {
     await expect(service.settle(row.id, a, { promptTokens: 20, completionTokens: 11 })).rejects.toMatchObject({ reason: 'changed' });
     await expect(reserve(a, service, row.id)).rejects.toMatchObject({ reason: 'duplicate' });
   });
-  it('旧日未知预占不能跨日消失，核实结算后恢复新调用', async () => {
+  it.each(['reserved', 'unknown'])('旧日%s全额结转教师与平台额度，额度足够可继续且不伪造结算', async state => {
     await service.configure(policy, 0, actor);
     const id = await teacher(); const row = await reserve(id);
+    if (state === 'unknown') await service.settle(row.id, id, null);
     await prisma.aiBudgetReservation.update({ where: { id: row.id }, data: { dayKey: '2000-01-01' } });
-    await expect(reserve(id)).rejects.toMatchObject({ reason: 'unknown' });
-    expect(await service.snapshot(id)).toMatchObject({ reconciliationRequired: true });
-    await service.settle(row.id, id, { promptTokens: 10, completionTokens: 10 });
+    expect(await service.snapshot(id)).toMatchObject({ heldTokens: 100, heldCostMicroCny: 100,
+      remainingTokens: 100, unresolvedCalls: 1, reconciliationRequired: false });
     await expect(reserve(id)).resolves.toMatchObject({ teacherId: id });
+    await expect(reserve(id)).rejects.toMatchObject({ reason: 'teacher_limit' });
+    const other = await teacher(); await reserve(other);
+    await expect(reserve(other)).rejects.toMatchObject({ reason: 'platform_limit' });
+    expect(await service.snapshot()).toMatchObject({ heldTokens: 300, heldCostMicroCny: 300, remainingTokens: 0 });
+    expect(await prisma.aiBudgetReservation.findUnique({ where: { id: row.id } })).toMatchObject({
+      state, dayKey: '2000-01-01', heldTokens: 100, heldCostMicroCny: 100, promptTokens: null, completionTokens: null });
+    await service.settle(row.id, id, { promptTokens: 10, completionTokens: 10 });
+    // Reported usage remains attributed to its original day; only the old hold
+    // leaves today's conservative budget, without releasing any current call.
+    expect(await service.snapshot(id)).toMatchObject({ heldTokens: 100, heldCostMicroCny: 100, remainingTokens: 100 });
+    expect(await service.snapshot()).toMatchObject({ heldTokens: 200, heldCostMicroCny: 200 });
+    await expect(reserve(id)).resolves.toMatchObject({ teacherId: id });
+  });
+  it('跨日预占参与并发平台限额，今日未知调用只计一次，旧日已结算不结转', async () => {
+    await service.configure({ ...policy, teacherDailyTokens: 500, teacherDailyCostMicroCny: 500 }, 0, actor);
+    const a = await teacher(); const b = await teacher(); const c = await teacher();
+    const old = await reserve(a); await service.settle(old.id, a, null);
+    await prisma.aiBudgetReservation.update({ where: { id: old.id }, data: { dayKey: '2000-01-01' } });
+    const current = await reserve(a); await service.settle(current.id, a, null);
+    const settled = await reserve(a); await service.settle(settled.id, a, { promptTokens: 10, completionTokens: 10 });
+    await prisma.aiBudgetReservation.update({ where: { id: settled.id }, data: { dayKey: '2000-01-01' } });
+    expect(await service.snapshot()).toMatchObject({ heldTokens: 200, heldCostMicroCny: 200, unresolvedCalls: 2 });
+    const outcomes = await Promise.allSettled([reserve(b, service), reserve(c, anotherProcess)]);
+    expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.filter(result => result.status === 'rejected')).toHaveLength(1);
+    expect(await service.snapshot()).toMatchObject({ heldTokens: 300, remainingTokens: 0 });
   });
   it('供应商回报越过单次上限时记录实际费用并停止后续调用', async () => {
     await service.configure(policy, 0, actor);
     const id = await teacher(); const row = await reserve(id);
     await service.settle(row.id, id, { promptTokens: 61, completionTokens: 1 });
+    expect(await service.snapshot(id)).toMatchObject({ heldTokens: 62, reconciliationRequired: true });
+    await expect(reserve(await teacher())).rejects.toMatchObject({ reason: 'unknown' });
+    await prisma.aiBudgetReservation.update({ where: { id: row.id }, data: { dayKey: '2000-01-01' } });
     expect(await service.snapshot(id)).toMatchObject({ heldTokens: 62, reconciliationRequired: true });
     await expect(reserve(await teacher())).rejects.toMatchObject({ reason: 'unknown' });
   });

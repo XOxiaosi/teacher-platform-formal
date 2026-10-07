@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createTeachingTaskLeaseMethods } from '../../../src/features/teaching-tasks/teaching-task-lease.js';
-import { createFieldCipherFromEnv, decryptFieldValue } from '../../../src/shared/field-encryption/index.js';
+import { toAgentTurnDtos } from '../../../src/app/routes/conversation-response.js';
+import { createFieldCipherFromEnv, decryptFieldValue, decryptJsonFieldValue } from '../../../src/shared/field-encryption/index.js';
 
 const prisma = new PrismaClient();
 const teacherId = `a01-lease-${randomUUID()}`;
@@ -35,6 +36,26 @@ afterAll(async () => {
 });
 
 describe('A01 task lease and recovery transactions', () => {
+  it.each([
+    { code: 'DSH_BUDGET_UNAVAILABLE', expected: '教学 AI 额度当前无法用于新调用，请核对额度与待结算用量；已保存资料仍可使用' },
+    { code: 'SYNTHETIC_FAILURE', expected: '任务执行失败' },
+  ])('persists a safe $code error through the conversation DTO', async ({ code, expected }) => {
+    const fixture = await running();
+    const rawMessage = 'private provider diagnostic and credential';
+    expect(await methods.finish({ ...fixture, status: 'failed', error: { code, message: rawMessage, retryable: false } }))
+      .toMatchObject({ ok: true, value: { status: 'failed' } });
+    const row = await prisma.conversationTurn.findFirstOrThrow({ where: { taskId: fixture.taskId, eventKind: 'task_error' } });
+    const [dto] = toAgentTurnDtos([{
+      id: row.id, conversationId: row.conversationId, teacherId: row.teacherId, role: 'error',
+      taskId: row.taskId, executionId: row.executionId, seq: row.seq, eventKind: row.eventKind,
+      content: decryptFieldValue(cipher, row.content), toolCalls: null,
+      toolResults: decryptJsonFieldValue(cipher, row.toolResults), audioFileRef: null, createdAt: row.createdAtTs,
+    }]);
+    expect(dto).toMatchObject({ kind: 'error', error: { message: expected } });
+    expect(JSON.stringify(dto)).not.toContain(rawMessage);
+    expect(decryptFieldValue(cipher, row.content)).toBe(expected);
+  });
+
   it('allows one concurrent owner and rejects stale lease after takeover', async () => {
     const fixture = await queued();
     const claims = await Promise.all([methods.claim(fixture), methods.claim(fixture)]);

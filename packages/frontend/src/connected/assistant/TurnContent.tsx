@@ -2,7 +2,6 @@ import { intakeBeforeDisplay, intakeReceiptDisplay, intakeSummaryDisplay } from 
 import type { AgentTurnDto, ConfirmationStatus, ConfirmationTurnDto, ObjectReferenceDto } from '../../api/conversations';
 import type { PresentationDocument } from '@teacher-platform/contracts';
 import type { ReactNode } from 'react';
-import { formatDateTime } from '../../shared/date-format';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -160,6 +159,5 @@ export function TurnContent({ turn, confirmation, testOnlyMode = false, demoMode
     {turn.kind === 'tool' && (resultSummary || turn.references.length > 0) && <div className="assistant-business-result" aria-label="操作结果">{resultSummary && <p>{resultIsInternal ? '操作已完成，请查看相关资料核对结果。' : resultSummary}</p>}<References references={turn.references} studentLinkLabel /></div>}
     {turn.kind === 'error' && <p className="assistant-turn-note" role="status">{['查询步骤失败', '任务执行失败'].includes(turn.error.message) ? '本次有操作未完成，请核对已有结果后补充信息。' : `本次有操作未完成：${turn.error.message}`}</p>}
     {turn.kind === 'confirmation' && <ConfirmationContent turn={turn} action={confirmation} testOnlyMode={testOnlyMode} demoMode={demoMode} />}
-    {turn.kind === 'user' && <time className="assistant-turn-time" dateTime={turn.createdAt}>{formatDateTime(turn.createdAt)}</time>}
   </article>;
 }

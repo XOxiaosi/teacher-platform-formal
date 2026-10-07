@@ -43,6 +43,18 @@ function cleanError(error: TaskError): TaskError {
   return { code: error.code, message: error.message, retryable: error.retryable };
 }
 
+function budgetDisplayError(error: TaskError): TaskError | null {
+  const messages: Record<string, string> = {
+    DSH_BUDGET_INPUT_TOO_LARGE: '本次教学资料超出单次 AI 输入范围，请缩小范围后重试；原文未被截断',
+    DSH_BUDGET_TEXT_ONLY: '本次 AI 调用的内容或模型配置无法核验，已停止调用',
+    DSH_BUDGET_UNCONFIGURED: '教学 AI 额度尚未配置，已保存资料仍可使用',
+    DSH_BUDGET_CHANGED: '教学 AI 配置已更新，请重新发起任务',
+    DSH_BUDGET_UNAVAILABLE: '教学 AI 额度当前无法用于新调用，请核对额度与待结算用量；已保存资料仍可使用',
+  };
+  const message = Object.hasOwn(messages, error.code) ? messages[error.code] : undefined;
+  return message ? { code: error.code, message, retryable: false } : null;
+}
+
 export function createTeachingTaskLeaseMethods({ getClient, cipher, availability, leaseMs }: Options):
   Pick<TeachingTaskService, 'claim' | 'heartbeat' | 'resume' | 'finish' | 'recoverInterrupted'> {
   const encrypted = (value: unknown) => encryptJsonFieldValue(cipher, value) as Prisma.InputJsonValue;
@@ -52,14 +64,18 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
     catch (error) { return err(error instanceof TaskFailure ? error.detail : internalError('教学任务事务失败')); }
   }
   async function event(tx: Prisma.TransactionClient, task: TaskRuntime, at: Date,
-    kind: 'task_state' | 'task_error' | 'assistant_message', content: string): Promise<void> {
+    kind: 'task_state' | 'task_error' | 'assistant_message', content: string, displayError?: TaskError): Promise<void> {
     const conversation = await tx.conversation.update({ where: { id: task.conversationId }, data: { nextEventSeq: { increment: 1 }, updatedAtTs: at } });
     await tx.conversationTurn.create({ data: {
       teacherId: task.teacherId, conversationId: task.conversationId, taskId: task.id,
       executionId: task.currentExecutionId, seq: conversation.nextEventSeq,
       eventKey: `task:${task.id}:${kind}:${task.version}`, eventKind: kind,
       role: kind === 'assistant_message' ? 'assistant' : kind === 'task_error' ? 'error' : 'tool',
-      content: encryptFieldValue(cipher, content), createdAtTs: at,
+      content: encryptFieldValue(cipher, content),
+      ...(displayError ? { toolResults: encrypted({ stage: 'model', error: {
+        code: 'INTERNAL_ERROR', field: displayError.code, message: displayError.message,
+      }, retryable: displayError.retryable }) } : {}),
+      createdAtTs: at,
     } });
   }
   return {
@@ -194,7 +210,9 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
           finishedAtTs: input.status === 'waiting_input' ? null : at, updatedAtTs: at,
         } });
         if (input.reply !== undefined) await event(tx, updated, at, 'assistant_message', input.reply);
-        await event(tx, updated, at, input.error ? 'task_error' : 'task_state', input.error ? '任务执行失败' : '任务状态已更新');
+        const displayError = input.error ? budgetDisplayError(input.error) : null;
+        await event(tx, updated, at, input.error ? 'task_error' : 'task_state',
+          displayError?.message ?? (input.error ? '任务执行失败' : '任务状态已更新'), displayError ?? undefined);
         return taskDto(updated, cipher, availability, uncertain);
       });
     },

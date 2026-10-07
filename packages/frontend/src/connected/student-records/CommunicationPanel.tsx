@@ -35,10 +35,9 @@ function ScopedCommunicationPanel({ teacherId, studentId, refreshToken, onRecord
     try { await onRecordsChanged?.(); } catch { if (live.current) setError('沟通已保存，相关学生资料未能刷新，请重新刷新。'); }
   };
   const visible = items.filter(item => !pendingOnly || (!inactive(item) && (item.detail.followUps.length || item.detail.nextContactAtTs)));
-  return <section className="communication-panel" aria-label="家长沟通记录"><div className="record-panel-heading"><h2>家长沟通</h2><Button variant="outline" onClick={() => { setForm({}); setNotice(''); }}>记录已发生的沟通</Button></div>
-    <p>登记实际沟通和后续工作。所有时间均为北京时间，平台不会代为联系家长。</p>
+  return <section className="communication-panel" aria-label="家长沟通记录"><div className="communication-heading"><div><h2>家长沟通</h2><p className="communication-caption">登记实际沟通和后续工作，时间均为北京时间。</p></div><Button size="sm" variant="outline" onClick={() => { setForm({}); setNotice(''); }}>记录已发生的沟通</Button></div>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error} 请刷新核对后再操作。</p>}
-    <div className="button-row"><label><input type="checkbox" checked={pendingOnly} onChange={event => setPendingOnly(event.target.checked)} /> 只看未完成跟进</label><Button variant="outline" size="sm" disabled={loading} onClick={() => void reload()}>刷新沟通</Button></div>
+    <div className="communication-toolbar"><label className="communication-pending-filter"><input type="checkbox" checked={pendingOnly} onChange={event => setPendingOnly(event.target.checked)} /> 只看未完成跟进</label><Button variant="outline" size="sm" disabled={loading} onClick={() => void reload()}>刷新沟通</Button></div>
     {form && <CommunicationForm key={form.relatedRecordId ?? 'new'} teacherId={teacherId} studentId={studentId} relatedRecordId={form.relatedRecordId} onCancel={() => setForm(null)} onSaved={changed} />}
     {loading && <p role="status">正在读取沟通记录…</p>}
     {!loading && !error && !visible.length && <p className="empty">{pendingOnly ? '暂无未完成跟进' : '暂无沟通记录'}</p>}

@@ -3,6 +3,7 @@ import { AiBudgetError, budgetCost, chinaBudgetDay, validateBudgetPolicy, type A
 
 type Tx = Prisma.TransactionClient;
 const ID = 'platform';
+const UNRESOLVED_STATES = ['reserved', 'unknown', 'overrun'];
 export interface AiBudgetReservationMetadata {
   taskId?: string;
   executionId?: string;
@@ -32,9 +33,13 @@ async function lock(tx: Tx) {
 }
 async function held(tx: Tx, dayKey: string, teacherId?: string) {
   const [sum, unresolved] = await Promise.all([
-    tx.aiBudgetReservation.aggregate({ where: { dayKey, ...(teacherId ? { teacherId } : {}) },
+    // OR includes a same-day unresolved row exactly once. Older unresolved
+    // attempts keep their complete durable hold in every subsequent day's
+    // allowance until actual usage is settled; no timeout releases money.
+    tx.aiBudgetReservation.aggregate({ where: { ...(teacherId ? { teacherId } : {}),
+      OR: [{ dayKey }, { state: { in: UNRESOLVED_STATES } }] },
       _sum: { heldTokens: true, heldCostMicroCny: true } }),
-    tx.aiBudgetReservation.count({ where: { ...(teacherId ? { teacherId } : {}), state: { in: ['reserved', 'unknown', 'overrun'] } } }),
+    tx.aiBudgetReservation.count({ where: { ...(teacherId ? { teacherId } : {}), state: { in: UNRESOLVED_STATES } } }),
   ]);
   return { tokens: sum._sum.heldTokens ?? 0, costMicroCny: sum._sum.heldCostMicroCny ?? 0, unresolved };
 }
@@ -76,16 +81,15 @@ export function createAiBudgetService(prisma: Pick<PrismaClient, 'aiBudgetSettin
         const dayKey = chinaBudgetDay(clock[0].now).day;
         const teacherHeld = await held(tx, dayKey, input.teacherId);
         const platformHeld = await held(tx, dayKey);
-        // Old unresolved calls do not disappear at midnight. Until their
-        // provider result is reconciled, fail closed for new spend.
-        const oldUnknown = await tx.aiBudgetReservation.count({ where: { OR: [
-          { dayKey: { not: dayKey }, state: { in: ['reserved', 'unknown'] } }, { state: 'overrun' },
-        ] } });
-        if (oldUnknown) throw new AiBudgetError('unknown', '平台有用量待核对，教学 AI 暂停新调用；已保存资料仍可使用');
+        // Unknown calls are still fully funded by held(), including across
+        // midnight. A reported overrun invalidates that bound and continues to
+        // block new spend for every teacher until explicitly reconciled.
+        const overrun = await tx.aiBudgetReservation.count({ where: { state: 'overrun' } });
+        if (overrun) throw new AiBudgetError('unknown', '供应商用量超出预占上限，教学 AI 暂停新调用；已保存资料仍可使用');
         const tokens = policy.maxInputTokens + policy.maxOutputTokens;
         const cost = budgetCost(policy.maxInputTokens, policy.maxOutputTokens, policy);
         if (teacherHeld.tokens + tokens > policy.teacherDailyTokens || teacherHeld.costMicroCny + cost > policy.teacherDailyCostMicroCny) {
-          throw new AiBudgetError('teacher_limit', '本日可用 AI 额度不足，已保存资料仍可使用；额度按北京时间每日恢复');
+          throw new AiBudgetError('teacher_limit', '可用 AI 额度不足，请稍后或额度更新后重试；待核对调用继续占用额度，已保存资料仍可使用');
         }
         if (platformHeld.tokens + tokens > policy.platformDailyTokens || platformHeld.costMicroCny + cost > policy.platformDailyCostMicroCny) {
           throw new AiBudgetError('platform_limit', '平台本日 AI 额度不足，已保存资料仍可使用');
@@ -165,13 +169,11 @@ export function createAiBudgetService(prisma: Pick<PrismaClient, 'aiBudgetSettin
         const current = await held(tx, day, teacherId);
         const tokenLimit = teacherId ? policy.teacherDailyTokens : policy.platformDailyTokens;
         const costLimit = teacherId ? policy.teacherDailyCostMicroCny : policy.platformDailyCostMicroCny;
-        const oldUnknown = await tx.aiBudgetReservation.count({ where: { OR: [
-          { dayKey: { not: day }, state: { in: ['reserved', 'unknown'] } }, { state: 'overrun' },
-        ] } });
+        const overrun = await tx.aiBudgetReservation.count({ where: { state: 'overrun' } });
         return { configured: true as const, day, resetsAt, tokenLimit, costLimitMicroCny: costLimit,
           heldTokens: current.tokens, heldCostMicroCny: current.costMicroCny, unresolvedCalls: current.unresolved,
           remainingTokens: Math.max(0, tokenLimit - current.tokens), remainingCostMicroCny: Math.max(0, costLimit - current.costMicroCny),
-          reconciliationRequired: oldUnknown > 0 };
+          reconciliationRequired: overrun > 0 };
       });
     },
   };
