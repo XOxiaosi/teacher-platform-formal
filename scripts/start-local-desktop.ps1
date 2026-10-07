@@ -1,7 +1,7 @@
 param(
     [string]$DataDirectory = (Join-Path $env:USERPROFILE '.codex\local-data\teacher-platform-a04-20261003'),
     [string]$RuntimeRoot = 'D:\xiaosi\teacher-platform-formal\.data\tools',
-    [string]$ProcessHelper = 'D:\xiaosi\personal-health\scripts\Start-IndependentProcess.ps1'
+    [string]$ProcessHelper = (Join-Path $PSScriptRoot 'Start-IndependentProcess.ps1')
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path

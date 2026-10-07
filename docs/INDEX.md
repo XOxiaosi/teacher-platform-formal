@@ -4,6 +4,8 @@
 
 ## 唯一文档入口
 
+当前维护入口为 `D:/xiaosi/teacher-platform-formal` 的 `main`。电脑端启动使用 `启动教师工作台.cmd` → `scripts/start-local-desktop.ps1`；同项目 `Start-IndependentProcess.ps1` 保存已验证的独立进程启动实现，取代跨健康项目脚本依赖。`teacher-platform-support-paths.ps1` 保留既有配套目录定位，历史目录整理分支不再作为独立运行版本。
+
 | 职责 | 唯一入口 | 更新时机 |
 |---|---|---|
 | 协作、授权、验证和提交规则 | `AGENTS.md` | 稳定工作方式改变时 |

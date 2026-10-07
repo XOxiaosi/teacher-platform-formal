@@ -10,6 +10,8 @@
 
 ## 目录
 
+唯一维护和运行目录：`D:/xiaosi/teacher-platform-formal`，分支 `main`。旧 Codex 路径只用于兼容历史会话，指向同一目录；不要在旧分支重启另一套服务。
+
 - `packages/frontend`：教师网页；`packages/admin`：管理网页；`packages/backend`：业务服务。
 - `packages/contracts`、`api-contracts`、`domain`：数据与接口契约；`packages/ops`：运维工具。
 - `scripts`：本地启动、隔离测试和治理；`evidence`：仍有效的设计、验证和压缩历史。
@@ -31,11 +33,15 @@ npm run test:governance
 
 ### 本机教师工作台
 
+当前只使用电脑端（2026-10-07用户决定）。双击桌面“教师工作台”，或运行本目录的 `启动教师工作台.cmd`。网页 `7513`、后端 `3001`、数据库 `7435` 组成同一套服务；不需要另开 Vite 或 Docker。启动辅助脚本已收进本项目，不再依赖健康项目的脚本。
+
+远端旧教师容器及教师ClawChat代理已停用，资料保留用于恢复；新的部署由用户另行提出。下方部署/旧Windows恢复命令仅作为历史技术参考，不能替代当前启动入口。管理页面的静态资源仍保留，但当前本机安全模式不启用管理员接口。
+
 2026-10-05 用户要求将最新版运行在这台 Windows 电脑，并暂停远程服务器部署。双击 [启动教师工作台.cmd](启动教师工作台.cmd)，或桌面的“教师工作台”快捷方式，即可打开 `http://127.0.0.1:7513/#/agent`；管理网页在 `/admin/`。启动器复用既有 Node 22、PostgreSQL 17 和独立进程 helper，提供生产构建网页及同源 API。重复启动会核对进程和数据目录，端口冲突明确拒绝。
 
 数据继续保存在源码树外的 `C:/Users/13424/.codex/local-data/teacher-platform-a04-20261003`，沿用本机账号、会话和合成验收资料；远端资料没有迁入。AI 沿用已有 DeepSeek 配置，平台每日共享费用上限为100元，按现有高峰计价预占；这不是每位教师各100元。微信连接与材料外部服务仍按当前本机配置关闭，完整渠道验收状态见日志。
 
-ClawChat 继续使用原私有教师入口，通过本机8770代理访问7513；重启电脑后可双击 `D:/xiaosi/clawchat/启动ClawChat项目.cmd` 恢复本机工作台和原连接。网页服务独立于 Codex 任务运行，没有新增开机自启；电脑休眠、关机或断网会影响 ClawChat 访问。
+网页服务独立于 Codex 任务运行，没有设置开机自启；重启电脑后双击“教师工作台”恢复。教师ClawChat接入当前停用，ClawChat通用启动器默认不再启动教师服务；未来恢复需用户重新提出。
 
 ### 安装到桌面与手机
 
@@ -89,7 +95,9 @@ docker compose -f compose.yaml -f deploy/compose.ai.yaml up -d --build backend w
 
 二维码及轮询协议参考 [Tencent/openclaw-weixin v2.4.9](https://github.com/Tencent/openclaw-weixin/tree/24de5c9eb0dd5e595d7e2d090ed8a3f82870d42c)（MIT，核对 2026-10-02），本项目独立实现协议适配；网页使用 `qrcode.react` 4.2.0（ISC）在本地渲染 SVG 二维码。
 
-### Windows 本地恢复
+### 历史 Windows 独立环境恢复（不是当前桌面入口）
+
+以下命令面向旧独立数据环境，当前日常使用请运行上方 `启动教师工作台.cmd`。旧目录整理已将此环境的数据放在 `D:/xiaosi/.local/teacher-platform/data/native`，由 `teacher-platform-support-paths.ps1` 定位；与当前7513使用的 `.codex/local-data/teacher-platform-a04-20261003` 不同，不应混用。
 
 在仓库根目录运行，先准备锁定版本的依赖并完成构建。便携运行时分别位于 `.data/tools/node-v22.19.0-win-x64` 和 `.data/tools/postgresql17/pgsql/bin`，不提交 Git，不替换系统 Node。Node 22.19 满足固定 DSH 的最低版本，配套 npm 保持 10.9.2。
 
@@ -106,7 +114,7 @@ npm.cmd run build
 & .\.data\tools\node-v22.19.0-win-x64\node.exe .\node_modules\vite\bin\vite.js packages/frontend --host 127.0.0.1
 ```
 
-打开 `http://127.0.0.1:5173/`，本地初始账号 `123` / `123`（内部邮箱 `123@example.test`），独立工作空间；原验收账号 `a@example.test` / `12345678` 和资料保留。简短账号只在回环地址的开发页面可用，密码仍以带随机盐的 scrypt 哈希存储，初始化不重置已有账号。该弱密码账号仅用于本地验收，禁止将验收账号或数据库直接用于公网发布；生产构建仍使用邮箱和正式邀请密码规则。后端监听本机 3001，持久本地资料及加密配置保存在仓库同级的 `teacher-platform-local-data`；这不是旧机器真实数据库的备份恢复。不要删除该目录或公开其中的配置。外部模型、微信及真实消息默认关闭。
+打开 `http://127.0.0.1:5173/`，本地初始账号 `123` / `123`（内部邮箱 `123@example.test`），独立工作空间；原验收账号 `a@example.test` / `12345678` 和资料保留。简短账号只在回环地址的开发页面可用，密码仍以带随机盐的 scrypt 哈希存储，初始化不重置已有账号。该弱密码账号仅用于本地验收，禁止将验收账号或数据库直接用于公网发布；生产构建仍使用邮箱和正式邀请密码规则。后端监听本机 3001，该历史独立环境的持久资料及加密配置保存在 `D:/xiaosi/.local/teacher-platform/data/native`；这不是旧机器真实数据库的备份恢复。不要删除该目录或公开其中的配置。外部模型、微信及真实消息默认关闭。
 
 再次启动使用同一目录，保留合成资料；先从原启动终端停止服务再重启，不结束无关进程。Windows 运行 `npm.cmd run check` 或重新构建前先停止后端，避免 Prisma 引擎 DLL 被占用。
 
