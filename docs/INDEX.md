@@ -16,6 +16,18 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A13 自动分类与确认范围核对（待实施）
+
+2026-10-08侧边会话只读核对`teaching-capabilities.ts`及注册、确认执行链：当前53项能力为20查询、32确认提案、1直接建档；以下是新需求的改动范围，尚非当前运行行为。
+
+| 新保存方式 | 当前工具范围 |
+|---|---|
+| 保留确认（16项提案） | students.create/intake；scheduling创建/改期/取消/恢复及三种周期变更；lessons单人/小班历史补录、完课、状态更正、历史成员；payments创建/更正 |
+| 改为直接保存（16项提案） | students资料/状态；lessons教学记录；students.records.capture；communications.create；memos新增/修改/状态；feedback草稿/正文/状态；teacher.preferences；materials候选编辑/暂缓/拒绝/归档 |
+| 取消直接写入例外 | students.create改走建档确认，与单生/复合入口一致 |
+
+自动分类还需核对`teaching-data-proposals.ts`的category参数与`records-capture-action-executor.ts`的candidate状态，不能只隐藏前端确认卡。受影响入口还包括`teaching-query-tools.ts`、`teaching-request-policy.ts`、`task-runtime-runner.ts`、`real-dsh-runtime.ts`及确认事务/回执；必须保留账号隔离、来源约束、版本及幂等。现行要求见PRODUCT A13，实施状态见唯一账本。
+
 ## A12 / UI-017 控件与跨日额度定位
 
 - `provider-usage/ai-budget-service.ts` 统一跨日未决费用预占与查询；`ai-budget.test.ts` 覆盖结转、同日去重、并发与超限阻断。
