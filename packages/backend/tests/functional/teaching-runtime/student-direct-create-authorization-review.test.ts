@@ -95,9 +95,12 @@ describe('review reproducer: student creation proposals require complete explici
     expect(scopedTeachingTools(['students.create', 'students.create.prepare'], policy)).toEqual(['students.create']);
   });
 
-  it('omits the direct tool and rejects a malicious call without any database write', async () => {
+  it.each([
+    { message: '我不想新增学生小明，年级高一', name: '小明' },
+    { message: '新增学生小明并加课，年级高一', name: '小明并加课' },
+    { message: '新增学生小明并加一节课，年级高一', name: '小明并加一节课' },
+  ])('omits the direct tool and rejects a malicious call without any database write: $message', async ({ message, name }) => {
     const teacherId = `authorization-review-${randomUUID()}`;
-    const message = '我不想新增学生小明，年级高一';
     const tasks = createTeachingTaskService({ prisma, cipher, runtimeAvailability: 'test_only' });
     const conversation = await tasks.createConversation({ teacherId });
     if (!conversation.ok) throw new Error('conversation');
@@ -107,7 +110,7 @@ describe('review reproducer: student creation proposals require complete explici
     let maliciousCall: unknown;
     const driver: TeachingRuntimeDriver = { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
       expect(input.tools.definitions.map(tool => tool.name)).not.toContain('students.create');
-      maliciousCall = await input.tools.execute('students.create', { name: '小明', grade: '高一' });
+      maliciousCall = await input.tools.execute('students.create', { name, grade: '高一' });
       return { ok: true, value: { reply: '本次没有执行学生建档。', sessionRef: `synthetic:${input.taskId}`,
         status: 'waiting_input', checkpoint: null,
         cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 1, synthetic: true } } };
@@ -115,7 +118,7 @@ describe('review reproducer: student creation proposals require complete explici
     const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks, driver, actionTokenSigner: signer });
     expect((await runner.run({ teacherId, taskId: received.value.task.id })).ok).toBe(true);
     expect(maliciousCall).toMatchObject({ ok: false });
-    expect(await prisma.student.count({ where: { teacherId, name: '小明', grade: '高一' } })).toBe(0);
+    expect(await prisma.student.count({ where: { teacherId } })).toBe(0);
     expect(await prisma.changeLog.count({ where: { teacherId, source: 'agent' } })).toBe(0);
     expect(await prisma.conversationTurn.count({ where: { teacherId, conversationId: conversation.value.id,
       eventKind: 'student_direct_create_receipt' } })).toBe(0);

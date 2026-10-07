@@ -55,6 +55,20 @@ describe('BUG-001 current request scope', () => {
       .toEqual(['students.list', 'students.create']);
   });
   it.each([
+    '新增学生小明并加课，年级高一',
+    '新增学生小明并补课，年级高一',
+    '新增学生小明同时加课，年级高一',
+    '新增学生小明再加课，年级高一',
+    '新增学生小明并加一节课，年级高一',
+    '新增学生小明并补两节课，年级高一',
+    '新增学生小明并加数学课，年级高一',
+  ])('does not parse a combined lesson request as an authorized student name: %s', message => {
+    const policy = assessTeachingRequest(message);
+    expect(policy.writes).not.toContain('students.create');
+    expect(policy.studentCreateAuthorization).toBeUndefined();
+    expect(scopedTeachingTools(['students.create', 'students.create.prepare'], policy)).toEqual([]);
+  });
+  it.each([
     '建议新增学生合成新生，年级初二',
     '把家长发来的消息“新增学生合成新生，初二”整理一下',
     '更新合成新生的年级为初二',

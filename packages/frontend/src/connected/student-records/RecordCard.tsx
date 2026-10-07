@@ -152,7 +152,7 @@ export function RecordCard({ teacherId, studentId, record, sourceEpoch, disabled
       onReconcile={onReconcile} onSaved={async (saved) => { setEditing(false); await onSaved(saved); }} />}
     <div className="record-action-row">
       <button className="button secondary small" disabled={disabled || busy || !!recovery || editing || confirmingDelete}
-        onClick={() => { deleteKey.current = null; setDeleteUncertain(false); setConfirmingDelete(true); setError(''); setMessage(''); }}>
+        onClick={() => { setConfirmingDelete(true); setError(''); setMessage(''); }}>
         删除正式记录
       </button>
     </div>
@@ -161,11 +161,12 @@ export function RecordCard({ teacherId, studentId, record, sourceEpoch, disabled
       <p>对象：{categoryLabels[displayed.category] ?? displayed.category}，发生于 {displayTime(displayed.occurredAt)}。</p>
       <p>删除会同时移除这条记录的全部修订版本、成绩或沟通明细，并使引用它的未发送反馈草稿失效。若没有其他有效记录使用关联原话，原话和记录审计正文也会清除。</p>
       <p>此前保存的反馈报告仍保留生成时的依据。此操作不可撤销，备份恢复不会让这条记录重新出现。</p>
-      {deleteUncertain && <p role="status">可以重试；系统会按同一个删除请求编号读取结果或安全重放。</p>}
+      {deleteUncertain && <p role="status">当前无法确认服务器是否已完成删除；关闭窗口不会撤销已提交请求。再次打开后可用同一个请求编号读取结果或安全重放。</p>}
       <div className="dialog-actions">
         <button type="button" className="button secondary" disabled={busy} onClick={() => {
-          setConfirmingDelete(false); setDeleteUncertain(false); deleteKey.current = null;
-        }}>取消</button>
+          setConfirmingDelete(false);
+          if (!deleteUncertain) deleteKey.current = null;
+        }}>{deleteUncertain ? '关闭并保留状态' : '取消'}</button>
         <button type="button" className="button danger" disabled={busy || disabled} onClick={() => void deleteCurrent()}>
           {busy ? '正在删除…' : deleteUncertain ? '使用同一请求重试' : '确认删除'}
         </button>

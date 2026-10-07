@@ -102,6 +102,11 @@ describe('complete formal record panel', () => {
     expect(within(dialog).getByText(/此前保存的反馈报告仍保留生成时的依据/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
     await screen.findByRole('button', { name: '使用同一请求重试' });
+    expect(within(dialog).getByText(/关闭窗口不会撤销已提交请求/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭并保留状态' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除正式记录' }));
+    const reopenedDialog = await screen.findByRole('alertdialog', { name: '确认删除正式记录' });
+    expect(within(reopenedDialog).getByRole('button', { name: '使用同一请求重试' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '使用同一请求重试' }));
     await screen.findByText(/正式记录已删除；本页已立即移除/);
     await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());

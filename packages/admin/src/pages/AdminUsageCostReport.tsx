@@ -76,7 +76,8 @@ export function AdminUsageCostReport() {
       <label>功能<select aria-label="功能筛选" value={draft.functionCategory} onChange={event => update('functionCategory', event.target.value)}>
         <option value="">全部功能</option><option value="students">学生资料</option><option value="scheduling">排课与出勤</option>
         <option value="records">教学记录</option><option value="payments">缴费与课时</option><option value="feedback">家长反馈</option>
-        <option value="memos">备忘与待办</option><option value="unclassified">未分类</option>
+        <option value="memos">备忘与待办</option><option value="materials">材料工具</option><option value="material_ocr">材料识别</option>
+        <option value="teacher">教学偏好</option><option value="unclassified">未分类</option>
       </select></label>
       <button type="submit" className="secondary-action">应用筛选</button>
     </form>
@@ -142,5 +143,6 @@ function TaskBreakdown({ rows }: { rows: AdminUsageCostTaskBreakdown[] }) {
 
 function channelLabel(value: string) { return value === 'web' ? '网页' : value === 'wechat' ? '微信' : value === 'unclassified' ? '未分类' : value; }
 function functionLabel(value: string) {
-  return ({ students: '学生资料', scheduling: '排课与出勤', records: '教学记录', payments: '缴费与课时', feedback: '家长反馈', memos: '备忘与待办', unclassified: '未分类' } as Record<string, string>)[value] ?? value;
+  return ({ students: '学生资料', scheduling: '排课与出勤', records: '教学记录', payments: '缴费与课时', feedback: '家长反馈',
+    memos: '备忘与待办', materials: '材料工具', material_ocr: '材料识别', teacher: '教学偏好', unclassified: '未分类' } as Record<string, string>)[value] ?? value;
 }

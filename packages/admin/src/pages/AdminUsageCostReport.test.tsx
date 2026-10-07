@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as usageCostApi from '../api/adminUsageCostReport';
 import type { AdminUsageCostReport } from '../api/adminUsageCostReport';
@@ -52,6 +52,28 @@ describe('AdminUsageCostReport', () => {
       from: '2026-08-31T16:00:00.000Z', to: '2026-09-30T16:00:00.000Z',
       teacherId: 'teacher-42', channel: 'wechat', functionCategory: 'feedback',
     });
+  });
+
+  it('filters and labels every persisted materials and teacher function category', async () => {
+    vi.mocked(usageCostApi.getAdminUsageCostReport).mockResolvedValue({
+      ...report,
+      byFunction: ['materials', 'material_ocr', 'teacher'].map(key => ({ key, ...metrics })),
+    });
+    render(<Report />);
+    await screen.findByText('task-synthetic');
+
+    const functionBreakdown = screen.getByRole('heading', { name: '按功能' }).parentElement!;
+    expect(within(functionBreakdown).getByText('材料工具')).toBeInTheDocument();
+    expect(within(functionBreakdown).getByText('材料识别')).toBeInTheDocument();
+    expect(within(functionBreakdown).getByText('教学偏好')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '材料工具' })).toHaveValue('materials');
+    expect(screen.getByRole('option', { name: '材料识别' })).toHaveValue('material_ocr');
+    expect(screen.getByRole('option', { name: '教学偏好' })).toHaveValue('teacher');
+
+    fireEvent.change(screen.getByLabelText('功能筛选'), { target: { value: 'material_ocr' } });
+    fireEvent.click(screen.getByRole('button', { name: '应用筛选' }));
+    await waitFor(() => expect(usageCostApi.getAdminUsageCostReport).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(usageCostApi.getAdminUsageCostReport).mock.calls.at(-1)?.[0].functionCategory).toBe('material_ocr');
   });
 
   it('ignores an older response that finishes after newer filters are applied', async () => {

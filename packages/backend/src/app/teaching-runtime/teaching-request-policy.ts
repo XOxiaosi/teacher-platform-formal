@@ -49,7 +49,7 @@ export function extractExplicitStudentCreateDetails(message: string): ExplicitSt
   if (/(?:吗|么|是否|是不是|能否|可否|要不要|不要|不许|不准|别保存|不保存|不要保存|取消|停止|不是|并非|不为|不属于)/u.test(rest)) return null;
   const beforeGrade = rest.slice(0, grade.index);
   if (UNCERTAIN_STUDENT_NAME.test(beforeGrade)) return null;
-  if (/(?:并|同时|然后|随后|再|还要|以及|并且).{0,16}(?:排课|课程|小班|补录|加入|出勤|记录|扣课|缴费|建档|修改)/u.test(beforeGrade)) return null;
+  if (/(?:并|同时|然后|随后|再|还要|以及|并且).{0,16}(?:(?:加|补).{0,8}课|排课|课程|小班|补录|加入|出勤|记录|扣课|缴费|建档|修改)/u.test(beforeGrade)) return null;
   const nameText = beforeGrade.trim()
     .replace(/[，,、；;。:：\s]*年级\s*(?:是)?\s*[:：]?\s*$/u, '')
     .replace(/^[，,、；;。:：\s]+|[，,、；;。:：\s]+$/gu, '')

@@ -15,6 +15,7 @@ const suffix = randomBytes(5).toString('hex');
 const bootstrapEmail = `f20-bootstrap-${suffix}@example.com`;
 const ownerEmail = `f20-owner-${suffix}@example.com`;
 const operatorEmail = `f20-operator-${suffix}@example.com`;
+const teacherInviteEmail = `f20-teacher-invite-${suffix}@example.com`;
 const bootstrapPassword = 'bootstrap-password-123';
 const ownerPassword = 'platform-owner-password-123';
 const operatorPassword = 'operations-password-123';
@@ -41,6 +42,7 @@ app.use('/api/v1/admin', createAdminRouter({
 
 afterAll(async () => {
   await prisma.adminInvitation.deleteMany({ where: { email: { in: [ownerEmail, operatorEmail] } } });
+  await prisma.teacherInvitation.deleteMany({ where: { email: teacherInviteEmail } });
   await prisma.adminAccount.deleteMany({ where: { email: { in: [bootstrapEmail, ownerEmail, operatorEmail] } } });
   await prisma.adminAuditLog.deleteMany({
     where: { actorEmail: { in: [bootstrapEmail, ownerEmail, operatorEmail] } },
@@ -108,6 +110,19 @@ describe('F20 管理员身份与角色边界', () => {
     expect(me.body.data).toMatchObject({ email: operatorEmail, role: 'operations_admin', bootstrapRequired: false });
     expect((await ownerAgent.get('/api/v1/admin/identities')).status).toBe(200);
     expect((await operatorAgent.get('/api/v1/admin/identities')).status).toBe(403);
+    const teacherInvite = await operatorAgent.post('/api/v1/admin/invitations').send({ email: teacherInviteEmail });
+    expect(teacherInvite.status).toBe(201);
+    const teacherInvitation = teacherInvite.body.data.invitation as { id: string; status: string };
+    const teacherInviteToken = teacherInvite.body.data.token as string;
+    expect(teacherInvitation.status).toBe('pending');
+    const storedTeacherInvitation = await prisma.teacherInvitation.findUnique({ where: { id: teacherInvitation.id } });
+    expect(storedTeacherInvitation?.tokenHash).not.toBe(teacherInviteToken);
+    const teacherInvitations = await operatorAgent.get('/api/v1/admin/invitations');
+    expect(teacherInvitations.status).toBe(200);
+    expect(teacherInvitations.body.data.items.find((item: { id: string }) => item.id === teacherInvitation.id)).not.toHaveProperty('tokenHash');
+    const revokedTeacherInvite = await operatorAgent.post(`/api/v1/admin/invitations/${teacherInvitation.id}/revoke`);
+    expect(revokedTeacherInvite.status).toBe(200);
+    expect(revokedTeacherInvite.body.data.invitation).toMatchObject({ id: teacherInvitation.id, status: 'revoked' });
     expect((await operatorAgent.get('/api/v1/admin/usage/summary')
       .query({ from: '2026-10-01T00:00:00.000Z', to: '2026-10-03T00:00:00.000Z' })).status).toBe(200);
     const operatorCostReport = await operatorAgent.get('/api/v1/admin/usage/cost-report')
