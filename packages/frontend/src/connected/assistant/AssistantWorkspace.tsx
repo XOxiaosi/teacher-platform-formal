@@ -40,8 +40,7 @@ function Welcome({ teacherId, available, busy, error, onSend, materials, onMater
 }) {
   return <section className="assistant-welcome" aria-label="教学助手对话">
     <div className="assistant-welcome-copy"><span className="assistant-welcome-orb"><Sparkles size={22} /></span><h1>今天想一起完成什么？</h1><p>直接说出目标，我会结合已有对话继续处理。</p></div>
-    <AssistantComposer teacherId={teacherId} draftScope={EMPTY_DRAFT_SCOPE} available={available} busy={busy} error={error} onSend={onSend} welcome />
-    {materials && <MaterialUpload teacherId={teacherId} inAssistant onSaved={onMaterialSaved} />}
+    <AssistantComposer teacherId={teacherId} draftScope={EMPTY_DRAFT_SCOPE} available={available} busy={busy} error={error} onSend={onSend} welcome attachments={materials && <MaterialUpload teacherId={teacherId} inAssistant compact onSaved={onMaterialSaved} />} />
   </section>;
 }
 

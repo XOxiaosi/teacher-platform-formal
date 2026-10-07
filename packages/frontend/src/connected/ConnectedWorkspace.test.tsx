@@ -233,37 +233,15 @@ describe('connected workspace server-backed writes', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: '刷新资料' }));
     await waitFor(() => expect(mock.ledger.mock.calls.length).toBeGreaterThan(before));
   });
-  it.each([
-    ['available', '教学 AI 已启用'], ['unavailable', '服务暂不可用'], ['test_only', '教学 AI 暂未启用'],
-  ])('shows the server capability %s without exposing provider credentials to teachers', async (runtimeAvailability, label) => {
+  it.each(['available', 'unavailable', 'test_only'])('redirects retired model settings while retaining runtime capability %s', async (runtimeAvailability) => {
     mock.availability.mockResolvedValue({ runtimeAvailability });
     location.hash = '#/settings/models';
     render(<ConnectedWorkspace />);
-    await screen.findByRole('heading', { name: 'AI 服务', level: 1 });
-    await waitFor(() => expect(screen.getByRole('status', { name: '教学 AI 服务状态' })).toHaveTextContent(label));
+    await screen.findByRole('heading', { name: '工作室名称' });
+    await waitFor(() => expect(location.hash).toBe('#/settings/studio'));
     expect(mock.availability).toHaveBeenCalledWith('teacher-a');
-    expect(screen.getByRole('heading', { name: 'DeepSeek 服务' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /添加 API|保存 API/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'DeepSeek 服务' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/API Key|供应商|API 地址|协议|模型 ID/)).not.toBeInTheDocument();
-    expect(screen.queryByText('提交演示配置')).not.toBeInTheDocument();
-  });
-  it('distinguishes an AI status lookup failure and can check again', async () => {
-    mock.availability.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ runtimeAvailability: 'available' });
-    location.hash = '#/settings/models';
-    render(<ConnectedWorkspace />);
-    await screen.findByText('无法获取服务状态');
-    expect(screen.queryByText('服务暂不可用')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
-    await screen.findByText('教学 AI 已启用');
-    expect(mock.availability).toHaveBeenCalledTimes(2);
-  });
-  it('shows a pending AI status lookup without claiming that DeepSeek is offline', async () => {
-    mock.availability.mockImplementationOnce(() => new Promise(() => {}));
-    location.hash = '#/settings/models';
-    render(<ConnectedWorkspace />);
-    await screen.findByText('正在查询服务状态');
-    expect(screen.queryByText('服务暂不可用')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '重新检查' })).toBeDisabled();
   });
   it.each(['#/today', '#/students', '#/schedules', '#/finance', '#/feedback', '#/settings', '#/settings/models', '#/settings/wechat', '#/settings/privacy', '#/agent'])('does not show prototype wording on formal route %s', async (route) => {
     location.hash = route;

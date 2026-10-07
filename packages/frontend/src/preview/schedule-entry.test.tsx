@@ -17,15 +17,26 @@ function setup(overrides: Partial<DemoData> = {}) {
 }
 
 describe('schedule entry business flows', () => {
-  it('clicking a calendar blank fills its actual date and snapped start/end without saving', () => {
+  it.each([0, 1, 34, 67])('clicking anywhere in the hour cell (offset %s) keeps its start time without saving', (offset) => {
     const { actions, dialog } = setup(); render(<SchedulesPage actions={actions} />);
-    const slot = screen.getByRole('button', { name: '在 2026-10-02 新增排期' });
+    const slot = screen.getByRole('button', { name: '在 2026-10-02 10:00 至 11:00 新增排期' });
     vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect);
-    fireEvent.click(slot, { clientY: 253, detail: 1 }); dialog();
+    fireEvent.click(slot, { clientY: 100 + offset, detail: 1 }); dialog();
     expect(screen.getByLabelText('日期')).toHaveValue('2026-10-02');
-    expect(screen.getByLabelText('开始时间')).toHaveValue('10:15');
-    expect(screen.getByLabelText('结束时间')).toHaveValue('12:15');
+    expect(screen.getByLabelText('开始时间')).toHaveValue('10:00');
+    expect(screen.getByLabelText('结束时间')).toHaveValue('12:00');
     expect(actions.saveSchedule).not.toHaveBeenCalled(); expect(actions.saveCompletedSchedule).not.toHaveBeenCalled();
+  });
+
+  it('activating the eight oclock cell with the keyboard uses eight oclock', () => {
+    const { actions, dialog } = setup(); render(<SchedulesPage actions={actions} />);
+    const slot = screen.getByRole('button', { name: '在 2026-10-02 08:00 至 09:00 新增排期' });
+    slot.focus();
+    expect(slot).toHaveFocus();
+    fireEvent.click(slot, { detail: 0 }); dialog();
+    expect(screen.getByLabelText('日期')).toHaveValue('2026-10-02');
+    expect(screen.getByLabelText('开始时间')).toHaveValue('08:00');
+    expect(actions.saveSchedule).not.toHaveBeenCalled();
   });
 
   it('historical quantity is editable before the single atomic save, including same-day ended lessons', () => {

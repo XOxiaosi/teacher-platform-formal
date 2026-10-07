@@ -16,6 +16,18 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## UI-014 电脑端交互与恢复定位
+
+| 需求 | 实现 | 验证 |
+|---|---|---|
+| 输入框加号上传 | connected/assistant/AssistantComposer、AssistantWorkspace、ConversationPanel；connected/captures/MaterialUpload | AssistantComposer.attachments、MaterialUpload测试 |
+| 右上角反馈与统一设置 | preview/Chrome、SettingsConfiguration、Workflows；connected/SupportFeedbackEntry、WechatConnection | Chrome.behavior、SupportFeedback、settings-configuration、ConnectedWorkspace测试 |
+| 今日精简与学生来源资料 | preview/Today、Students；connected/StudentRecordPanel、CommunicationPanel | Students.record-panel、记录/沟通测试 |
+| 小时格起点与空草稿隐藏 | preview/SchedulePage、FeedbackSettings | schedule-entry、feedback-settings测试 |
+| 平台数据包恢复迁移 | backend/app/routes/privacy-import.routes；ops/lib/teacher-import.mjs；frontend/components/DataImportPanel、api/privacy-import | teacher-import.integration及导入界面测试 |
+
+以上前端相对路径均以packages/frontend/src为根。新导入模块承担ZIP校验和跨账号恢复，与现有导出服务并列；新反馈CSS仅承担头部弹窗布局，避免扩大全局样式。
+
 ## 当前结构图
 
 2026-10-03 按 A05 开发树核对：这是一个包含 7 个 npm 工作区包的仓库，教师端与管理端分别构建，共用模块化后端。图展示现有代码职责与主要调用关系；不表示所有外部连接已经启用或完成验收。

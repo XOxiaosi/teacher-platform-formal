@@ -83,6 +83,7 @@ describe('formal account profile and page feedback entry', () => {
     });
     await waitFor(() => expect(document.querySelector('.support-current-page strong')).toHaveTextContent('学生档案'));
     expect(document.body.textContent).not.toContain('private-student-42');
-    expect(screen.getByRole('button', { name: '收起反馈' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '反馈此页面' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '关闭反馈' })).toBeInTheDocument();
   });
 });

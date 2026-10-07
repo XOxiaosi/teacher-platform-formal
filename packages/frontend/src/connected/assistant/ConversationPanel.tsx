@@ -343,7 +343,6 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
         }}><ArrowDown size={15} />回到底部</Button>}
       </>}
     </div>
-    {session.conversation?.status === 'active' && <AssistantComposer teacherId={teacherId} draftScope={conversationId} messageState={messageState} available={Boolean(transport) && transport?.runtimeAvailability !== 'unavailable'} busy={session.busy} suggestedDraft={suggestedDraft} onSend={draft => send(conversationId, draft)} placeholder="继续交代要处理的教学工作…" />}
-    {session.conversation?.status === 'active' && presentationMode === 'formal' && <MaterialUpload teacherId={teacherId} conversationId={conversationId} inAssistant onSaved={async () => { await session.refresh(); }} />}
+    {session.conversation?.status === 'active' && <AssistantComposer teacherId={teacherId} draftScope={conversationId} messageState={messageState} available={Boolean(transport) && transport?.runtimeAvailability !== 'unavailable'} busy={session.busy} suggestedDraft={suggestedDraft} onSend={draft => send(conversationId, draft)} placeholder="继续交代要处理的教学工作…" attachments={presentationMode === 'formal' && <MaterialUpload teacherId={teacherId} conversationId={conversationId} inAssistant compact onSaved={async () => { await session.refresh(); }} />} />}
   </section>;
 }

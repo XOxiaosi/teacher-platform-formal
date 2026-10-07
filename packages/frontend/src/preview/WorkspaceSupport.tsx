@@ -59,9 +59,9 @@ function WorkspaceHelp({ actions, connectedContent }: { actions: PreviewActions;
     <div className="support-heading"><CircleHelp size={20} aria-hidden="true" /><div><h2>帮助与问题反馈</h2><p>遇到问题时，先保留已经完成的工作。</p></div></div>
     <div className="support-faq">
       <details><summary>如何查看账号或切换账号？</summary><p>在设置中核对当前账号；换账号前先保存正在编辑的内容，再退出登录。不同账号的学生、课表和问题反馈分别保存。</p></details>
-      <details><summary>如何连接微信并查看学生反馈？</summary><p>从微信连接页打开二维码，使用手机微信扫码并确认。同一部手机不方便扫描时，请在电脑或另一块屏幕打开页面。连接后，在私聊中录入学生情况，并按回复中的操作编号确认；保存成功后可在对应学生档案中查看。</p><a href="#/settings/wechat">打开微信连接 →</a></details>
+      <details><summary>如何查看和调整学生的原始会话？</summary><p>进入“我的学生”，选择学生后查看已上传的会话材料与记录，在对应内容处核对或更正。当前电脑端使用不需要连接微信。</p><a href="#/students">查看学生档案 →</a></details>
       <details><summary>提示已保存，但页面没有新记录怎么办？</summary><p>先核对当前账号和学生，再重新加载资料。已经收到保存回执的操作不要重复提交；仍找不到时，反馈发生时间及具体步骤。</p></details>
-      <details><summary>AI 暂不可用或额度不足，还能工作吗？</summary><p>可以继续查看学生档案、课表和人工记录。AI 服务只使用 DeepSeek；服务状态请到“AI 服务”页面查看，额度与恢复时间以平台通知为准。</p></details>
+      <details><summary>AI 暂不可用或额度不足，还能工作吗？</summary><p>可以继续查看学生档案、课表和人工记录。助手会在对话中说明服务失败或额度不足；稍后可重试，已经保存的教学资料不受影响。</p></details>
       <details><summary>如何管理个人资料和隐私？</summary><p>数据与隐私页提供当前可用的数据操作。问题反馈由你选择必要描述，不自动附上全部聊天或学生资料。</p><a href="#/settings/privacy">查看数据与隐私 →</a></details>
       <details><summary>如何核对 AI 整理的资料？</summary><p>在待核对事项中对照原始材料，检查学生归属、表达者、成绩和日期，改好后再确认。尚未确认的整理结果不作为正式学生记录；不准确的内容可以暂留或拒绝。</p></details>
     </div>

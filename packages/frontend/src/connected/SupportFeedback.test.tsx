@@ -78,6 +78,38 @@ describe('SupportFeedback', () => {
     expect(submitted.description).not.toMatch(/record-123|studentId|section|https?:|#/u);
   });
 
+  it('preserves header feedback drafts after Escape and restores focus to its trigger', async () => {
+    render(<SupportFeedbackEntry pageName="学生记录" />);
+    const trigger = screen.getByRole('button', { name: '反馈此页面' });
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: '反馈此页面' });
+    fireEvent.change(screen.getByLabelText('问题标题'), { target: { value: '列表未刷新' } });
+    fireEvent.change(screen.getByLabelText('具体情况'), { target: { value: '保留这份草稿' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    expect(await screen.findByLabelText('问题标题')).toHaveValue('列表未刷新');
+    expect(screen.getByLabelText('具体情况')).toHaveValue('保留这份草稿');
+    expect(api.submitSupportFeedback).not.toHaveBeenCalled();
+  });
+
+  it('keeps the feedback dialog open while submission is pending', async () => {
+    let resolve!: (value: api.SupportFeedbackItem) => void;
+    vi.mocked(api.submitSupportFeedback).mockImplementation(() => new Promise(done => { resolve = done; }));
+    render(<SupportFeedbackEntry pageName="学生记录" />);
+    fireEvent.click(screen.getByRole('button', { name: '反馈此页面' }));
+    fireEvent.change(screen.getByLabelText('问题标题'), { target: { value: '问题' } });
+    fireEvent.change(screen.getByLabelText('具体情况'), { target: { value: '详情' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交问题' }));
+    expect(screen.getByRole('button', { name: '关闭反馈' })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    resolve(record);
+    await screen.findByText(/问题已提交/);
+    expect(screen.getByRole('button', { name: '关闭反馈' })).toBeEnabled();
+  });
+
   it('keeps each field label bound to its own control when two feedback forms are mounted', () => {
     render(<>
       <SupportFeedback pageName="学生记录" />

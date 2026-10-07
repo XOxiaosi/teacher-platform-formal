@@ -1,3 +1,4 @@
+import { DataImportPanel } from '../components/DataImportPanel';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../app/teacher-context';
 import { createCapture, confirmCapture } from '../api/captures';
@@ -27,7 +28,6 @@ import { scheduleFromRule } from '../preview/recurrence';
 import { loadWorkspace, schedulingCommand, workspaceCommand, type WorkspaceSnapshot } from './workspace-api';
 import '../preview/preview.css';
 import './connected.css';
-import { PlatformAIStatus } from './PlatformAIStatus';
 import { DesktopAppSettings } from './DesktopAppSettings';
 import { AccountProfile } from './AccountProfile';
 import { SupportFeedback } from './SupportFeedback';
@@ -67,7 +67,7 @@ function feedbackPageName(route: string[]): string {
     const settingsLabels: Record<string, string> = {
       account: '个人资料',
       studio: '工作室设置',
-      models: '模型服务',
+      models: '工作室设置',
       wechat: '微信连接',
       privacy: '数据与隐私',
       desktop: '设备与应用',
@@ -250,10 +250,10 @@ export function ConnectedWorkspace() {
   };
   const page = route[0] || 'today';
   const normalized = page === 'schedule' ? 'schedules' : page === 'ai' ? 'agent' : page;
-  const content = page === 'daily-review' ? <DailyWorkspace teacherId={auth.teacherId!} data={snapshot.data} onChanged={reload} /> : page === 'settings' && route[1] === 'wechat' ? <WechatConnection key={auth.teacherId} /> : page === 'captures' ? <CaptureInbox key={auth.teacherId} teacherId={auth.teacherId!} onRecordsChanged={reload} students={snapshot.data.students} /> : page === 'students' ? <StudentPages actions={actions} studentId={route[1]} communicationPanel={(studentId) => <CommunicationPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} recordPanel={(studentId) => <StudentRecordPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} timelinePanel={(studentId) => <StudentTimelineReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} />} ledgerPanel={(studentId) => <StudentLedgerReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onLedgerChanged={reload} />} /> : ['agent', 'schedules', 'finance', 'feedback', 'settings'].includes(normalized) ? <Workflows page={normalized} actions={actions} assistantContent={<AssistantWorkspace teacherId={auth.teacherId!} transport={assistantTransport} presentationMode="formal" onWorkspaceRefresh={reload} runtimeCheckState={runtimeCheckState} onRuntimeRefresh={refreshRuntime} />} modelSettings={<PlatformAIStatus availability={teachingRuntimeAvailability} checkState={runtimeCheckState} onRefresh={refreshRuntime} />} connectedTeachingPreferences={<ConnectedTeachingPreferences />} connectedSupportFeedback={<SupportFeedback actions={actions} />} desktopSettings={<DesktopAppSettings />} accountProfile={<AccountProfile onSaved={auth.syncDisplayNameFromSavedProfile} />} /> : <TodayPage actions={actions} />;
+  const content = page === 'daily-review' ? <DailyWorkspace teacherId={auth.teacherId!} data={snapshot.data} onChanged={reload} /> : page === 'captures' ? <CaptureInbox key={auth.teacherId} teacherId={auth.teacherId!} onRecordsChanged={reload} students={snapshot.data.students} /> : page === 'students' ? <StudentPages actions={actions} studentId={route[1]} communicationPanel={(studentId) => <CommunicationPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} recordPanel={(studentId) => <StudentRecordPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} timelinePanel={(studentId) => <StudentTimelineReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} />} ledgerPanel={(studentId) => <StudentLedgerReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onLedgerChanged={reload} />} /> : ['agent', 'schedules', 'finance', 'feedback', 'settings'].includes(normalized) ? <Workflows page={normalized} actions={actions} assistantContent={<AssistantWorkspace teacherId={auth.teacherId!} transport={assistantTransport} presentationMode="formal" onWorkspaceRefresh={reload} runtimeCheckState={runtimeCheckState} onRuntimeRefresh={refreshRuntime} />} wechatSettings={<WechatConnection key={auth.teacherId} embedded />} dataImport={<DataImportPanel onImported={reload} />} connectedTeachingPreferences={<ConnectedTeachingPreferences />} connectedSupportFeedback={<SupportFeedback actions={actions} />} desktopSettings={<DesktopAppSettings />} accountProfile={<AccountProfile onSaved={auth.syncDisplayNameFromSavedProfile} />} /> : <TodayPage actions={actions} />;
   return <><div inert={busy || undefined} aria-busy={busy}>
-    <Shell page={normalized} studioName={snapshot.data.studioName} displayName={auth.displayName || '教师'} accountActions={<><a className="button secondary small" href="#/settings/account">个人资料</a><a className="button secondary small" href="#/captures">待核对材料</a><span>{auth.email}</span><button className="button secondary small" onClick={retry}>刷新资料</button><button className="button secondary small" onClick={() => void auth.logout()}>退出登录</button></>}>
-      {(error || auth.error) && <div className="connected-error" role="alert">{error || auth.error}</div>}{content}<SupportFeedbackEntry pageName={feedbackPageName(route)} actions={actions} />
+    <Shell headerActions={<SupportFeedbackEntry pageName={feedbackPageName(route)} actions={actions} />} page={normalized} studioName={snapshot.data.studioName} displayName={auth.displayName || '教师'} accountActions={<><a className="button secondary small" href="#/settings/account">个人资料</a><a className="button secondary small" href="#/captures">待核对材料</a><span>{auth.email}</span><button className="button secondary small" onClick={retry}>刷新资料</button><button className="button secondary small" onClick={() => void auth.logout()}>退出登录</button></>}>
+      {(error || auth.error) && <div className="connected-error" role="alert">{error || auth.error}</div>}{content}
     </Shell>{dialog && <Dialog title={dialog.title} onClose={close} disabled={busy}>{dialog.body}</Dialog>}
   </div>{completionSchedule && <LessonCompletion teacherId={auth.teacherId!} schedule={completionSchedule} students={snapshot.data.students} onClose={() => setCompletionSchedule(null)} onConfirm={async (attendance: LessonCompletionAttendance[]) => {
     const expectedUpdatedAt = completionSchedule.version ?? completionSchedule.updatedAt;

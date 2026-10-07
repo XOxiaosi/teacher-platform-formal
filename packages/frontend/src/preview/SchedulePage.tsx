@@ -34,11 +34,6 @@ function minutesClock(value: number) {
   return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 }
 
-export function newScheduleSlot(pointerY: number, columnTop: number, baseStart: number) {
-  const start = Math.max(0, Math.min(23 * 60 + 45, Math.round((pointerY - columnTop) * 60 / 68 / 15) * 15 + baseStart * 60));
-  return { start: minutesClock(start), end: minutesClock(Math.min(start + 120, 23 * 60 + 59)) };
-}
-
 /** Snap a calendar-column pointer to the product's 15-minute scheduling grid. */
 export function scheduleDropProposal(item: Schedule, day: string, pointerY: number, columnTop: number, baseStart: number): Schedule | null {
   const duration = clockMinutes(item.end) - clockMinutes(item.start);
@@ -133,13 +128,11 @@ function WeekCalendar({ actions, days, schedules, allSchedules }: { actions: Pre
     if (suppressClickAfterDrop.current) { suppressClickAfterDrop.current = false; return; }
     openScheduleDetails(actions, item);
   };
-  const newSlot = (day: string, button: HTMLButtonElement, pointerY?: number) => {
+  const newSlot = (day: string, hour: number) => {
     if (suppressClickAfterDrop.current || dragged) return;
-    const top = button.getBoundingClientRect().top;
-    const slot = newScheduleSlot(pointerY ?? top + 136, top, range.firstHour);
-    actions.open('新增排期', <NewScheduleForm actions={actions} initialDay={day} initialStart={slot.start} initialEnd={slot.end} />);
+    actions.open('新增排期', <NewScheduleForm actions={actions} initialDay={day} initialStart={minutesClock(hour * 60)} initialEnd={minutesClock(Math.min((hour + 2) * 60, 23 * 60 + 59))} />);
   };
-  return <><p id="schedule-drag-help" className="schedule-drag-help">点击空白时段可直接新增排期；也可将待上课或已完成课程拖到周历中的日期和时段；时间会按 15 分钟对齐，原时长保持不变。也可打开详情，用日期和时间输入框调整。</p><div className="week-scroll"><div className="week-frame"><div className="week-head"><div className="week-corner">时间</div>{days.map((day) => <div className={day === today ? 'week-day is-today' : 'week-day'} key={day}>{weekday(day)}<strong>{Number(day.slice(8))}</strong>{day === today && <small>今天</small>}</div>)}</div><div className="week-body"><div className="week-times" style={{ height: range.height }}>{Array.from({ length: range.lastHour - range.firstHour + 1 }, (_, index) => <span key={index} style={{ top: `${index * 68}px` }}>{String(range.firstHour + index).padStart(2, '0')}:00</span>)}</div>{days.map((day) => <div className={`${day === today ? 'week-column is-today' : 'week-column'}${dropTarget?.day === day ? dropTarget.valid ? ' is-drop-target' : ' is-drop-forbidden' : ''}`} style={{ height: range.height }} key={day} onDragOver={(event) => dragOver(day, event)} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current?.day === day ? null : current); }} onDrop={(event) => drop(day, event)}><button type="button" className="week-new-slot" aria-label={`在 ${day} 新增排期`} onClick={(event) => newSlot(day, event.currentTarget, event.detail ? event.clientY : undefined)} />{schedules.filter((item) => item.day === day).map((item) => <WeekItem key={item.id} item={item} actions={actions} baseStart={range.firstHour} onDragStart={startDrag} onDragEnd={endDrag} onItemClick={itemClick} />)}</div>)}</div></div></div></>;
+  return <><p id="schedule-drag-help" className="schedule-drag-help">点击空白时段，从该小时起点新增排期；拖动课程时按 15 分钟对齐，原时长保持不变。也可打开详情，用日期和时间输入框调整。</p><div className="week-scroll"><div className="week-frame"><div className="week-head"><div className="week-corner">时间</div>{days.map((day) => <div className={day === today ? 'week-day is-today' : 'week-day'} key={day}>{weekday(day)}<strong>{Number(day.slice(8))}</strong>{day === today && <small>今天</small>}</div>)}</div><div className="week-body"><div className="week-times" style={{ height: range.height }}>{Array.from({ length: range.lastHour - range.firstHour + 1 }, (_, index) => <span key={index} style={{ top: `${index * 68}px` }}>{String(range.firstHour + index).padStart(2, '0')}:00</span>)}</div>{days.map((day) => <div className={`${day === today ? 'week-column is-today' : 'week-column'}${dropTarget?.day === day ? dropTarget.valid ? ' is-drop-target' : ' is-drop-forbidden' : ''}`} style={{ height: range.height }} key={day} onDragOver={(event) => dragOver(day, event)} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current?.day === day ? null : current); }} onDrop={(event) => drop(day, event)}>{Array.from({ length: range.lastHour - range.firstHour }, (_, index) => { const hour = range.firstHour + index; return <button key={hour} type="button" className="week-new-slot" style={{ top: index * 68, height: 68 }} aria-label={`在 ${day} ${minutesClock(hour * 60)} 至 ${minutesClock((hour + 1) * 60)} 新增排期`} onClick={() => newSlot(day, hour)} />; })}{schedules.filter((item) => item.day === day).map((item) => <WeekItem key={item.id} item={item} actions={actions} baseStart={range.firstHour} onDragStart={startDrag} onDragEnd={endDrag} onItemClick={itemClick} />)}</div>)}</div></div></div></>;
 }
 
 function ShortScheduleList({ actions, schedules }: { actions: PreviewActions; schedules: Schedule[] }) {

@@ -23,12 +23,13 @@ export interface SupportFeedbackProps {
   /** A fixed, human-readable label from the caller's page map, never a URL or route. */
   pageName?: string;
   /** Optional preview-session state bridge retained for WorkspaceSupport. */
-  actions?: PreviewActions;
+  actions?: Pick<PreviewActions, 'ui' | 'setUi'>;
+  onBusyChange?: (busy: boolean) => void;
   /** Page entry buttons can expose the form directly without a second disclosure click. */
   showFormToggle?: boolean;
 }
 
-export function SupportFeedback({ pageName, actions, showFormToggle = true }: SupportFeedbackProps) {
+export function SupportFeedback({ pageName, actions, showFormToggle = true, onBusyChange }: SupportFeedbackProps) {
   const currentPageName = safeSupportFeedbackPageName(pageName ?? DEFAULT_PAGE_NAME);
   const pageContextPrefix = `所在页面：${currentPageName}\n\n`;
   const fieldId = useId();
@@ -72,7 +73,7 @@ export function SupportFeedback({ pageName, actions, showFormToggle = true }: Su
   async function submit(event: FormEvent) {
     event.preventDefault(); if (lock.current) return;
     if (!draft.title.trim() || !draft.description.trim()) { setError('请填写问题标题和具体情况。'); return; }
-    lock.current = true; setBusy(true); setError(''); setNotice('');
+    lock.current = true; setBusy(true); onBusyChange?.(true); setError(''); setNotice('');
     try {
       const result = await submitSupportFeedback({
         ...draft,
@@ -83,7 +84,7 @@ export function SupportFeedback({ pageName, actions, showFormToggle = true }: Su
       setDraft(newDraft()); setNotice(`问题已提交，编号：${result.id}。可在下方查看状态和回复。`);
       setPage(1); await refresh(1);
     } catch (failure) { if (mounted.current) setError(`提交未确认成功：${message(failure)}。输入已保留，可重试。`); }
-    finally { lock.current = false; if (mounted.current) setBusy(false); }
+    finally { onBusyChange?.(false); lock.current = false; if (mounted.current) setBusy(false); }
   }
   const form = <form onSubmit={event => void submit(event)}>
         <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0 }}>

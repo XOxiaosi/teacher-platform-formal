@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { readDraft, writeDraft, type AssistantDraft } from './drafts';
 import type { MessageState } from './useAssistantMessages';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { LoaderCircle, RotateCcw, Send } from 'lucide-react';
 
 interface Props {
+  attachments?: ReactNode;
   teacherId: string;
   draftScope: string;
   messageState?: MessageState;
@@ -18,7 +19,7 @@ interface Props {
   suggestedDraft?: { draft: AssistantDraft; basedOnRequestId: string } | null;
 }
 
-export function AssistantComposer({ teacherId, draftScope, messageState, available, busy = false, error, onSend, placeholder = '说说你现在想处理的教学工作…', welcome = false, suggestedDraft }: Props) {
+export function AssistantComposer({ teacherId, draftScope, messageState, available, busy = false, error, onSend, placeholder = '说说你现在想处理的教学工作…', welcome = false, suggestedDraft, attachments }: Props) {
   const [draft, setDraft] = useState(() => readDraft(teacherId, draftScope));
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const appliedSuggestionId = useRef<string | null>(null);
@@ -60,7 +61,7 @@ export function AssistantComposer({ teacherId, draftScope, messageState, availab
         }}
         onChange={event => changeDraft(event.target.value)} onInput={event => resize(event.currentTarget)} placeholder={placeholder} />
       <div className="assistant-composer-footer">
-        <span>Enter 发送 · Shift + Enter 换行</span>
+        <div className="assistant-composer-tools">{attachments}<span>Enter 发送 · Shift + Enter 换行</span></div>
         <Button type="submit" aria-label={submitting ? '正在发送' : messageError || draft.awaitingReceipt ? '重试发送' : '发送'} disabled={!available || !draft.text.trim() || submitting}>{submitting ? <><LoaderCircle className="assistant-spin" size={16} /><span className="sr-only">正在发送</span></> : messageError || draft.awaitingReceipt ? <><RotateCcw size={16} /><span className="sr-only">重试发送</span></> : <Send size={17} />}</Button>
       </div>
     </div>

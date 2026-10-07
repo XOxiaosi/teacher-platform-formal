@@ -15,5 +15,8 @@
     "export-teacher-readable": "node scripts/export-teacher-readable.mjs",
     "deactivate-teacher": "node scripts/deactivate-teacher.mjs",
     "test": "node scripts/run-tests.mjs"
+  },
+  "dependencies": {
+    "yauzl": "3.3.0"
   }
 }

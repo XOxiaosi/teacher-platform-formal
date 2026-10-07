@@ -203,3 +203,8 @@
   .assistant-composer { width: calc(100% - 32px); padding-top: 9px; padding-bottom: max(11px, env(safe-area-inset-bottom, 0px)); }
   .assistant-turn-user { max-width: 88%; }
 }
+
+.assistant-composer-tools { display: flex; align-items: center; gap: 10px; color: var(--assistant-muted); font-size: 11px; }
+.assistant-composer-tools .material-upload-compact { margin: 0; padding: 0; width: auto; }
+.assistant-composer-tools .material-upload-compact > button { background: transparent; color: var(--assistant-primary); border: 0; display: grid; place-items: center; }
+.assistant-composer-tools .material-upload-compact > button:hover { background: #e8f3ef; }

@@ -52,6 +52,7 @@ describe('WorkspaceSupport', () => {
     expect(screen.getByText('正式问题反馈界面')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '保存演示偏好' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('问题标题')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '打开微信连接 →' })).toHaveAttribute('href', '#/settings/wechat');
+    expect(screen.getAllByRole('link', { name: '查看学生档案 →' }).every(link => link.getAttribute('href') === '#/students')).toBe(true);
+    expect(screen.queryByRole('link', { name: '打开微信连接 →' })).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,9 @@
+.support-feedback-entry { display: flex; align-items: center; flex-shrink: 0; }
+.support-feedback-dialog { width: min(640px, calc(100vw - 32px)); max-width: 640px; max-height: calc(100dvh - 48px); overflow-y: auto; }
+.support-feedback-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.support-feedback-dialog .support-feedback label { display: grid; gap: 8px; margin: 16px 0; font-size: 14px; }
+.support-feedback-dialog .support-feedback label:has(input[type="checkbox"]) { display: flex; align-items: center; }
+.support-feedback-dialog .support-feedback select { min-height: 40px; border: 1px solid var(--border); border-radius: 6px; padding: 8px; background: var(--background); }
+.support-feedback-dialog .support-feedback textarea { min-height: 100px; }
+.support-feedback-dialog .support-hint { font-size: 12px; line-height: 1.7; color: var(--text-muted); }
+@media (max-width: 600px) { .support-feedback-entry button { padding-inline: 8px; } .support-feedback-entry button span { display: none; } }

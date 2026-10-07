@@ -45,6 +45,7 @@ export function Shell({
   studioName,
   displayName = '教师',
   accountActions,
+  headerActions,
   previewNotice = false,
 }: {
   page: string;
@@ -52,6 +53,7 @@ export function Shell({
   studioName: string;
   displayName?: string;
   accountActions?: ReactNode;
+  headerActions?: ReactNode;
   previewNotice?: boolean;
 }) {
   const [compact, setCompact] = useState(false);
@@ -72,12 +74,12 @@ export function Shell({
       )}
       <header className="studio-topbar">
       <div className="studio-breadcrumb"><Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetTrigger asChild><Button variant="ghost" size="icon" className="studio-mobile-menu" aria-label="打开导航"><Menu /></Button></SheetTrigger><SheetContent side="left" className="studio-mobile-sheet" aria-describedby="navigation-description"><SheetTitle className="sr-only">工作空间导航</SheetTitle><SheetDescription id="navigation-description" className="sr-only">选择要打开的教师工作页面。</SheetDescription><Brand studioName={studioName} /><Navigation page={page} onNavigate={() => setMobileOpen(false)} /></SheetContent></Sheet><span className="studio-breadcrumb-root">工作空间</span><span className="studio-breadcrumb-slash">/</span><strong>{title}</strong></div>
-      <div className="studio-topbar-end"><span className="studio-private-label">个人空间</span>{accountActions ? <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" className="studio-account-button" aria-label="账号菜单"><span className="studio-avatar small">{displayName.slice(0, 1)}</span><span>{displayName}</span><ChevronDown size={14} /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="studio-account-menu"><DropdownMenuLabel>我的账号</DropdownMenuLabel><DropdownMenuSeparator /><div className="studio-account-actions"><AccountActions>{accountActions}</AccountActions></div></DropdownMenuContent></DropdownMenu> : <span className="studio-avatar small" aria-label={displayName}>{displayName.slice(0, 1)}</span>}</div>
+      <div className="studio-topbar-end">{headerActions}<span className="studio-private-label">个人空间</span>{accountActions ? <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" className="studio-account-button" aria-label="账号菜单"><span className="studio-avatar small">{displayName.slice(0, 1)}</span><span>{displayName}</span><ChevronDown size={14} /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="studio-account-menu"><DropdownMenuLabel>我的账号</DropdownMenuLabel><DropdownMenuSeparator /><div className="studio-account-actions"><AccountActions>{accountActions}</AccountActions></div></DropdownMenuContent></DropdownMenu> : <span className="studio-avatar small" aria-label={displayName}>{displayName.slice(0, 1)}</span>}</div>
     </header><main className={`preview-main studio-main${page === 'agent' ? ' studio-main-assistant' : ''}`} id="workspace-content">{children}</main></div>
   </div></TooltipProvider>;
 }
 
-export function Dialog({ title, children, onClose, disabled = false }: { title: string; children: ReactNode; onClose: () => void; disabled?: boolean }) {
+export function Dialog({ title, children, onClose, disabled = false, closeDisabled = false }: { title: string; children: ReactNode; onClose: () => void; disabled?: boolean; closeDisabled?: boolean }) {
   const close = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => { close.current?.focus(); }, [title]);
@@ -88,8 +90,8 @@ export function Dialog({ title, children, onClose, disabled = false }: { title: 
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
     if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
-  return <BaseDialog open onOpenChange={open => { if (!open && !disabled) onClose(); }}><DialogContent className="dialog studio-dialog" showCloseButton={false} aria-describedby={undefined} inert={disabled || undefined} aria-busy={disabled} onCloseAutoFocus={event => { event.preventDefault(); previousFocus.current?.focus(); }} onOpenAutoFocus={event => { event.preventDefault(); close.current?.focus(); }} onKeyDown={trap}>
-    <div className="dialog-head"><DialogTitle>{title}</DialogTitle><Button ref={close} type="button" variant="ghost" size="icon" aria-label="关闭" disabled={disabled} onClick={onClose}><X /></Button></div>{children}
+  return <BaseDialog open onOpenChange={open => { if (!open && !disabled && !closeDisabled) onClose(); }}><DialogContent className="dialog studio-dialog" showCloseButton={false} aria-describedby={undefined} inert={disabled || undefined} aria-busy={disabled} onCloseAutoFocus={event => { event.preventDefault(); previousFocus.current?.focus(); }} onOpenAutoFocus={event => { event.preventDefault(); close.current?.focus(); }} onKeyDown={trap}>
+    <div className="dialog-head"><DialogTitle>{title}</DialogTitle><Button ref={close} type="button" variant="ghost" size="icon" aria-label="关闭" disabled={disabled || closeDisabled} onClick={onClose}><X /></Button></div>{children}
   </DialogContent></BaseDialog>;
 }
 export function Notice({ children }: { children: ReactNode }) { return <p className="notice" role="status">{children}</p>; }

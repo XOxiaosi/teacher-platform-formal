@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { StudentPages } from './Students';
+import { TodayPage } from './Today';
 import { createDemoData } from './data';
 import type { PreviewActions } from './PreviewApp';
 
@@ -11,6 +12,24 @@ function actions(): PreviewActions {
   };
 }
 describe('student detail record panel slot', () => {
+  it('keeps student communications in the student detail and switches its scope with the student', () => {
+    const communicationPanel = vi.fn((studentId: string) => <section aria-label="学生沟通">会话内容 {studentId}</section>);
+    const view = render(<StudentPages actions={actions()} studentId="s2" communicationPanel={communicationPanel} />);
+    expect(screen.getByRole('region', { name: '学生沟通' })).toHaveTextContent('会话内容 s2');
+    view.rerender(<StudentPages actions={actions()} studentId="s1" communicationPanel={communicationPanel} />);
+    expect(screen.getByRole('region', { name: '学生沟通' })).toHaveTextContent('会话内容 s1');
+    expect(screen.queryByText('会话内容 s2')).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])('omits the removed Wechat inbox and jump from Today (connected %s)', (connected) => {
+    const controls = { ...actions(), connected };
+    const { container } = render(<TodayPage actions={controls} />);
+    expect(screen.getByRole('heading', { name: '今日工作台' })).toBeInTheDocument();
+    expect(container.querySelector('#wechat-feedback-inbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /微信连接与状态|微信反馈/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '微信学生反馈' })).not.toBeInTheDocument();
+  });
+
   it('preserves preview records when no slot is passed', () => {
     render(<StudentPages actions={actions()} studentId="s2" />);
     expect(screen.getByText('课时余额较低，请留意')).toBeInTheDocument();

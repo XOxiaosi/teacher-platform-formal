@@ -14,7 +14,7 @@ const labels: Record<Connection['status'], string> = {
 };
 const message = (error: unknown) => error instanceof Error ? error.message : '微信连接暂时不可用，请重试';
 
-export function WechatConnection() {
+export function WechatConnection({ embedded = false }: { embedded?: boolean }) {
   const [connection, setConnection] = useState<Connection | null>(null);
   const [attempt, setAttempt] = useState<WechatLoginAttempt | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,8 +105,8 @@ export function WechatConnection() {
     finally { if (mounted.current && current === generation.current) setBusy(false); }
   }
   const showQr = attempt && ['pending', 'scanned', 'verification_required'].includes(connection?.status ?? '');
-  return <section className="page settings-configuration">
-    <header className="page-header"><div><h1>微信连接</h1><p>在微信中继续你的教学工作，资料与网页保持一致。</p></div><Button asChild variant="outline"><a href="#/settings">返回设置</a></Button></header>
+  return <section className={embedded ? "settings-stack" : "page settings-configuration"}>
+    {!embedded && <header className="page-header"><div><h1>微信连接</h1><p>在微信中继续你的教学工作，资料与网页保持一致。</p></div><Button asChild variant="outline"><a href="#/settings">返回设置</a></Button></header>}
     <Card className="white-card settings-form wechat-connection"><CardContent>
       <div className="settings-card-heading"><h2>连接状态</h2><Badge variant={connection?.status === 'connected' ? 'default' : 'secondary'}>{connection ? labels[connection.status] : '正在查询'}</Badge></div>
       {error && <p role="alert">{error}</p>}

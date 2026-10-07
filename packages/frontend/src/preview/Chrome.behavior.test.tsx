@@ -43,3 +43,27 @@ it('账号菜单支持键盘打开、方向键选择与执行后收起', async (
   expect(refresh).toHaveBeenCalledOnce();
   await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
 });
+
+
+it('renders page actions in the header outside the workspace content', () => {
+  render(<Shell page="agent" studioName="测试工作室" headerActions={<button>反馈此页面</button>}><p>助手正文</p></Shell>);
+  const entry = screen.getByRole('button', { name: '反馈此页面' });
+  expect(screen.getByRole('banner')).toContainElement(entry);
+  expect(screen.getByRole('main')).not.toContainElement(entry);
+});
+
+
+it('仅锁关闭时仍允许操作弹窗内容，解锁后可关闭', () => {
+  const close = vi.fn();
+  const stop = vi.fn();
+  const { rerender } = render(<Dialog title="录音" onClose={close} closeDisabled><button onClick={stop}>停止录音</button></Dialog>);
+  expect(screen.getByRole('dialog')).not.toHaveAttribute('inert');
+  expect(screen.getByRole('button', { name: '关闭' })).toBeDisabled();
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '停止录音' }));
+  expect(stop).toHaveBeenCalledOnce();
+  rerender(<Dialog title="录音" onClose={close}><button onClick={stop}>停止录音</button></Dialog>);
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+  expect(close).toHaveBeenCalledOnce();
+});

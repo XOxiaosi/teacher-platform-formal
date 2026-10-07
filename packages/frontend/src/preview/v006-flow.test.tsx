@@ -38,8 +38,8 @@ describe('V006 前端完整操作', () => {
     expect(container).not.toHaveTextContent(/测试版|演示|示例|内存|刷新还原|伪造/);
   });
   it.each([
-    ['today', /合成演示|演示界面/],
-    ['settings/models', /演示页面，未连接真实 AI 服务。/],
+    ['today', /合成预览，刷新后重置/],
+    ['settings/models', /设计预览：只演示偏好管理/],
     ['settings/wechat', /演示配置|演示界面/],
   ] as const)('设计预览 %s 明确演示边界', (path, notice) => {
     window.history.replaceState(null, '', '#/' + path);

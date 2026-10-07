@@ -27,6 +27,22 @@ function EvidenceHarness({ loadSnapshot }: { loadSnapshot: () => Promise<unknown
 }
 
 describe('feedback settings', () => {
+  it('hides the recovery panel when no unfinished task exists', async () => {
+    const list = vi.fn().mockResolvedValue([]);
+    render(<Harness taskActions={{ listFeedbackDraftTasks: list }} />);
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    expect(screen.queryByRole('region', { name: '未保存反馈草稿' })).not.toBeInTheDocument();
+    expect(screen.queryByText('当前没有未保存的反馈草稿。')).not.toBeInTheDocument();
+  });
+  it('keeps a retry entry on load failure and hides it after an empty recovery', async () => {
+    const list = vi.fn().mockRejectedValueOnce(new Error('暂时无法加载草稿')).mockResolvedValueOnce([]);
+    render(<Harness taskActions={{ listFeedbackDraftTasks: list }} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('暂时无法加载草稿');
+    fireEvent.click(screen.getByRole('button', { name: '刷新草稿' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: '未保存反馈草稿' })).not.toBeInTheDocument());
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
   it('offers an empty-state entry and saves a trimmed feedback for a selected student', async () => {
     render(<Harness />);
     fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);

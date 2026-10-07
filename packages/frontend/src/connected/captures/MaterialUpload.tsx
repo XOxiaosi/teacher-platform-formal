@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { createMaterialCapture, uploadMaterial, type MaterialAsset } from '../../api/materials';
 import { createTeachingConversation } from '../../api/teaching-tasks';
 import './captures.css';
+import { Dialog } from '../../preview/Chrome';
+import { Plus } from 'lucide-react';
 import { AudioRecorder } from './AudioRecorder';
 
 interface Entry { file: File; type: 'image' | 'audio'; requestId: string; asset?: MaterialAsset }
-interface Props { teacherId: string; conversationId?: string; inAssistant?: boolean; onSaved?: (conversationId?: string) => void | Promise<void> }
-export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved }: Props) {
+interface Props { compact?: boolean; teacherId: string; conversationId?: string; inAssistant?: boolean; onSaved?: (conversationId?: string) => void | Promise<void> }
+export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved, compact = false }: Props) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const entriesRef = useRef<Entry[]>([]);
@@ -67,9 +69,7 @@ export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved
     } catch (failure) { if (active.current) setError(failure instanceof Error ? failure.message : '材料尚未完整提交，请重试。'); }
     finally { lock.current = false; if (active.current) setBusy(false); }
   }
-  return <section className="material-upload" aria-label="提交图片或语音">
-    <button type="button" className="button secondary" onClick={() => setOpen(value => !value)} aria-expanded={open}>图片与语音</button>
-    {open && <div className="material-upload-content">
+  const content = <div className="material-upload-content">
       <p>一次提交一组 JPG、PNG、HEIC 图片，或一段 M4A、MP3、WAV 音频。图片可在待核对材料中逐张发起识别，结果需人工核对且不会自动写入档案；音频识别目前暂不可用，可补充文字后人工核对。</p>
       <label>选择图片或音频<input type="file" multiple accept=".jpg,.jpeg,.png,.heic,.m4a,.mp3,.wav" disabled={busy || awaitingReceipt || recording} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void select(files); }} /></label>
       <AudioRecorder disabled={busy || awaitingReceipt || entries.length > 0} onActiveChange={setRecording} onRecorded={file => { void select([file]); }} />
@@ -80,6 +80,9 @@ export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved
         <button type="button" className="button secondary" disabled={busy || awaitingReceipt} onClick={() => { replace([]); setText(''); setError(''); setStatus(''); requestId.current = crypto.randomUUID(); }}>取消所选材料</button>
         <a href="#/captures">待核对材料</a></div>
       {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
-    </div>}
+    </div>;
+  return <section className={`material-upload${compact ? ' material-upload-compact' : ''}`} aria-label="提交图片或语音">
+    <button type="button" className="button secondary" aria-label="图片与语音" title="上传图片或语音" onClick={() => setOpen(value => !value)} aria-expanded={open}>{compact ? <Plus size={20} aria-hidden="true" /> : '图片与语音'}</button>
+    {open && (compact ? <Dialog title="上传图片或语音" closeDisabled={busy || recording} onClose={() => { if (!busy && !recording) setOpen(false); }}>{content}</Dialog> : content)}
   </section>;
 }

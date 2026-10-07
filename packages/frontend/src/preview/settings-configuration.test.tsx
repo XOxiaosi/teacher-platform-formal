@@ -5,45 +5,41 @@ import { SettingsPage } from './SettingsConfiguration';
 import { createDemoData } from './data';
 import type { PreviewActions } from './PreviewApp';
 
-function Harness({ connected = false, modelSettings }: { connected?: boolean; modelSettings?: ReactNode }) {
+function Harness({ connected = false, modelSettings, wechatSettings, dataImport }: { connected?: boolean; modelSettings?: ReactNode; wechatSettings?: ReactNode; dataImport?: ReactNode }) {
   const [data, setData] = useState(createDemoData);
   const [ui, setUi] = useState<Record<string, unknown>>({});
   const actions: PreviewActions = { connected, data, setData, ui, setUi, open: vi.fn(), toast: vi.fn(), close: vi.fn(), complete: vi.fn(), saveSchedule: vi.fn(), cancelSchedule: vi.fn(), saveRule: vi.fn(), replaceRuleFrom: vi.fn(), setRuleEnabled: vi.fn(), addPayment: vi.fn() };
-  return <SettingsPage actions={actions} modelSettings={modelSettings} />;
+  return <SettingsPage actions={actions} modelSettings={modelSettings} wechatSettings={wechatSettings} dataImport={dataImport} />;
 }
 
-function setup(hash = '#/settings/models', options?: { connected?: boolean; modelSettings?: ReactNode }) {
+function setup(hash = '#/settings/models', options?: { connected?: boolean; modelSettings?: ReactNode; wechatSettings?: ReactNode; dataImport?: ReactNode }) {
   window.location.hash = hash;
   return render(<Harness {...options} />);
 }
 
 describe('SettingsConfiguration UI-005', () => {
-  it('shows platform-owned AI without any teacher API configuration, even in preview', () => {
-    const fetchSpy = vi.spyOn(window, 'fetch');
-    setup();
-    expect(screen.getByRole('heading', { name: 'AI 服务' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('演示页面，未连接真实 AI 服务');
-    expect(screen.getByText(/由平台统一提供/)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/API Key/)).not.toBeInTheDocument();
-    expect(document.querySelector('input, textarea, select')).toBeNull();
-    expect(screen.queryByRole('button', { name: /提交|保存|配置/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Base URL|供应商列表|模型列表/)).not.toBeInTheDocument();
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
+  it('redirects the retired model page to studio and removes duplicated connection navigation', () => {
+    setup('#/settings/models', { modelSettings: <div>旧模型状态内容</div> });
+    expect(window.location.hash).toBe('#/settings/studio');
+    expect(screen.getByRole('heading', { level: 1, name: '设置' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '工作室' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'AI 服务' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '连接与服务' })).not.toBeInTheDocument();
+    expect(screen.queryByText('旧模型状态内容')).not.toBeInTheDocument();
   });
 
-  it('preserves the supplied formal model settings component', () => {
-    setup('#/settings/models', { modelSettings: <div>正式模型设置内容</div> });
-    expect(screen.getByRole('heading', { name: 'AI 服务' })).toBeInTheDocument();
-    expect(screen.getByText('正式模型设置内容')).toBeInTheDocument();
-    expect(screen.queryByLabelText('DeepSeek API Key')).not.toBeInTheDocument();
+  it('keeps the settings navigation around the formal WeChat status', () => {
+    setup('#/settings/wechat', { connected: true, wechatSettings: <div role="status">微信服务已停用</div> });
+    expect(screen.getByRole('navigation', { name: '设置分类' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '微信连接' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('status')).toHaveTextContent('微信服务已停用');
+    expect(screen.queryByRole('button', { name: '打开演示二维码' })).not.toBeInTheDocument();
   });
 
-  it('never falls back to a demo key form when the connected model component is missing', () => {
-    setup('#/settings/models', { connected: true });
-    expect(screen.getByRole('status')).toHaveTextContent('暂无法获取服务状态');
-    expect(screen.queryByLabelText('DeepSeek API Key')).not.toBeInTheDocument();
-    expect(screen.queryByText('提交演示配置')).not.toBeInTheDocument();
+  it('keeps import and export in the same privacy content pane', () => {
+    setup('#/settings/privacy', { dataImport: <div>导入已导出的数据包</div> });
+    expect(screen.getByText('导入已导出的数据包')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '演示下载可读数据包' })).toBeInTheDocument();
   });
 
   it('moves the demo QR from scan to optional pairing code to connected state, and keeps it across pages', async () => {
@@ -59,8 +55,8 @@ describe('SettingsConfiguration UI-005', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByText('连接成功（演示）· 真实收发未验证')).toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole('button', { name: '重新连接（演示）' })).toHaveFocus());
-    fireEvent.click(screen.getByRole('link', { name: 'AI 服务' }));
-    await screen.findByRole('heading', { name: 'AI 服务' });
+    fireEvent.click(screen.getByRole('link', { name: '工作室' }));
+    await screen.findByRole('heading', { name: '工作室名称' });
     fireEvent.click(screen.getByRole('link', { name: '微信连接' }));
     await screen.findByRole('heading', { name: '微信连接' });
     expect(await screen.findByText('连接成功（演示）· 真实收发未验证')).toBeInTheDocument();

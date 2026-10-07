@@ -18,6 +18,7 @@ import { createRequireAuth, type AuthenticatedRequest } from '../middleware/requ
 import type { RateLimiter } from '../middleware/rate-limit.js';
 import { createJobStore, runSpawnJob, type BackgroundJobStore } from '../../shared/background-jobs/index.js';
 import { defaultBackupRoot } from '../../features/admin/admin-health.js';
+import { createPrivacyImportRouter } from './privacy-import.routes.js';
 
 /** 隐私自助导出与注销 API；所有操作均受 session owner 围栏与服务端门禁保护。 */
 
@@ -131,6 +132,7 @@ interface ExportJobMeta {
 
 export function createPrivacyRouter(options: PrivacyRouterOptions): Router {
   const router = Router();
+  router.use(createPrivacyImportRouter(options));
   const requireAuth = createRequireAuth(options.authService);
   const logger = options.logger;
   const exportRoot = options.exportRoot ?? defaultBackupRoot();
