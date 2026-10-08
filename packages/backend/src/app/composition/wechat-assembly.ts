@@ -18,6 +18,9 @@ import {
   createWechatOutboundSender,
   createWechatUnboundRecoveryScanner,
   parseWechatIlinkEnv,
+  type ChannelMessageService,
+  type InboundMessageService,
+  type NormalizedInboundMessage,
   type WechatIlinkConfig,
 } from '../../features/wechat/index.js';
 import { createIlinkLoginProvider } from '../../features/wechat/ilink-login-provider.js';
@@ -64,6 +67,29 @@ export interface WechatFeature {
   runtime: {
     start(): void;
     stop(): Promise<void>;
+  };
+}
+
+/** A resolved callback acknowledges this message to the upstream cursor. Only
+ * persistence failures need replay; durable rows belong to the recovery scanner. */
+export function createDurableWechatReceiver(options: {
+  inboundService: Pick<InboundMessageService, 'receiveWebhook'>;
+  channelMessageService: Pick<ChannelMessageService, 'getByExternalMessageId'>;
+  logger?: Logger;
+}): (message: NormalizedInboundMessage) => Promise<void> {
+  return async message => {
+    try {
+      const result = await options.inboundService.receiveWebhook(message);
+      if (result.ok) return;
+      // An unbind racing with receipt, or invalid content, is a terminal filter.
+      if (result.error.code === 'NOT_FOUND' || result.error.code === 'VALIDATION_ERROR') return;
+      const persisted = await options.channelMessageService.getByExternalMessageId(message.channel, message.externalMessageId);
+      if (persisted.ok && persisted.value?.direction === 'inbound') {
+        options.logger?.warn('wechat durable message awaits recovery', { externalMessageId: message.externalMessageId });
+        return;
+      }
+    } catch { /* Unknown receipt state must not acknowledge the provider cursor. */ }
+    throw new Error('微信消息尚未确认持久接收，请稍后重试');
   };
 }
 
@@ -228,15 +254,7 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
         // driver 内完成）→ receiveWebhook（claim 持久幂等 + 入队，与 webhook 入口同流水线）。
         // 单个会话恢复失败只记脱敏日志，不影响其他教师和网页端。
         void sessions
-          .start(async (msg) => {
-            const result = await inboundService.receiveWebhook(msg);
-            if (!result.ok) {
-              logger?.error('wechat ilink inbound receive failed', {
-                error: result.error,
-                externalMessageId: msg.externalMessageId,
-              });
-            }
-          })
+          .start(createDurableWechatReceiver({ inboundService, channelMessageService, logger }))
           .catch(() => logger?.error('wechat session restore failed'));
         logger?.info('wechat iLink feature started');
       },

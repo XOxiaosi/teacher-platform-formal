@@ -16,6 +16,13 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A17 本机微信 ChatBot 连接
+
+- 复用既有`features/wechat`扫码、加密会话和私聊教学任务实现，前端`connected/WechatConnection.tsx`增加过期显示与确认竞争回读；`SettingsConfiguration.tsx`提供当前入口说明。身份隔离、失败重连、解绑和会话恢复继续由原服务承担。
+- 新增`scripts/connected-wechat.mjs`负责源码树外数据目录的显式渠道开关，原`start-connected-local.mjs`加载；不适合混入平台AI密钥配置。`app/composition/local-safe-mode.ts`限定双开关例外，保留其他本地安全隔离。验证为start-connected-local脚本测试、local-safe-wechat-assembly及WechatConnection交互/集成测试。
+- 普通iLink传输使用统一App头并拒绝HTTP隐式重定向；`ilink-long-poll-driver.ts`和`wechat-assembly.ts`在未持久接收失败时保留游标重拉，已接收消息依原幂等记录去重。
+- 调研核对2026-10-09：腾讯官方[Tencent/openclaw-weixin](https://github.com/Tencent/openclaw-weixin)、[协议](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md)，npm `@tencent-weixin/openclaw-weixin` 2.4.9、MIT，官方tarball SHA256 `467e8047f7114e45944961fcd3eda9421843c9c65db61ea24176e252ab800ee4`，SHA512与registry integrity匹配。沿用独立HTTP适配器，没有复制SDK或新增OpenClaw宿主依赖；替代方案整套SDK需要另一套运行时与路由，现有平台已有完整教学内核，适配成本较高。官方文档描述客户端行为，不保证完整服务端契约，真实扫码另验收；社区资料只作检索线索，不作为协议定案依据。
+
 ## A16 六条界面反馈与草稿自动保存
 
 | 需求 | 实现入口 | 验收入口 |

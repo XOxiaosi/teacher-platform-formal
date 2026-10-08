@@ -9,7 +9,7 @@ import type { CoreRouteDependencies } from './app/composition/types.js';
 import type { MediaAssetRetentionWorker } from './features/media/index.js';
 import type { TeachingTaskRuntimeWorker } from './app/teaching-runtime/teaching-task-runtime-worker.js';
 import { createUnavailableWechatConnectionRouter } from './features/wechat/wechat-connection.routes.js';
-import { resolveLocalSafeMode } from './app/composition/local-safe-mode.js';
+import { resolveLocalSafeMode, resolveWechatEnabled } from './app/composition/local-safe-mode.js';
 import {
   createWechatFeature,
   parseWechatIlinkEnv,
@@ -259,10 +259,10 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
       supportFeedbackService: createSupportFeedbackService(async () => client),
     }));
   }
-  // WeChat 在显式启用且退出 local-safe 时装配；扫码/解绑路由独立校验教师登录会话，
+  // WeChat 显式启用；电脑端可独立放行此渠道而保留其他 local-safe 隔离。扫码/解绑独立校验登录，
   // webhook 沿用自身签名校验；未启用只提供登录后的不可用状态。pool 仅 dbRouter 形态传入。
   let wechatFeature: WechatFeature | null = null;
-  if (!localSafeMode && process.env.WECHAT_ILINK_ENABLED === 'true') {
+  if (resolveWechatEnabled(localSafeMode)) {
     const wechatConfig = parseWechatIlinkEnv(process.env);
     wechatFeature = createWechatFeature({
       config: wechatConfig,

@@ -248,14 +248,9 @@ export function createIlinkLongPollDriver(options: CreateIlinkLongPollDriverOpti
         continue;
       }
 
-      consecutiveFailures = 0;
-      setStatus('connected');
-
       const resp = isRecord(result.value) ? result.value : {};
-      if (typeof resp.get_updates_buf === 'string' && resp.get_updates_buf !== '') {
-        getUpdatesBuf = resp.get_updates_buf; // 游标随响应推进（重拉不重放）
-      }
       const msgs = Array.isArray(resp.msgs) ? resp.msgs : [];
+      let batchAccepted = true;
       for (const rawMsg of msgs) {
         if (myGen !== generation) return;
         const message = parseIlinkInboundMessage(rawMsg);
@@ -264,13 +259,26 @@ export function createIlinkLongPollDriver(options: CreateIlinkLongPollDriverOpti
         if (contextToken) options.contextStore.set(message.fromExternalUserId, contextToken);
         try {
           await onMessage(message); // 本 driver 投递已归一化的 NormalizedInboundMessage
-        } catch (handlerError) {
-          options.logger?.error('wechat ilink inbound handler failed', {
-            error: handlerError instanceof Error ? handlerError.message : String(handlerError),
+        } catch {
+          batchAccepted = false;
+          options.logger?.error('wechat ilink inbound receipt unavailable; retaining cursor', {
             externalMessageId: message.externalMessageId,
           });
+          break;
         }
       }
+      if (myGen !== generation) return;
+      if (!batchAccepted) {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= options.config.maxConsecutivePollFailures) setStatus('error');
+        if (!await guardedSleep(backoffDelay(consecutiveFailures), myGen)) return;
+        continue;
+      }
+      // Advance only after every supported message has a durable receipt or was
+      // deliberately ignored. A replayed successful prefix is fenced by claim.
+      if (typeof resp.get_updates_buf === 'string' && resp.get_updates_buf !== '') getUpdatesBuf = resp.get_updates_buf;
+      consecutiveFailures = 0;
+      setStatus('connected');
     }
   }
 

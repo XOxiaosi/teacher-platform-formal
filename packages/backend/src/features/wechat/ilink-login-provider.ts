@@ -1,4 +1,4 @@
-import { err, internalError, ok, type CommonError, type Result } from '@teacher-platform/contracts';
+import { err, internalError, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { buildIlinkHeaders, ILINK_DEFAULT_BASE_URL } from './ilink-transport.js';
 
 export interface IlinkSession {
@@ -79,6 +79,8 @@ export function createIlinkLoginProvider(options: { fetchImpl?: typeof fetch; ti
       if (data.status === 'scaned') return ok({ status: 'scanned' });
       if (data.status === 'expired') return ok({ status: 'expired' });
       if (data.status === 'need_verifycode') return ok({ status: 'verification_required' });
+      if (data.status === 'verify_code_blocked') return err(validationError('验证码尝试次数过多，请刷新二维码后重新连接'));
+      if (data.status === 'binded_redirect') return err(validationError('此机器人已连接，请刷新连接状态；仍未连接时请在微信中重新选择机器人'));
       if (data.status === 'scaned_but_redirect' && typeof data.redirect_host === 'string') {
         const redirect = trustedIlinkBaseUrl(`https://${data.redirect_host}`);
         if (redirect) return ok({ status: 'redirect', baseUrl: redirect });

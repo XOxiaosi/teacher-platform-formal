@@ -24,6 +24,19 @@ function fixture() {
 }
 
 describe('real provider QR protocol without network', () => {
+  it('uses official client headers and refuses HTTP redirects carrying message credentials', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ret: 0 })));
+    const client = createIlinkHttpClient({ apiBaseUrl: session.baseUrl, botToken: session.botToken, fetchImpl });
+    expect((await client.post('ilink/bot/getupdates', { get_updates_buf: 'synthetic-cursor' })).ok).toBe(true);
+    expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error', headers: {
+      'iLink-App-Id': 'bot', 'iLink-App-ClientVersion': '132105', Authorization: 'Bearer synthetic-secret',
+    } });
+  });
+  it.each(['verify_code_blocked', 'binded_redirect'])('explains terminal login state %s without manufacturing a binding', async status => {
+    const provider = createIlinkLoginProvider({ fetchImpl: vi.fn(async () => new Response(JSON.stringify({ status }))) });
+    const result = await provider.poll({ qrcode: 'qr-secret' });
+    expect(result.ok).toBe(false); expect(JSON.stringify(result)).not.toContain('qr-secret');
+  });
   it.each([502, 503, 504])('keeps a QR status poll alive after HTTP %s without hiding QR creation failures', async status => {
     const fetchImpl = vi.fn(async () => new Response('synthetic upstream body', { status }));
     const provider = createIlinkLoginProvider({ fetchImpl });

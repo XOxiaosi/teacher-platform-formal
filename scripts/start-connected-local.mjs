@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import net from 'node:net';
 import { connectedPlatformAI } from './connected-platform-ai.mjs';
+import { connectedWechat } from './connected-wechat.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -80,7 +81,7 @@ export async function startConnectedLocal(requested = process.argv[2]) {
     configuration = { kind: 'teacher-platform-connected-local/v1', directory: realpathSync(directory), port: await freePort(), encryptionKey: randomBytes(32).toString('hex'), actionSecret: randomBytes(32).toString('hex') };
     writeFileSync(marker, JSON.stringify(configuration), { flag: 'wx', mode: 0o600 });
   }
-  const env = buildConnectedLocalEnvironment(configuration);
+  const env = { ...buildConnectedLocalEnvironment(configuration), ...connectedWechat(directory) };
   const pgEnv = { ...env, PGHOST: '127.0.0.1', PGPORT: String(configuration.port), PGUSER: 'postgres', PGDATABASE: 'postgres' };
   const pgdata = join(directory, 'postgres');
   const fresh = !existsSync(join(pgdata, 'PG_VERSION'));
@@ -96,7 +97,7 @@ export async function startConnectedLocal(requested = process.argv[2]) {
     run(process.execPath, [join(root, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy', '--schema', join(root, 'packages/contracts/prisma')], env);
     run(process.execPath, [join(root, 'scripts/seed-connected-local.mjs')], env);
     child = spawn(process.execPath, [join(root, 'packages/backend/dist/index.js')], { cwd: root, env: { ...env, ...platformAI }, stdio: 'inherit', windowsHide: true });
-    console.log(`本地实测后端：http://127.0.0.1:3001；持久数据：${directory}；${platformAI.DSH_RUNTIME_ENABLED ? '已加载平台 AI 配置，发送消息可能产生模型费用；微信关闭。' : '外部服务关闭。'}`);
+    console.log(`本地实测后端：http://127.0.0.1:3001；持久数据：${directory}；${platformAI.DSH_RUNTIME_ENABLED ? '已加载平台 AI 配置，发送消息可能产生模型费用。' : '平台 AI 未启用。'}${env.WECHAT_ILINK_ENABLED === 'true' ? '微信扫码连接已启用，须教师在手机确认。' : '微信关闭。'}`);
     const code = await new Promise((resolveExit, reject) => { child.once('error', reject); child.once('exit', (value) => resolveExit(value ?? 0)); });
     process.exitCode = code;
   } finally {

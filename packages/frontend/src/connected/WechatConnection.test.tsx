@@ -11,10 +11,50 @@ beforeEach(() => {
   api.begin.mockResolvedValue({ state: 'state-a', qrContent: 'https://weixin.qq.com/provider-content', expiresInMs: 10000 });
   api.poll.mockResolvedValue({ status: 'pending', bound: false }); api.cancel.mockResolvedValue({ cancelled: true }); api.unbind.mockResolvedValue({ unbound: true });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 async function flush() { await act(async () => { await Promise.resolve(); }); }
 async function advance(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
 describe('formal WeChat connection', () => {
+  it('releases verification busy state at expiry and ignores the late response', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    api.poll.mockResolvedValueOnce({ status: 'verification_required', bound: false });
+    let resolveVerify!: (result: unknown) => void;
+    api.poll.mockImplementationOnce(() => new Promise(done => { resolveVerify = done; }));
+    render(<WechatConnection />); await flush();
+    fireEvent.click(screen.getByRole('button', { name: '打开连接二维码' })); await flush(); await advance(300);
+    fireEvent.change(screen.getByLabelText('手机微信显示的验证码'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交验证码' })); await flush();
+    expect(screen.getByRole('button', { name: '刷新二维码' })).toBeDisabled();
+    clock.mockReturnValue(10_001); await advance(1000); await flush();
+    expect(screen.getByRole('button', { name: '刷新二维码' })).toBeEnabled();
+    await act(async () => { resolveVerify({ status: 'connected', bound: true }); });
+    await advance(3000);
+    expect(screen.getByText('二维码已过期')).toBeInTheDocument();
+    expect(api.poll).toHaveBeenCalledTimes(2);
+  });
+  it('expires the displayed QR even while waiting for a phone verification code', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    api.poll.mockResolvedValue({ status: 'verification_required', bound: false });
+    render(<WechatConnection />); await flush();
+    fireEvent.click(screen.getByRole('button', { name: '打开连接二维码' })); await flush(); await advance(300);
+    expect(screen.getByLabelText('手机微信显示的验证码')).toBeInTheDocument();
+    clock.mockReturnValue(10_001); await advance(1000); await flush();
+    expect(screen.getByText('二维码已过期')).toBeInTheDocument();
+    expect(screen.queryByTitle('使用手机微信扫描连接二维码')).not.toBeInTheDocument();
+    expect(api.cancel).toHaveBeenCalledWith('state-a');
+    expect(api.begin).toHaveBeenCalledTimes(1);
+  });
+  it('reads back a binding committed just before QR expiry instead of claiming it was cancelled', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    api.poll.mockResolvedValue({ status: 'verification_required', bound: false });
+    render(<WechatConnection />); await flush();
+    fireEvent.click(screen.getByRole('button', { name: '打开连接二维码' })); await flush(); await advance(300);
+    api.get.mockResolvedValue({ available: true, status: 'connecting', bound: true });
+    clock.mockReturnValue(10_001); await advance(1000); await flush();
+    expect(screen.getByText('正在连接')).toBeInTheDocument();
+    expect(screen.queryByText('已连接')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('使用手机微信扫描连接二维码')).not.toBeInTheDocument();
+  });
   it('shows completed teaching processing separately from failed reply delivery and preserves the full source text', async () => {
     const text = '完整原话'.repeat(100);
     api.messages.mockResolvedValue({ items: [{ id: 'message-a', receivedAt: '2026-10-02T02:00:00Z', text, contentType: 'text', processing: 'processed', delivery: 'failed' }] });

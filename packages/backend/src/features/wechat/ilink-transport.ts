@@ -20,7 +20,7 @@ import type { WechatTextAdapter } from './outbound.js';
 export const ILINK_DEFAULT_BASE_URL = 'https://ilinkai.weixin.qq.com';
 export const ILINK_ENDPOINT_SEND_MESSAGE = 'ilink/bot/sendmessage';
 export const ILINK_ENDPOINT_GET_UPDATES = 'ilink/bot/getupdates';
-export const ILINK_CHANNEL_VERSION = '1.0.0';
+export const ILINK_CHANNEL_VERSION = '2.4.9';
 
 /** iLink item_list 类型常量（openhanako MessageItemType）。 */
 export const ILINK_ITEM_TYPE_TEXT = 1;
@@ -46,6 +46,8 @@ export function buildIlinkHeaders(botToken: string): Record<string, string> {
     'Content-Type': 'application/json',
     AuthorizationType: 'ilink_bot_token',
     'X-WECHAT-UIN': randomWechatUin(),
+    'iLink-App-Id': 'bot',
+    'iLink-App-ClientVersion': String((2 << 16) | (4 << 8) | 9),
     ...(botToken ? { Authorization: `Bearer ${botToken}` } : {}),
   };
 }
@@ -138,6 +140,7 @@ export function createIlinkHttpClient(options: IlinkHttpClientOptions): IlinkHtt
       try {
         const res = await fetchImpl(url, {
           method: 'POST',
+          redirect: 'error',
           headers: buildIlinkHeaders(botToken),
           body: JSON.stringify(body),
           signal: controller.signal,

@@ -31,7 +31,7 @@ export function SettingsPage({ actions, wechatSettings, dataImport, connectedTea
 }) {
   const [route, setRoute] = useState<SettingsRoute>(settingsRoute);
   useEffect(() => { const onHashChange = () => { if (/^#\/settings\/models(?:[?]|$)/.test(location.hash)) history.replaceState(null, '', '#/settings/studio'); setRoute(settingsRoute()); }; onHashChange(); addEventListener('hashchange', onHashChange); return () => removeEventListener('hashchange', onHashChange); }, []);
-  const subtitles: Record<SettingsRoute, string> = { studio: '管理工作室名称、教学偏好与使用帮助。', wechat: '查看微信连接状态；当前电脑端使用无需连接微信。', privacy: '了解数据使用与服务边界。', desktop: '安装、更新并在设备间继续工作。', account: '管理账号资料中的显示姓名。' };
+  const subtitles: Record<SettingsRoute, string> = { studio: '管理工作室名称、教学偏好与使用帮助。', wechat: '扫码连接微信 ChatBot，在私聊中继续教学工作。', privacy: '了解数据使用与服务边界。', desktop: '安装、更新并在设备间继续工作。', account: '管理账号资料中的显示姓名。' };
   const title = route === 'studio' ? '设置' : route === 'wechat' ? '微信连接' : route === 'desktop' ? '设备与应用' : route === 'account' ? '个人资料' : '数据与隐私';
   return <section className="page preview-page settings-configuration">
     <header className="page-header"><div><h1>{title}</h1><p>{subtitles[route]}</p></div><Button asChild variant="outline"><a href="#/today">返回工作台</a></Button></header>

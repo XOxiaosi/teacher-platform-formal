@@ -7,3 +7,9 @@ export function resolveLocalSafeMode(
 ): boolean {
   return explicit ?? env[LOCAL_SAFE_MODE_ENV] !== 'false';
 }
+
+/** A directory-owned desktop opt-in opens only the authenticated WeChat
+ * channel; it must not disable local storage/provider isolation globally. */
+export function resolveWechatEnabled(localSafeMode: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.WECHAT_ILINK_ENABLED === 'true' && (!localSafeMode || env.LOCAL_SAFE_WECHAT_ENABLED === 'true');
+}
