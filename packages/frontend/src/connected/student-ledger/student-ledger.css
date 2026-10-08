@@ -8,7 +8,7 @@
 .student-ledger-balance dt { color: var(--muted-foreground); font-size: 12px; }
 .student-ledger-balance dd { margin: 7px 0 0; color: var(--foreground); font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .student-ledger-balance dd small { margin-left: 4px; color: var(--muted-foreground); font-size: 11px; font-weight: 400; }
-.student-ledger-balance-total { border-color: rgb(185 79 29 / 32%) !important; background: #fbf5ef !important; }
+.student-ledger-balance-total { border-color: color-mix(in srgb, var(--primary) 32%, var(--border)) !important; background: var(--accent) !important; }
 .student-ledger-balance-total dd { color: var(--foreground); font-size: 24px; }
 
 .student-ledger-adjustment { margin: 0 0 22px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }

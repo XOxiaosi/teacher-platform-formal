@@ -13,7 +13,7 @@ describe('独立免登录原型的运行边界', () => {
     const localStyles = ['students-edit.css', 'settings-configuration.css']
       .map((name) => readFileSync(join(directory, name), 'utf8')).join('\n');
     expect(localStyles).not.toMatch(/(?:^|\n)\.text-button\s*\{/);
-    expect(localStyles).toContain('.settings-form label input:not([type="checkbox"]):not([type="radio"]) { min-height: 42px;');
+    expect(localStyles).toContain('.settings-form label input:not([type="checkbox"]):not([type="radio"]), .settings-form label select { min-height: 38px;');
     expect(localStyles).not.toMatch(/\.settings-form label input\s*\{/);
     const scheduleStyle = readFileSync(join(directory, 'schedule.css'), 'utf8');
     expect(scheduleStyle).toContain('.week-scroll .week-item.compact');

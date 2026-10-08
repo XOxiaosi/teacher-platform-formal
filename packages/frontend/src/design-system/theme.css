@@ -28,34 +28,34 @@
 
 :root {
   color-scheme: light;
-  --background: #f5f1ea;
-  --foreground: #292723;
-  --card: #fffdfa;
+  --background: #f2f6fc;
+  --foreground: #18263b;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
-  --popover: #fffdfa;
+  --popover: #ffffff;
   --popover-foreground: var(--foreground);
-  --primary: #b94f1d;
+  --primary: #0866d9;
   --primary-foreground: #ffffff;
-  --primary-active: #983b12;
-  --secondary: #efe9e0;
-  --secondary-foreground: #6f6a63;
-  --muted: #f1ece4;
-  --muted-foreground: #6f6a63;
-  --accent: #f7e5d7;
-  --accent-foreground: #983b12;
-  --accent-light: #e8773d;
+  --primary-active: #0754b2;
+  --secondary: #eaf0f8;
+  --secondary-foreground: #607086;
+  --muted: #eef3f9;
+  --muted-foreground: #607086;
+  --accent: #e9f2ff;
+  --accent-foreground: #0754b2;
+  --accent-light: #3595f6;
   --destructive: #ac3b31;
-  --border: #e2dacf;
-  --input: #bfb5a9;
-  --ring: #a7481a;
+  --border: #dce5f0;
+  --input: #a9b9cc;
+  --ring: #0866d9;
 
-  --surface-soft: #f4efe7;
-  --surface-card: #eee7dc;
-  --surface-cream-strong: #eae1d4;
-  --surface-dark: #3c332b;
-  --surface-hover: #faf6f0;
-  --hairline-soft: #eee7de;
-  --muted-soft: #6f6a63;
+  --surface-soft: #f3f7fc;
+  --surface-card: #edf3fa;
+  --surface-cream-strong: #e4edf9;
+  --surface-dark: #203852;
+  --surface-hover: #f7faff;
+  --hairline-soft: #eaf0f7;
+  --muted-soft: #607086;
   --success: #326b4f;
   --success-surface: #edf4ed;
   --warning: #875b16;
@@ -63,15 +63,17 @@
   --error-surface: #fff0ed;
   --error-border: #e1b8af;
 
-  --glass-surface: rgb(255 253 250 / 88%);
-  --glass-border: rgb(255 255 255 / 82%);
-  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 88%);
-  --glass-blur: 14px;
-  --overlay: rgb(42 35 28 / 30%);
-  --focus-shadow: 0 0 0 3px rgb(185 79 29 / 14%);
-  --shadow-card: 0 2px 5px rgb(63 45 26 / 3%), 0 10px 26px rgb(63 45 26 / 4%);
-  --shadow-float: 0 12px 36px rgb(63 45 26 / 12%), 0 2px 6px rgb(63 45 26 / 5%);
-  --shadow-dialog: 0 24px 72px rgb(46 34 24 / 20%);
+  --glass-surface: rgb(255 255 255 / 72%);
+  --glass-border: rgb(255 255 255 / 90%);
+  --glass-edge: rgb(117 155 201 / 23%);
+  --glass-tint: rgb(228 239 255 / 56%);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 96%), inset 0 -1px 0 rgb(116 156 211 / 14%);
+  --glass-blur: 20px;
+  --overlay: rgb(24 42 70 / 24%);
+  --focus-shadow: 0 0 0 3px rgb(8 102 217 / 16%);
+  --shadow-card: 0 1px 3px rgb(31 66 111 / 4%), 0 5px 16px rgb(31 66 111 / 4%);
+  --shadow-float: 0 12px 36px rgb(31 66 111 / 13%), 0 2px 6px rgb(31 66 111 / 5%);
+  --shadow-dialog: 0 24px 72px rgb(24 50 86 / 20%);
 
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-state: cubic-bezier(.4, 0, .2, 1);
@@ -86,7 +88,7 @@
   --radius-control: 10px;
   --radius-card: 18px;
   --radius-dialog: 22px;
-  --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, monospace;
   --font-serif: var(--font-sans);
 
@@ -119,7 +121,7 @@
     @apply bg-background text-foreground;
     min-width: 320px;
     background-color: var(--background);
-    background-image: radial-gradient(ellipse at 7% 0%, rgb(232 119 61 / 4%), transparent 30rem), radial-gradient(ellipse at 96% 8%, rgb(211 185 153 / 13%), transparent 34rem);
+    background-image: radial-gradient(ellipse at 0 8%, rgb(135 187 255 / 17%), transparent 36rem), radial-gradient(ellipse at 96% 0%, rgb(191 222 255 / 28%), transparent 38rem);
     color: var(--foreground);
     font-family: var(--font-sans);
   }
@@ -128,7 +130,7 @@
 
 /* Menus keep a light acrylic edge; page content and dialogs stay opaque. */
 :where([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="popover-content"]) {
-  border-color: var(--border);
+  border-color: var(--glass-edge);
   border-radius: var(--radius-control);
   background: var(--popover);
   color: var(--foreground);
@@ -150,7 +152,7 @@
 :where(time, td, .money, .stat-grid strong, .student-price-value) { font-variant-numeric: tabular-nums; }
 
 @supports (backdrop-filter: blur(1px)) {
-  :where([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="popover-content"]) { background: var(--glass-surface); backdrop-filter: blur(var(--glass-blur)); }
+  :where([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="popover-content"]) { background: var(--glass-surface); backdrop-filter: blur(var(--glass-blur)) saturate(150%); }
 }
 
 @media (hover: hover) and (pointer: fine) {

@@ -25,23 +25,6 @@
   color: var(--text-muted);
   font-size: 13px;
 }
-.today-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
-  gap: 24px;
-}
-.today-grid > section > h2,
-.today-side h2 {
-  margin-bottom: 12px;
-}
-.today-side {
-  display: grid;
-  align-content: start;
-  gap: 24px;
-}
-.today-side .white-card {
-  padding: 24px;
-}
 .section-head b {
   display: inline-flex;
   min-width: 24px;
@@ -344,7 +327,7 @@ td small {
   color: var(--canvas);
 }
 .preset p {
-  color: #d2cec6;
+  color: var(--input);
 }
 .feedback-list {
   display: grid;
@@ -432,7 +415,7 @@ label textarea {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(20, 20, 19, 0.4);
+  background: var(--overlay);
 }
 .dialog {
   width: min(100%, 520px);
@@ -441,7 +424,7 @@ label textarea {
   padding: 24px;
   border-radius: var(--radius-lg);
   background: var(--canvas);
-  box-shadow: 0 4px 16px rgba(20, 20, 19, 0.12);
+  box-shadow: var(--shadow-float);
 }
 .dialog-head {
   display: flex;
@@ -492,7 +475,7 @@ label textarea {
   border-radius: var(--radius-md);
   background: var(--white-card);
   color: var(--ink);
-  box-shadow: 0 4px 16px rgba(20, 20, 19, 0.12);
+  box-shadow: var(--shadow-float);
 }
 .preview-toast.warn {
   border-left-color: var(--warning);

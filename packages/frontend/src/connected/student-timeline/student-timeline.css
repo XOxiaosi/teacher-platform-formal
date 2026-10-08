@@ -55,7 +55,7 @@
 .student-timeline-source pre { max-height: 260px; overflow: auto; padding: 9px; border-radius: 8px; background: var(--surface-soft); font: inherit; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
 .student-timeline-filters .student-timeline-category-filter { padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
 .student-timeline-category-filter legend { padding: 0 4px; }
-.student-timeline-filter-options label:has(input:checked) { border-color: rgb(185 79 29 / 32%); background: var(--accent); }
+.student-timeline-filter-options label:has(input:checked) { border-color: color-mix(in srgb, var(--primary) 32%, var(--border)); background: var(--accent); }
 .student-timeline-filters fieldset:disabled .student-timeline-filter-options { opacity: .55; }
 .student-timeline-filters fieldset:disabled label { cursor: default; }
 

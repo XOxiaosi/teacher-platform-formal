@@ -10,6 +10,7 @@ import { exportDownloadZip, exportPrivacy, exportStatus } from '../privacy-expor
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Building2, MessageCircle, Monitor, ShieldCheck, UserRound } from 'lucide-react';
 
 type SettingsRoute = 'studio' | 'wechat' | 'privacy' | 'desktop' | 'account';
 
@@ -54,7 +55,8 @@ function PreviewAccountProfile() {
 
 function SettingsNav({ route }: { route: SettingsRoute }) {
   const links: Array<[SettingsRoute, string]> = [['account', '个人资料'], ['studio', '工作室'], ['wechat', '微信连接'], ['privacy', '数据与隐私'], ['desktop', '设备与应用']];
-  return <nav className="settings-nav" aria-label="设置分类">{links.map(([key, label]) => <a key={key} className={route === key ? 'active' : ''} aria-current={route === key ? 'page' : undefined} href={`#/settings/${key}`}>{label}</a>)}</nav>;
+  const icons = { account: UserRound, studio: Building2, wechat: MessageCircle, privacy: ShieldCheck, desktop: Monitor };
+  return <nav className="settings-nav" aria-label="设置分类">{links.map(([key, label]) => { const Icon = icons[key]; return <a key={key} className={route === key ? 'active' : ''} aria-current={route === key ? 'page' : undefined} href={`#/settings/${key}`}><Icon size={16} aria-hidden="true" /><span>{label}</span></a>; })}</nav>;
 }
 
 function StudioSettings({ actions }: { actions: PreviewActions }) {

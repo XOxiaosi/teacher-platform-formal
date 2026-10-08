@@ -16,15 +16,16 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
-## A15 暖砂磨砂玻璃教师端
+## A15 蓝白毛玻璃教师端
 
 | 范围 | 实现入口 | 验收入口 |
 |---|---|---|
 | 色彩、实体内容与有限玻璃层 | `design-system/theme.css`、`shell.css`、各业务CSS；设计依据见`docs/DESIGN.md` | 实际登录、首页、学生、日程、设置与反馈弹窗 |
-| 登录、今日、助手与学生记录 | `app/auth-shell.css`、`preview/Today.tsx`、`preview/redesign-business.css`、`connected/assistant/assistant.css`、`connected/student-records/`及`connected/student-timeline/` | 合成审阅页及正式教师工作区样式/功能回归 |
+| 登录、今日、助手与学生记录 | `app/auth-shell.css`、`preview/Today.tsx` / `today-columns.css`、`Students.tsx` / `students-edit.css`、公共业务层 `redesign-business.css`、`connected/assistant/assistant.css`及正式记录组件 | 隔离真实后端的正式 App / ConnectedWorkspace，以及教师工作区样式/功能回归；演示页仅作补充 |
 | 日历、设置与动效 | `preview/schedule.css`、`preview/workflows.css`、`preview/settings-configuration.css`、`design-system/shell.css` | 周历与列表、键盘弹层、减少动态效果和焦点行为 |
 | 即时键盘与减少动态效果 | `use-input-modality.ts`、`PreviewApp.tsx`、dialog/sheet/tabs公共组件 | `use-input-modality.test.tsx`、`Chrome.behavior.test.tsx`及键盘实际操作 |
 | 教师端范围隔离 | `auth-shell.css`及教师入口；管理端保持独立主题 | 教师完整测试、管理端回归与独立审阅 |
+| 连接态细节与桌面资源 | `connected/connected.css`、`student-ledger/student-ledger.css`、`student-timeline/student-timeline.css`、`index.html`、`build/desktop-assets.mjs`、`build/teacher-worker.js` | 余额/筛选/等待状态、manifest/icon与离线页蓝白一致；不改变PWA行为 |
 
 ## A14 学生单价与本周课酬
 
@@ -35,6 +36,7 @@
 | 首页本周课酬及缺价数量 | `workspace-web.service.ts`、`connected/workspace-api.ts`、`preview/Today.tsx` | 首页读取服务端快照测试 |
 | 导出恢复价格与历史快照 | `ops/lib/teacher-export-policy.mjs`、`teacher-import.mjs` | `teacher-import.integration.test.mjs` |
 | 复合建档单价、多组周课、历史快照与事务 | `student-intake-parser/snapshot/executor/history.ts` | `student-intake.test.ts`；`composite-student-intake-policy.test.ts`；`composite-intake-runtime-scope.test.ts` |
+| 自然周课、局部排除/纠正与长接续 | `composite-student-intake-policy.ts`、`teaching-request-policy.ts`、`student-intake-selection.ts` | 上述策略测试与 `student-intake.test.ts` 两轮正式策略入口→完整卡→确认→差量回读；旧付款/历史价不重算 |
 
 ## A13 自动分类与确认范围
 
@@ -53,6 +55,8 @@
 ### A13 输入预算与上下文整理
 
 `scripts/dsh-host-budget.ts`负责首次请求预算预检和安全范围选择；`scripts/dsh-teaching-host.ts`、`dsh-teaching-system-prompt.ts`、`dsh-teaching-compaction.ts`与`dsh-teaching-host-protocol.ts`负责依据当轮意图缩减提示词和模型可见只读工具定义、宿主重试、来源校验的无写入摘要及完整分段校验。后端授权目录不受该投影改写；歧义输入回退完整只读工具集。`dsh-host-transport.ts`负责实际runtime的分段请求/回执编码与传输；`real-dsh-runtime.ts`把结构化预算错误传至助手界面。请求和工具回执采用最多64MiB、48KiB片段、序号/总长度/SHA-256/UTF-8校验，较小回执保持原协议。验证入口：`dsh-budget-recovery.integration.test.ts`、`dsh-host-current-message-compaction.test.ts`、`dsh-compaction-pending-start.test.ts`、`dsh-host-preflight-compaction.test.ts`、`dsh-teaching-system-prompt.test.ts`、`dsh-tool-result-transport.test.ts`、`dsh-host-tool-result-reassembly.test.ts`、`dsh-budget-bridge.test.ts`及`real-dsh-runtime.test.ts`。摘要保留来源和事实的自动整理能力须以合成输入验证；生产模型对摘要不漏项需继续作为限制说明。
+
+`dsh-compaction-output-limit.test.ts` 专门验证摘要长度终止/缺终止帧不被接受为完整结果、从原始来源重拆及费用回执；`dsh-host-dispatch-stage.test.ts` 验证固定 DSH 循环里实际派发阶段与整理失败时原始事件保持。两份独立测试用于隔离输出完整性及主请求阶段，避免继续扩大原 host 场景文件。
 
 ## A12 / UI-017 控件与跨日额度定位
 

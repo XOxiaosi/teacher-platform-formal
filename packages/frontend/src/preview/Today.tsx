@@ -15,10 +15,10 @@ import { formatFee } from './student-price';
 
 function ScheduleCard({ item, actions }: { item: Schedule; actions: PreviewActions }) {
   return <article className="today-course-row"><Button variant="ghost" className="today-course-open" aria-label={`查看 ${item.start} 至 ${item.end} ${scheduleObjectLabel(actions.data, item)} 排期详情`} onClick={() => openScheduleDetails(actions, item)}><dl>
-    <div><dt>时间</dt><dd><time>{item.start}<br />{item.end}</time></dd></div>
-    <div><dt>地点</dt><dd>{item.location || '待补充地点'}</dd></div>
-    <div><dt>对象</dt><dd><b>{scheduleObjectLabel(actions.data, item)}</b></dd></div>
-  </dl></Button></article>;
+    <div className="today-course-time"><dt className="sr-only">时间</dt><dd><time>{item.start}<small>{item.end}</small></time></dd></div>
+    <div className="today-course-person"><dt className="sr-only">对象</dt><dd><b>{scheduleObjectLabel(actions.data, item)}</b></dd></div>
+    <div className="today-course-place"><dt className="sr-only">地点</dt><dd>{item.location || '待补充地点'}</dd></div>
+  </dl><span className="today-course-arrow" aria-hidden="true">›</span></Button></article>;
 }
 
 function weeklyFeeNote(fee: NonNullable<PreviewActions['data']['weeklyTeachingFee']> | undefined): string {
@@ -43,10 +43,10 @@ export function TodayPage({ actions }: { actions: PreviewActions }) {
   const readableToday = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(`${today}T12:00:00+08:00`));
   return <section className="page preview-page today-page">
     <header className="page-header today-page-header"><div><h1>今日工作台</h1><p>{readableToday} · 今天有 {schedules.length} 项排期</p></div></header>
-    <div className="stat-grid" aria-label="今日重点">
-      <Card className="today-kpi today-kpi-courses"><CardContent><span>今日排期</span><strong>{schedules.length}</strong><small>含待上课与已完成</small></CardContent></Card>
-      <Card className="today-kpi today-kpi-pending"><CardContent><span>待完成</span><strong>{pending}</strong><small>{pending > 0 ? '今天尚待处理' : '今天的课程已处理'}</small><a className="today-kpi-action" href="#/schedules" onClick={showPending}>{pending > 0 ? '查看并处理排期' : '打开日程安排'}</a></CardContent></Card>
-      <Card className="today-kpi today-kpi-fee"><CardContent><span>本周课酬</span><strong>{weeklyFee ? formatFee(weeklyFee.amountCents) : '—'}</strong><small>{weeklyFeeNote(weeklyFee)}</small></CardContent></Card>
+    <div className="today-overview" aria-label="今日重点">
+      <div className="today-kpi today-kpi-courses"><span>今日排期</span><strong>{schedules.length}</strong><small>含待上课与已完成</small></div>
+      <div className="today-kpi today-kpi-pending"><span>待完成</span><strong>{pending}</strong><small>{pending > 0 ? '今天尚待处理' : '今天的课程已处理'}</small><a className="today-kpi-action" href="#/schedules" onClick={showPending}>{pending > 0 ? '查看并处理排期' : '打开日程安排'}</a></div>
+      <div className="today-kpi today-kpi-fee"><span>本周课酬</span><strong>{weeklyFee ? formatFee(weeklyFee.amountCents) : '—'}</strong><small>{weeklyFeeNote(weeklyFee)}</small></div>
     </div>
     {lowBalance > 0 && <p className="balance-notice" role="status"><a href="#/students">余额预警 · {lowBalance} 位学生</a></p>}
     <div className="today-grid"><section aria-label="今日排期"><h2>今日排期</h2>

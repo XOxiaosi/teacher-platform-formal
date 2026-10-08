@@ -15,7 +15,7 @@
   color: var(--business-ink);
   font-family: var(--font-sans);
 }
-.preview-main .preview-page h1 { font-size: clamp(25px, 2.5vw, 30px); font-weight: 680; letter-spacing: -.035em; }
+.preview-main .preview-page > .page-header h1 { font-size: clamp(25px, 2.5vw, 30px); font-weight: 680; letter-spacing: -.035em; }
 .preview-main .preview-page h2 { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
 .preview-main .preview-page h3 { font-size: 14px; font-weight: 650; }
 .preview-main .preview-page :is(header p, .page-header p) { color: var(--business-muted); }
@@ -29,7 +29,7 @@
   border-color: var(--business-primary);
   background: var(--business-primary);
   color: var(--primary-foreground);
-  box-shadow: var(--glass-highlight), 0 2px 4px rgb(185 79 29 / 10%);
+  box-shadow: var(--glass-highlight), 0 2px 5px color-mix(in srgb, var(--primary) 18%, transparent);
 }
 .preview-main .preview-page .button.primary:hover:not(:disabled) { background: var(--primary-active); }
 .preview-main .preview-page .button.secondary { border-color: var(--business-border); background: var(--card); color: var(--business-ink); }
@@ -48,78 +48,6 @@
   outline: 0;
 }
 .preview-main .preview-page :where(button, input, select, textarea):focus-visible { outline-color: var(--business-primary); }
-
-/* Today: three primary signals, with the course list retaining the largest area. */
-.today-page .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
-.today-page .stat-grid > .today-kpi {
-  min-width: 0;
-  min-height: 96px;
-  padding: 15px 18px;
-  border: 1px solid var(--business-border);
-  border-radius: var(--radius-card);
-  background: var(--card);
-  box-shadow: var(--shadow-card);
-}
-.today-page .today-kpi [data-slot="card-content"] { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 3px 12px; padding: 0; }
-.today-page .today-kpi span { grid-column: 1; color: var(--business-muted); font-size: 13px; font-weight: 550; }
-.today-page .today-kpi strong { grid-column: 2; grid-row: 1 / span 2; color: var(--business-ink); font-size: clamp(25px, 2.2vw, 30px); font-weight: 720; letter-spacing: -.045em; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.today-page .today-kpi small { grid-column: 1; color: var(--business-muted); font-size: 11px; line-height: 1.45; }
-.today-page .today-kpi-action { grid-column: 1 / -1; justify-self: start; color: var(--business-primary); font-size: 12px; font-weight: 600; text-underline-offset: 3px; }
-.today-page .today-kpi-fee { border-color: color-mix(in srgb, var(--business-accent) 32%, var(--business-border)) !important; }
-.today-page .today-kpi-fee strong { color: var(--business-primary); }
-.today-page .balance-notice { margin: -7px 0 15px; font-size: 12px; text-align: right; }
-.today-page .balance-notice a { color: var(--business-warning); text-decoration: underline; text-underline-offset: 3px; }
-.today-page .today-grid { grid-template-columns: minmax(0, 1.8fr) minmax(260px, .9fr); gap: 20px; }
-.today-page .today-course-group { margin-top: 12px; }
-.today-page .today-course-group h3 { align-items: center; gap: 8px; color: var(--business-ink); }
-.today-page .today-course-group h3 span,
-.today-page .section-head b { display: inline-grid; min-width: 22px; min-height: 22px; place-items: center; border-radius: 999px; background: var(--accent); color: var(--primary-active); font-size: 12px; }
-.today-page .today-course-group .white-card,
-.today-page .today-cancelled .white-card { display: block; gap: 0; padding: 0; }
-.today-page .today-course-open { height: auto; min-height: 0; padding: 16px 18px; color: var(--business-ink); white-space: normal; }
-.today-page .today-course-open:hover { background: var(--surface-hover); }
-.today-page .today-course-row { border-color: var(--hairline-soft); }
-.today-page .today-course-row dl { grid-template-columns: 92px minmax(90px, 1fr) minmax(100px, 1fr); gap: 14px; }
-.today-page .today-course-row dt { color: var(--business-muted); font-weight: 500; }
-.today-page .today-course-row dd { font-size: 14px; }
-.today-page .today-course-row dd b { font-weight: 650; }
-.today-page .today-side > section { margin-bottom: 14px; }
-.today-page .today-side .white-card { padding: 15px; }
-.today-page .memo-card { display: grid; gap: 4px; }
-.today-page .memo { padding: 8px 2px; color: var(--business-ink); }
-.today-page .memo-add { padding-top: 9px; border-top: 1px solid var(--hairline-soft); }
-.today-page .today-empty { padding: 24px; border-style: dashed; }
-.today-page .today-cancelled summary { color: var(--business-muted); }
-
-/* Students: readable unit-price and balance blocks, records remain opaque. */
-.preview-main .student-filters { gap: 10px; padding: 0; }
-.preview-main .student-filters .search { flex: 1; min-width: 180px; }
-.preview-main .student-filters input,
-.preview-main .student-filters select { min-height: 40px; }
-.preview-main .student-filters .grade-filter { gap: 8px; color: var(--business-muted); font-size: 13px; }
-.preview-main .student-list { overflow: hidden; }
-.preview-main .student-row { gap: 10px; padding-right: 14px; border-color: var(--hairline-soft); }
-.preview-main .student-row > a { grid-template-columns: 42px minmax(0, 1fr) auto 20px; padding: 13px 16px; }
-.preview-main .student-row > a:hover { background: var(--surface-hover); }
-.preview-main .student-row strong { color: var(--business-ink); font-weight: 650; }
-.preview-main .student-row small { margin-top: 2px; color: var(--business-muted); }
-.preview-main .student-row em { padding: 4px 9px; border-radius: 999px; background: var(--accent); color: var(--primary-active); font-size: 12px; font-style: normal; font-weight: 650; }
-.preview-main .avatar { background: var(--accent); color: var(--primary-active); font-weight: 700; }
-.preview-main .student-detail-layout { gap: 20px; }
-.preview-main .student-profile { align-self: start; padding: 20px; border: 1px solid var(--business-border); border-radius: var(--radius-card); background: var(--business-panel); box-shadow: var(--shadow-card); }
-.preview-main .student-profile h1 { margin-top: 12px; font-size: 21px; }
-.preview-main .student-profile > p { color: var(--business-muted); }
-.preview-main .student-balance { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 12px 0; border-top: 1px solid var(--hairline-soft); border-bottom: 1px solid var(--hairline-soft); }
-.preview-main .student-balance span { color: var(--business-muted); font-size: 13px; }
-.preview-main .student-balance strong { color: var(--business-ink); font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.preview-main .student-balance small { color: var(--business-muted); font-size: 12px; }
-.preview-main .student-profile .button-row { gap: 7px; margin-top: 14px; }
-.preview-main .student-timeline { padding: 20px; }
-.preview-main .student-record-entry { border-color: var(--hairline-soft); }
-.preview-main .compact-schedule { border-color: var(--hairline-soft); background: var(--card); }
-.preview-main .schedule-tags span { border-color: var(--border); background: var(--surface-hover); color: var(--muted-foreground); }
-.preview-main .schedule-summary > .text-button { color: var(--business-primary); }
-.preview-main .section-toggle { color: var(--business-ink); }
 
 /* Feedback, finance, and settings retain compact opaque work surfaces. */
 .preview-main .feedback-list { display: grid; gap: 12px; }
@@ -143,50 +71,8 @@
 .preview-main .finance-table th { background: var(--surface-hover); color: var(--business-muted); }
 .preview-main .finance-table td { border-color: var(--hairline-soft); color: var(--business-ink); }
 .preview-main .money { font-family: var(--font-sans); font-weight: 700; font-variant-numeric: tabular-nums; }
-.preview-main .settings-layout { gap: 20px; }
-.preview-main .settings-nav { gap: 4px; padding: 6px; border: 1px solid var(--business-border); border-radius: 12px; background: var(--glass-surface); box-shadow: var(--glass-highlight), var(--shadow-card); }
-.preview-main .settings-nav a { border-radius: 8px; color: var(--business-muted); }
-.preview-main .settings-nav a:hover { background: var(--accent); color: var(--primary-active); }
-.preview-main .settings-nav a.active { background: var(--accent); box-shadow: inset 3px 0 var(--business-accent); color: var(--primary-active); }
-.preview-main .settings-form,
-.preview-main .unavailable-card { padding: 20px; }
-.preview-main .choice-card { border-color: var(--business-border); border-radius: 11px; background: var(--card); }
-.preview-main .choice-card:has(input:checked) { border-color: color-mix(in srgb, var(--business-accent) 62%, var(--business-border)); background: var(--surface-hover); box-shadow: inset 0 0 0 1px rgb(232 119 61 / 18%); }
-.preview-main .choice-card input { accent-color: var(--business-primary); }
-.preview-main .privacy-note { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-hover); color: var(--muted-foreground); }
-
-@supports (backdrop-filter: blur(1px)) {
-  .preview-main .schedule-toolbar,
-  .preview-main .view-toggle,
-  .preview-main .status-filter,
-  .preview-main .settings-nav { background: var(--glass-surface); backdrop-filter: blur(var(--glass-blur)); box-shadow: var(--glass-highlight), var(--shadow-card); }
-}
-@media (hover: hover) and (pointer: fine) {
-  .preview-main :is(.schedule-list-card, .short-schedule-card) { transition: background-color var(--motion-hover) ease, box-shadow var(--motion-hover) ease; }
-  .preview-main :is(.schedule-list-card, .short-schedule-card):hover { background: var(--surface-hover); box-shadow: var(--shadow-card); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .preview-main :is(.schedule-list-card, .short-schedule-card) { transition: none; }
-}
-
 @media (max-width: 720px) {
   .preview-main .preview-page { padding: 22px 16px 84px; }
-  .today-page .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-  .today-page .today-kpi { min-height: 88px; padding: 13px; }
-  .today-page .today-kpi strong { font-size: 25px; }
-  .today-page .today-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .today-page .today-course-open { padding: 14px; }
-  .today-page .today-course-row dl { grid-template-columns: 74px minmax(0, 1fr) minmax(0, 1fr); gap: 9px; }
-  .preview-main .student-row { padding-right: 8px; }
-  .preview-main .student-row > a { padding: 13px 10px; }
-  .preview-main .student-row em { padding: 3px 6px; }
-  .preview-main .student-profile,
-  .preview-main .student-timeline,
   .preview-main .feedback-list .white-card,
-  .preview-main .settings-form,
   .preview-main .unavailable-card { padding: 16px; }
-  .preview-main .schedule-toolbar { width: 100%; overflow-x: auto; }
-  .preview-main .schedule-list-card dl,
-  .preview-main .short-schedule-card dl { gap: 8px; }
-  .preview-main .settings-nav { padding: 5px; }
 }

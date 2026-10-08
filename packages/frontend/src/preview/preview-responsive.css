@@ -26,21 +26,10 @@
     min-height: 115px;
     padding: 20px 18px;
   }
-  .today-grid,
   .detail-grid,
-  .student-detail-layout,
   .settings-layout {
     grid-template-columns: 1fr;
     gap: 24px;
-  }
-  .student-profile {
-    min-height: 0;
-  }
-  .student-profile .button {
-    margin-top: 20px;
-  }
-  .today-side {
-    order: 2;
   }
   .schedule-row {
     grid-template-columns: 1fr auto;

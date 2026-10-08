@@ -1,5 +1,5 @@
 /* The desktop shell never caches teacher data or retries a business request. */
-const offlineDocument = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>教师工作室 · 连接中断</title><style>body{font-family:system-ui,sans-serif;background:#f4f7f5;color:#243b36;margin:0;padding:12vh 24px}main{max-width:480px;margin:auto}h1{font-size:28px}p{line-height:1.8}a{display:inline-block;color:white;background:#186c60;padding:12px 24px;border-radius:8px;text-decoration:none}</style><main><h1>暂时无法连接工作室</h1><p>请检查网络后重新打开。此前已经保存的资料仍保存在工作室中；未收到保存结果的操作，请联网后先核对，再决定是否重新提交。</p><a href="/">重新连接</a></main></html>`;
+const offlineDocument = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>教师工作室 · 连接中断</title><style>body{font-family:system-ui,sans-serif;background:#F2F6FC;color:#18263B;margin:0;padding:12vh 24px}main{max-width:480px;margin:auto}h1{font-size:28px}p{line-height:1.8}a{display:inline-block;color:white;background:#0866D9;padding:12px 24px;border-radius:8px;text-decoration:none}</style><main><h1>暂时无法连接工作室</h1><p>请检查网络后重新打开。此前已经保存的资料仍保存在工作室中；未收到保存结果的操作，请联网后先核对，再决定是否重新提交。</p><a href="/">重新连接</a></main></html>`;
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
