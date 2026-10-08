@@ -14,7 +14,7 @@
 .assistant-topbar { display: flex; min-height: 40px; flex: 0 0 40px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 26px; border-bottom: 1px solid var(--hairline-soft); background: var(--card); }
 .assistant-brand, .assistant-topbar-actions { display: flex; align-items: center; gap: 8px; }
 .assistant-brand { font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
-.assistant-brand > span { display: grid; width: 26px; height: 26px; place-items: center; border: 1px solid rgb(8 102 217 / 12%); border-radius: 8px; background: var(--accent); color: var(--assistant-primary); }
+.assistant-brand > span { display: grid; width: 26px; height: 26px; place-items: center; border: 1px solid rgb(185 79 29 / 12%); border-radius: 8px; background: var(--accent); color: var(--assistant-primary); }
 .assistant-topbar-actions { gap: 2px; }
 .assistant-topbar-actions button { color: var(--muted-foreground); }
 .assistant-chat-shell { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; background: var(--card); }
@@ -53,11 +53,11 @@
 .assistant-conversation-body { width: 100%; min-height: 0; overflow-y: auto; padding: 20px 32px 22px; overscroll-behavior: contain; scroll-padding-bottom: 24px; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .assistant-conversation-body > :not(.assistant-scroll-bottom) { max-width: var(--assistant-content-width); margin-right: auto; margin-left: auto; }
 .assistant-conversation-body:focus-visible { outline-offset: -3px; }
-.assistant-conversation-body.is-scrolling { scrollbar-color: rgb(96 112 134 / 42%) transparent; }
+.assistant-conversation-body.is-scrolling { scrollbar-color: rgb(111 106 99 / 42%) transparent; }
 .assistant-conversation-body::-webkit-scrollbar { width: 8px; }
 .assistant-conversation-body::-webkit-scrollbar-track { background: transparent; }
 .assistant-conversation-body::-webkit-scrollbar-thumb { border-radius: 999px; background: transparent; }
-.assistant-conversation-body.is-scrolling::-webkit-scrollbar-thumb { background: rgb(96 112 134 / 42%); }
+.assistant-conversation-body.is-scrolling::-webkit-scrollbar-thumb { background: rgb(111 106 99 / 42%); }
 @supports selector(::-webkit-scrollbar) {
   .assistant-conversation-body, .assistant-conversation-body.is-scrolling { scrollbar-width: auto; scrollbar-color: auto; }
 }
@@ -118,14 +118,14 @@ html[data-input-modality="keyboard"] .assistant-task-detail summary > svg { tran
 .assistant-live-tail p { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.7; }
 .assistant-scroll-bottom { position: sticky; right: 0; bottom: 12px; display: flex; height: 34px; margin: -34px 0 0 auto; border-color: var(--input); border-radius: 999px; background: var(--card); box-shadow: var(--shadow-float); color: var(--assistant-primary); }
 .assistant-conversation-empty { display: flex; max-width: 640px; align-items: center; gap: 13px; margin: 40px auto; color: var(--assistant-muted); }
-.assistant-empty-orb, .assistant-welcome-orb { display: grid; place-items: center; border: 1px solid var(--glass-border); border-radius: 50%; background: radial-gradient(circle at 30% 22%, #ffffff 3%, #d7ebff 43%, #83baff 76%, #3c91ed); box-shadow: inset 0 2px 3px #fff, inset -2px -3px 6px rgb(27 111 210 / 16%), 0 6px 18px rgb(8 102 217 / 17%); color: var(--assistant-primary); }
+.assistant-empty-orb, .assistant-welcome-orb { display: grid; place-items: center; border: 1px solid var(--glass-border); border-radius: 50%; background: radial-gradient(circle at 30% 22%, #ffffff 3%, #ffe7c7 43%, #f3af70 76%, #e8773d); box-shadow: inset 0 2px 3px #fff, inset -2px -3px 6px rgb(173 78 29 / 16%), 0 6px 18px rgb(185 79 29 / 17%); color: var(--assistant-primary); }
 .assistant-empty-orb { width: 42px; height: 42px; flex: 0 0 auto; }
 .assistant-conversation-empty h3 { margin: 0 0 5px; color: var(--assistant-ink); font-size: 15px; }
 .assistant-conversation-empty p { margin: 0; font-size: 13px; line-height: 1.6; }
 
 /* Input stays the only glass surface in the conversation area. */
 .assistant-composer { position: relative; display: grid; width: min(var(--assistant-content-width, 1120px), calc(100% - 2 * var(--assistant-inset, 32px))); gap: 7px; margin: 0 auto; padding: 10px 0 max(14px, env(safe-area-inset-bottom, 0px)); border: 0; background: var(--card); }
-.assistant-composer-box { display: grid; gap: 4px; padding: 8px 9px 8px 13px; border: 1px solid var(--glass-border); border-radius: 20px; background: linear-gradient(130deg, rgb(255 255 255 / 86%), rgb(232 243 255 / 72%)); box-shadow: var(--glass-highlight), 0 0 0 1px rgb(109 155 213 / 34%), 0 8px 24px rgb(43 91 156 / 10%), 0 2px 4px rgb(43 91 156 / 4%); transition: border-color var(--motion-hover) ease, box-shadow var(--motion-hover) ease; }
+.assistant-composer-box { display: grid; gap: 4px; padding: 8px 9px 8px 13px; border: 1px solid var(--glass-border); border-radius: 20px; background: linear-gradient(130deg, rgb(255 255 255 / 86%), rgb(246 235 219 / 72%)); box-shadow: var(--glass-highlight), 0 0 0 1px rgb(151 120 87 / 34%), 0 8px 24px rgb(79 57 38 / 10%), 0 2px 4px rgb(79 57 38 / 4%); transition: border-color var(--motion-hover) ease, box-shadow var(--motion-hover) ease; }
 .assistant-composer textarea { width: 100%; min-height: 58px; max-height: 180px; overflow-y: auto; padding: 4px 1px; border: 0; background: transparent; box-shadow: none; line-height: 1.55; resize: none; }
 .assistant-composer textarea:focus, .assistant-composer textarea:focus-visible { border: 0; outline: 0; box-shadow: none; }
 .assistant-composer-box:focus-within { border-color: var(--ring); box-shadow: var(--glass-highlight), var(--focus-shadow), var(--shadow-float); }
@@ -186,7 +186,7 @@ html[data-input-modality="keyboard"] .assistant-task-detail summary > svg { tran
 .assistant-confirmation-batch-revise:disabled { cursor: not-allowed; opacity: .55; }
 .assistant-confirmation-batch-revise-error { margin: 0; color: var(--destructive); font-size: 13px; }
 
-.assistant-welcome { display: flex; min-height: 0; flex: 1; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; padding: 30px 32px; background: radial-gradient(ellipse at 50% 45%, rgb(211 232 255 / 35%), transparent 68%), var(--card); }
+.assistant-welcome { display: flex; min-height: 0; flex: 1; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; padding: 30px 32px; background: radial-gradient(ellipse at 50% 45%, rgb(247 222 189 / 24%), transparent 68%), var(--card); }
 .assistant-welcome-copy { display: grid; max-width: 620px; flex-shrink: 0; justify-items: center; margin-bottom: 23px; text-align: center; }
 .assistant-welcome-orb { width: 46px; height: 46px; margin-bottom: 14px; color: var(--accent-light); }
 .assistant-welcome h1 { margin: 0; font-size: clamp(23px, 3vw, 29px); letter-spacing: -.035em; line-height: 1.25; }

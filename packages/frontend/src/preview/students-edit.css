@@ -1,5 +1,5 @@
 /* Student list and detail: one summary, followed by a continuous reading surface. */
-.students-page .student-filters { align-items: center; gap: 12px; margin-bottom: 14px; padding: 12px; border: 1px solid var(--glass-border); border-radius: 14px; background: var(--card); box-shadow: var(--glass-highlight), var(--shadow-card); }
+.students-page .student-filters { align-items: center; gap: 12px; margin-bottom: 14px; padding: 12px; border: 1px solid var(--glass-border); border-radius: 14px; background: var(--card); box-shadow: var(--glass-highlight), 0 0 0 1px var(--glass-edge), var(--shadow-card); }
 .students-page .student-filters .search { flex: 1; max-width: 380px; margin: 0; }
 .students-page .student-filters .grade-filter { display: flex; flex: 0 1 auto; align-items: center; gap: 10px; margin: 0 0 0 auto; font-size: 13px; }
 .students-page .student-filters input, .students-page .student-filters select { min-height: 36px; height: 36px; padding-block: 5px; background: var(--card); }

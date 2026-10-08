@@ -16,7 +16,7 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
-## A15 蓝白毛玻璃教师端
+## A15-WARM 暖砂磨砂玻璃教师端
 
 | 范围 | 实现入口 | 验收入口 |
 |---|---|---|
@@ -25,7 +25,7 @@
 | 日历、设置与动效 | `preview/schedule.css`、`preview/workflows.css`、`preview/settings-configuration.css`、`design-system/shell.css` | 周历与列表、键盘弹层、减少动态效果和焦点行为 |
 | 即时键盘与减少动态效果 | `use-input-modality.ts`、`PreviewApp.tsx`、dialog/sheet/tabs公共组件 | `use-input-modality.test.tsx`、`Chrome.behavior.test.tsx`及键盘实际操作 |
 | 教师端范围隔离 | `auth-shell.css`及教师入口；管理端保持独立主题 | 教师完整测试、管理端回归与独立审阅 |
-| 连接态细节与桌面资源 | `connected/connected.css`、`student-ledger/student-ledger.css`、`student-timeline/student-timeline.css`、`index.html`、`build/desktop-assets.mjs`、`build/teacher-worker.js` | 余额/筛选/等待状态、manifest/icon与离线页蓝白一致；不改变PWA行为 |
+| 连接态细节与桌面资源 | `connected/connected.css`、`student-ledger/student-ledger.css`、`student-timeline/student-timeline.css`、`index.html`、`build/desktop-assets.mjs`、`build/teacher-worker.js` | 余额/筛选/等待状态、manifest/icon与离线页暖砂橙一致；不改变PWA行为 |
 
 ## A14 学生单价与本周课酬
 

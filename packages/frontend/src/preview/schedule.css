@@ -1,6 +1,6 @@
 /* Calendar owns geometry and appearance. Keep 68 px per hour in sync with SchedulePage. */
 .schedules-page .page-header { margin-bottom: 18px; }
-.calendar-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--glass-border); border-radius: 14px; background: var(--card); box-shadow: var(--glass-highlight), var(--shadow-card); }
+.calendar-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--glass-border); border-radius: 14px; background: var(--card); box-shadow: var(--glass-highlight), 0 0 0 1px var(--glass-edge), var(--shadow-card); }
 .calendar-period { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
 .calendar-period > strong { color: var(--foreground); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .schedule-toolbar { display: flex; gap: 2px; }

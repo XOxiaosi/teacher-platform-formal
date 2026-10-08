@@ -11,7 +11,7 @@ function iconPng(size) {
       const book = u > 0.23 && u < 0.77 && v > 0.25 && v < 0.72;
       const spine = Math.abs(u - 0.5) < 0.014;
       const line = u > 0.3 && u < 0.7 && !spine && [0.37, 0.47, 0.57].some((at) => Math.abs(v - at) < 0.008);
-      const color = book && !spine && !line ? [255, 255, 255] : [8, 102, 217];
+      const color = book && !spine && !line ? [255, 255, 255] : [185, 79, 29];
       const offset = y * (size * 3 + 1) + 1 + x * 3;
       color.forEach((value, index) => { pixels[offset + index] = value; });
     }
@@ -47,7 +47,7 @@ export function desktopAssets() {
       this.emitFile({ type: 'asset', fileName: 'manifest.webmanifest', source: JSON.stringify({
         id: '/', name: '教师工作室', short_name: '教师工作室', lang: 'zh-CN',
         description: '学生、课程、教学记录与教学助手', start_url: '/#/today', scope: '/',
-        display: 'standalone', background_color: '#F2F6FC', theme_color: '#F2F6FC',
+        display: 'standalone', background_color: '#F5F1EA', theme_color: '#F5F1EA',
         icons: [192, 512].map((size) => ({ src: `/app-icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any maskable' })),
         shortcuts: [{ name: '教学助手', url: '/#/agent' }, { name: '连接微信', url: '/#/settings/wechat' }],
       }) });

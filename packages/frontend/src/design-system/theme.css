@@ -28,34 +28,34 @@
 
 :root {
   color-scheme: light;
-  --background: #f2f6fc;
-  --foreground: #18263b;
-  --card: #ffffff;
+  --background: #f5f1ea;
+  --foreground: #292723;
+  --card: #fffdfa;
   --card-foreground: var(--foreground);
-  --popover: #ffffff;
+  --popover: #fffdfa;
   --popover-foreground: var(--foreground);
-  --primary: #0866d9;
+  --primary: #b94f1d;
   --primary-foreground: #ffffff;
-  --primary-active: #0754b2;
-  --secondary: #eaf0f8;
-  --secondary-foreground: #607086;
-  --muted: #eef3f9;
-  --muted-foreground: #607086;
-  --accent: #e9f2ff;
-  --accent-foreground: #0754b2;
-  --accent-light: #3595f6;
+  --primary-active: #9d3e13;
+  --secondary: #efe8de;
+  --secondary-foreground: #69645e;
+  --muted: #f1ece4;
+  --muted-foreground: #69645e;
+  --accent: #faeadd;
+  --accent-foreground: #9d3e13;
+  --accent-light: #e8773d;
   --destructive: #ac3b31;
-  --border: #dce5f0;
-  --input: #a9b9cc;
-  --ring: #0866d9;
+  --border: #e3dcd2;
+  --input: #b7aa9b;
+  --ring: #b94f1d;
 
-  --surface-soft: #f3f7fc;
-  --surface-card: #edf3fa;
-  --surface-cream-strong: #e4edf9;
-  --surface-dark: #203852;
-  --surface-hover: #f7faff;
-  --hairline-soft: #eaf0f7;
-  --muted-soft: #607086;
+  --surface-soft: #f4efe7;
+  --surface-card: #efe8de;
+  --surface-cream-strong: #eae1d4;
+  --surface-dark: #493a2f;
+  --surface-hover: #fbf7f1;
+  --hairline-soft: #eee8e0;
+  --muted-soft: #69645e;
   --success: #326b4f;
   --success-surface: #edf4ed;
   --warning: #875b16;
@@ -63,17 +63,17 @@
   --error-surface: #fff0ed;
   --error-border: #e1b8af;
 
-  --glass-surface: rgb(255 255 255 / 72%);
+  --glass-surface: rgb(255 253 250 / 78%);
   --glass-border: rgb(255 255 255 / 90%);
-  --glass-edge: rgb(117 155 201 / 23%);
-  --glass-tint: rgb(228 239 255 / 56%);
-  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 96%), inset 0 -1px 0 rgb(116 156 211 / 14%);
+  --glass-edge: rgb(142 114 83 / 23%);
+  --glass-tint: rgb(243 229 209 / 56%);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 96%), inset 0 -1px 0 rgb(151 120 87 / 14%);
   --glass-blur: 20px;
-  --overlay: rgb(24 42 70 / 24%);
-  --focus-shadow: 0 0 0 3px rgb(8 102 217 / 16%);
-  --shadow-card: 0 1px 3px rgb(31 66 111 / 4%), 0 5px 16px rgb(31 66 111 / 4%);
-  --shadow-float: 0 12px 36px rgb(31 66 111 / 13%), 0 2px 6px rgb(31 66 111 / 5%);
-  --shadow-dialog: 0 24px 72px rgb(24 50 86 / 20%);
+  --overlay: rgb(48 39 29 / 24%);
+  --focus-shadow: 0 0 0 3px rgb(185 79 29 / 16%);
+  --shadow-card: 0 1px 3px rgb(79 57 38 / 4%), 0 5px 16px rgb(79 57 38 / 4%);
+  --shadow-float: 0 12px 36px rgb(79 57 38 / 13%), 0 2px 6px rgb(79 57 38 / 5%);
+  --shadow-dialog: 0 24px 72px rgb(61 44 29 / 20%);
 
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-state: cubic-bezier(.4, 0, .2, 1);
@@ -121,7 +121,7 @@
     @apply bg-background text-foreground;
     min-width: 320px;
     background-color: var(--background);
-    background-image: radial-gradient(ellipse at 0 8%, rgb(135 187 255 / 17%), transparent 36rem), radial-gradient(ellipse at 96% 0%, rgb(191 222 255 / 28%), transparent 38rem);
+    background-image: radial-gradient(ellipse at 0 8%, rgb(219 180 139 / 17%), transparent 36rem), radial-gradient(ellipse at 96% 0%, rgb(247 225 194 / 28%), transparent 38rem);
     color: var(--foreground);
     font-family: var(--font-sans);
   }
