@@ -198,7 +198,7 @@ export function createBudgetPreflight(policy: HostRequest['budget'], serialize: 
     onOversize(options);
     return (async function* () {
       yield preflightFailure('CONTEXT_WINDOW_EXCEEDED',
-        `单次请求仍超过可用输入范围（${measurement.maxInputTokens} tokens）；平台未截断原文，主请求未提交。请稍后重试，或联系平台支持检查本次请求容量。`);
+        `单次请求仍超过可用输入范围（${measurement.maxInputTokens} tokens）；平台未截断原文，这次超限请求未提交。请稍后重试，或联系平台支持检查本次请求容量。`);
     })();
   };
 }
@@ -249,6 +249,9 @@ export function deriveCompactionSources(session: any, range: { start: number; en
 export async function summarizeSourceFragments(ctx: any, request: HostRequest, serialize: (options: any) => any,
   createUserMessage: (value: any) => any, BlockAssembler: new () => any, sources: Array<{ seq: number; role: string; sourceType: string; text: string }>,
   signal?: AbortSignal): Promise<any[]> {
+  class ExtractionOutputLimit extends Error {
+    constructor() { super('source extraction exhausted its output before completing all facts'); }
+  }
   const invoke = async (text: string): Promise<string> => {
     const options = {
       provider: 'deepseek-official', model: request.model, maxTokens: request.budget.maxOutputTokens,
@@ -260,9 +263,18 @@ export async function summarizeSourceFragments(ctx: any, request: HostRequest, s
     const measured = measureTextRequest(options, request.budget, serialize);
     if (!measured.fits) throw new DshBudgetHostError('DSH_BUDGET_INPUT_TOO_LARGE');
     const assembler = new BlockAssembler();
-    for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk);
+    let finishCount = 0, afterFinish = false;
+    for await (const chunk of ctx.llm.stream(options)) {
+      if (finishCount) afterFinish = true;
+      if (chunk.type === 'finish') finishCount += 1;
+      assembler.push(chunk);
+    }
     const finish = assembler.finish;
-    if (!finish || finish.kind === 'error' || finish.kind === 'aborted') {
+    // BlockAssembler defaults to stop when the provider omits its terminal
+    // chunk. Only one explicit, complete stop may replace durable sources.
+    if (finishCount !== 1 || afterFinish || signal?.aborted || !finish) throw new Error('source extraction did not complete');
+    if (finish.kind === 'max-tokens') throw new ExtractionOutputLimit();
+    if (finish.kind !== 'stop') {
       throw new Error(finish?.failure?.message ?? 'source extraction did not complete');
     }
     const output = assembler.blocks().filter((block: any) => block?.type === 'text').map((block: any) => block.text).join('');
@@ -292,7 +304,16 @@ export async function summarizeSourceFragments(ctx: any, request: HostRequest, s
         ...signal === undefined ? {} : { signal },
       };
       const measured = measureTextRequest(options, request.budget, serialize);
-      if (measured.fits) return invoke(payload);
+      if (measured.fits) {
+        try { return await invoke(payload); }
+        catch (error) {
+          if (!(error instanceof ExtractionOutputLimit) || Buffer.byteLength(part.text, 'utf8') <= 4) throw error;
+          // Discard the incomplete answer, then retry *all* bytes from the raw
+          // source in smaller ranges. Never continue from a guessed output tail.
+          size = Math.max(1, Math.floor(Buffer.byteLength(part.text, 'utf8') / 2));
+          continue;
+        }
+      }
       if (Buffer.byteLength(part.text, 'utf8') <= 4) throw new DshBudgetHostError('DSH_BUDGET_INPUT_TOO_LARGE');
       size = Math.max(1, Math.floor(size / 2));
     }
@@ -337,10 +358,21 @@ export async function summarizeSourceFragments(ctx: any, request: HostRequest, s
       } else batch.push(fact);
     }
     if (batch.length) batches.push(batch);
+    const merge = async (items: typeof level): Promise<typeof level> => {
+      if (items.length === 1) return items;
+      try {
+        return [{ source: items.map(item => item.source).join(','), text: await invoke(fitBatch(items).text) }];
+      } catch (error) {
+        if (!(error instanceof ExtractionOutputLimit)) throw error;
+        // Smaller merges retain every completed fact. If even a pair exceeds
+        // output capacity, keep both intact; the next preflight decides whether
+        // the combined context fits instead of silently dropping the later one.
+        const middle = Math.ceil(items.length / 2);
+        return [...await merge(items.slice(0, middle)), ...await merge(items.slice(middle))];
+      }
+    };
     for (const items of batches) {
-      if (items.length === 1) { next.push(items[0]!); continue; }
-      const packed = fitBatch(items);
-      next.push({ source: items.map(item => item.source).join(','), text: await invoke(packed.text) });
+      next.push(...await merge(items));
     }
     if (next.length === level.length && next.every((item, index) => item.text === level[index]?.text && item.source === level[index]?.source)) {
       mergeBlocked = true;

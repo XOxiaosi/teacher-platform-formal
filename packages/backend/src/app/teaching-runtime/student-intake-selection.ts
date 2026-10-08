@@ -47,7 +47,7 @@ function bindChoices(grant: Grant, choices: readonly Choice[]): Grant {
 
 export async function resolveIntakeStudentSelection(options: { db: PrismaClient; teacherId: string; conversationId: string;
   executions: readonly { id: string; seq: number }[]; turns: readonly Turn[]; grant: Grant; cipher?: FieldCipher }): Promise<Grant> {
-  const users = options.turns.filter(t => t.role === 'user').slice(-8);
+  const users = options.turns.filter(t => t.role === 'user');
   const origin = [...users].reverse().find(t => assessCompositeStudentIntake(t.content)?.source === 'current');
   if (!origin) return options.grant;
   const turns = users.filter(t => t.seq >= origin.seq && choiceClauses(t.content).length > 0);

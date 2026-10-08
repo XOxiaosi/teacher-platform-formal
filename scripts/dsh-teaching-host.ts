@@ -269,9 +269,17 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
   const { serializeRequest } = await load('packages/llm/llm-deepseek/src/serialize.ts');
 
   const ctx = new Context();
+  let mainRequestAttempted = false;
   try {
     await ctx.plugin(llm.default);
-    ctx.on('llm/stream', budgetedStream(request.budget, bridge.budget, serializeRequest), { global: true, prepend: true });
+    const budgetStream = budgetedStream(request.budget, bridge.budget, serializeRequest);
+    ctx.on('llm/stream', (options: any, next: () => AsyncIterable<any>) => budgetStream(options, () => {
+      // This continuation runs only after input preflight and a successful
+      // reservation. Track every actual main dispatch, including successful
+      // tool steps followed by a later local input failure.
+      if (options.purpose !== 'compaction') mainRequestAttempted = true;
+      return next();
+    }), { global: true, prepend: true });
     await ctx.plugin(SessionStore);
     await ctx.plugin(SessionProjectionRegistry);
     await ctx.plugin(TokenMeter);
@@ -298,8 +306,6 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
 
     const plannedRanges = new WeakMap<object, { start: number; end: number }>();
     const contextLimitFailures = new WeakSet<object>();
-    const localPreflightFailures = new WeakSet<object>();
-    const providerContextFailures = new WeakSet<object>();
     const overflowRetries = new WeakMap<object, number>();
     const planContextLimitRecovery = (agent: any) => {
       contextLimitFailures.add(agent);
@@ -351,13 +357,10 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
       if (options.purpose === 'compaction') return;
       const agent = ctx.agents.get(options.sessionId);
       if (!agent) return;
-      localPreflightFailures.add(agent);
       planContextLimitRecovery(agent);
     }), { global: true, prepend: true });
     ctx.on('agent/request-error', async ({ agent, failure, signal }: any, next: () => Promise<any>) => {
       if (failure.code !== 'CONTEXT_WINDOW_EXCEEDED' || signal.aborted) return next();
-      if (localPreflightFailures.has(agent)) localPreflightFailures.delete(agent);
-      else providerContextFailures.add(agent);
       planContextLimitRecovery(agent);
       const attempts = overflowRetries.get(agent) ?? 0;
       if (attempts >= 8) return next();
@@ -463,7 +466,7 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
       }
       await ctx.sessions.flush(handle.agent.session);
       if (bridge.budget.errorCode) throw new DshBudgetHostError(bridge.budget.errorCode,
-        bridge.budget.errorCode === 'DSH_BUDGET_INPUT_TOO_LARGE' ? providerContextFailures.has(handle.agent) : undefined);
+        bridge.budget.errorCode === 'DSH_BUDGET_INPUT_TOO_LARGE' ? mainRequestAttempted : undefined);
       const pendingEvents = handle.agent.session.snapshotEvents(0).filter((event: any) => event.seq >= startSeq);
       const ending = pendingEvents.find((event: any) => event.type === 'turn/end');
       const events = pendingEvents.filter((event: any) => !ending || event.seq <= ending.seq);
@@ -471,7 +474,7 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
       const endedByInputBudget = contextLimitFailures.has(handle.agent)
         && ending?.data?.reason?.kind === 'error'
         && ending.data.reason.error?.code === 'CONTEXT_WINDOW_EXCEEDED';
-      if (endedByInputBudget) throw new DshBudgetHostError('DSH_BUDGET_INPUT_TOO_LARGE', providerContextFailures.has(handle.agent));
+      if (endedByInputBudget) throw new DshBudgetHostError('DSH_BUDGET_INPUT_TOO_LARGE', mainRequestAttempted);
       return {
         sessionId: request.sessionId,
         lastEventSeq: ending?.seq ?? Math.max(0, handle.agent.session.seq - 1),

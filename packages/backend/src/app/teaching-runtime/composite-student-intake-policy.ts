@@ -21,7 +21,7 @@ const UNCERTAIN_NAME = /某|待(?:定|补|填|录入|确认|提供|核实)|未(?
 const COUNT = '[0-9一二两三四五六七八九十百]+';
 const PAYMENT = new RegExp(`(?:预交|预付|已交|已付|缴)(?:了)?\\s*${COUNT}\\s*(?:节|次|课时|元)|(?:登记|记录|录入|新增).{0,12}(?:缴费|付款|购买课时)`, 'u');
 const HISTORY = new RegExp(`(?:已(?:经)?\\s*上(?:了|过)?|上了|上过|才上|曾上)\\s*${COUNT}\\s*(?:次|节|堂)(?:课)?`, 'u');
-const SCHEDULE = /每(?:周|星期)[一二三四五六日天1-7][^\n，。；;]{0,40}(?:上课|课程|排课|排期)|(?:排课|排期|安排[^\n，。；;]{0,80}课)/u;
+const SCHEDULE = /每(?:周|星期)[一二三四五六日天1-7][^\n，。；;]{0,40}(?:上课|课程|排课|排期)|(?:排课|排期|安排[^\n，。；;]{0,80}课)|(?:每)?(?:周|星期)[一二三四五六日天1-7]\s*(?:早上|上午|中午|下午|晚上)?\s*(?:\d{1,2}(?::\d{2})?|[一二三四五六七八九十]+点?)\s*[-–—~～至到]\s*(?:\d{1,2}(?::\d{2})?|[一二三四五六七八九十]+点?)/u;
 const ZERO = /(?:不|零|0|无需|不用|别).{0,4}扣(?:减)?课|只记出勤|只记录出勤|课时.{0,8}(?:不变|为零)/u;
 const NEW_TOPIC = /换个|换一个|另外|另一个|新增|新建|添加|创建|加.{0,6}学生|(?:写|生成).{0,8}(?:反馈|报告)|(?:新增|修改|完成).{0,8}(?:备忘|待办)/u;
 const CONTINUE = /^(?:继续|修改刚才完整安排[:：]|确认(?:了|完)?|已确认|好(?:的)?|按(?:这个|上面|刚才)|(?:测试)?补充|日期|时间|(?:缴费|付款)(?:时间|日期)|上课(?:时间|日期)|课次(?:时间|日期)|这(?:两|几)个学生|\d{1,4}[-/年月.]|(?:用|选|选择)(?:第[一二三四五六七八九十0-9]+个|\s*(?:编号|ID|id)))/u;
@@ -38,45 +38,81 @@ function continuationClauses(message: string): string[] {
 const ORDINAL = /(?:第)?(10|[1-9]|十|九|八|七|六|五|四|三|二|两|一)(?:个|名|位|人|学生)/gu;
 const ORDINAL_LIST_HEAD = /(?:第)?(10|[1-9]|十|九|八|七|六|五|四|三|二|两|一)(?=\s*(?:、|和|及|与|,|，))/gu;
 const EXCLUDE = /排除|剔除|不处理|不要处理|不用处理|无需处理|别处理|不安排|不要安排|不录入|不要录入|不添加|不要添加|不建档|不要建档|不纳入|不要纳入|取消|(?:不要|不用|无需|别)(?=(?:第)?(?:10|[1-9]|十|九|八|七|六|五|四|三|二|两|一|[\p{Script=Han}A-Za-z]))/u;
+const ONLY_ROSTER = /(?:只|仅)(?:处理|保留)/u;
+const GROUP_REFERENCE = /(?:最前|前|头|最后|后)(10|[1-9]|十|九|八|七|六|五|四|三|二|两|一)(?:个|名|位|人|学生)/gu;
+const ordinalNumber = (value: string) => Number(value) || (value === '两' ? 2 : '一二三四五六七八九十'.indexOf(value) + 1);
+const UNIT_PRICE = /(?:每次|每节(?:课)?|每课(?:时)?|单价|课时费)(?:课)?\s*(?:(?:都|均)?(?:是|为|按|：|:)\s*)?(\d+(?:\.\d{1,2})?)\s*元?/u;
+
+/** Only amount corrections are normalized; a denial of an operation remains a barrier. */
+function priceCorrectionText(message: string): string {
+  const normalized = message.replace(/((?:每次|每节(?:课)?|每课(?:时)?|单价|课时费)(?:课)?)\s*(?:不是|并非)\s*\d+(?:\.\d{1,2})?\s*元?\s*[，,]?\s*(?:而是|是|改为|改成)\s*(\d+(?:\.\d{1,2})?)\s*元?/gu, '$1$2元');
+  if (!UNIT_PRICE.test(normalized)) return normalized;
+  return continuationClauses(normalized).filter(clause => !/^(?:不是|并非)\s*\d+(?:\.\d{1,2})?\s*元?$/u.test(clause))
+    .map(clause => UNIT_PRICE.test(clause) ? clause.replace(/(?:不是|并非)\s*\d+(?:\.\d{1,2})?\s*元?$/u, '') : clause).join('，');
+}
+
+/** Alias statements only expand an exclusion, never merge or select student identities. */
+function exclusionAliases(message: string, students: CompositeStudentIntakePolicy['students']): Array<{ clause: string; names: string[] }> {
+  return continuationClauses(message).flatMap(clause => {
+    const names = students.filter(student => clause.includes(student.name)).map(student => student.name);
+    if (names.length !== 2) return [];
+    let residue = clause;
+    for (const name of names) residue = residue.replaceAll(name, ' ');
+    return /^[\s和与及、]*(?:是|为)?(?:同一个人(?:的)?(?:两个|两种)?(?:同音)?写法|同一个人的两个名字|同音的两个写法|两个同音写法)[\s。]*$/u.test(residue)
+      ? [{ clause, names }] : [];
+  });
+}
 
 function explicitExclusion(message: string, students: CompositeStudentIntakePolicy['students']): { excluded: Set<string>; remaining: string } {
   if (SOURCE.test(message) || message.match(QUOTED)) return { excluded: new Set(), remaining: message };
   const excluded = new Set<string>();
   const remaining: string[] = [];
+  const aliases = exclusionAliases(message, students);
   for (const clause of continuationClauses(message)) {
-    if (!EXCLUDE.test(clause)) { remaining.push(clause); continue; }
+    const only = ONLY_ROSTER.test(clause);
+    if (!EXCLUDE.test(clause) && !only) { remaining.push(clause); continue; }
     const targets = new Set<string>();
-    for (const match of clause.matchAll(ORDINAL)) {
+    const references = clause.replace(GROUP_REFERENCE, (group, count: string) => {
+      const number = ordinalNumber(count);
+      if (number > 0 && number <= students.length) {
+        for (const student of /后/u.test(group) ? students.slice(-number) : students.slice(0, number)) targets.add(student.name);
+        return ' ';
+      }
+      return group;
+    });
+    for (const match of references.matchAll(ORDINAL)) {
       const value = match[1]!;
-      const index = Number(value) || '一二三四五六七八九十'.indexOf(value) + 1;
+      const index = ordinalNumber(value);
       if (index > 0 && index <= students.length) targets.add(students[index - 1]!.name);
     }
-    for (const match of clause.matchAll(ORDINAL_LIST_HEAD)) {
+    for (const match of references.matchAll(ORDINAL_LIST_HEAD)) {
       const value = match[1]!;
-      const index = Number(value) || '一二三四五六七八九十'.indexOf(value) + 1;
+      const index = ordinalNumber(value);
       if (index > 0 && index <= students.length) targets.add(students[index - 1]!.name);
     }
     for (const student of students) if (clause.includes(student.name)) targets.add(student.name);
     if (!targets.size) { remaining.push(clause); continue; }
-    let residue = clause.replace(EXCLUDE, ' ');
+    let residue = references.replace(only ? ONLY_ROSTER : EXCLUDE, ' ');
     for (const student of students) residue = residue.replaceAll(student.name, ' ');
     residue = residue.replace(/(?:第)?(?:10|[1-9]|十|九|八|七|六|五|四|三|二|两|一)(?:个|名|位|人|学生)?/gu, ' ')
-      .replace(/(?:请|麻烦|后续|之后|这次|本次|其余|全部|都|均|先|暂时|把|给|的|学生|孩子)/gu, ' ')
+      .replace(/(?:请|麻烦|后续|之后|这次|本次|其余|全部|都|均|也|先|暂时|把|给|的|学生|孩子)/gu, ' ')
       .replace(/[和及与、,，\s。；;！!]/gu, '');
     if (residue) { remaining.push(clause); continue; }
-    for (const target of targets) excluded.add(target);
+    for (const student of students) if (only ? !targets.has(student.name) : targets.has(student.name)) excluded.add(student.name);
   }
-  return { excluded, remaining: remaining.join('，') };
+  const coveredAliases = aliases.filter(alias => alias.names.some(name => excluded.has(name)));
+  for (const alias of coveredAliases) for (const name of alias.names) excluded.add(name);
+  return { excluded, remaining: remaining.filter(clause => !coveredAliases.some(alias => alias.clause === clause)).join('，') };
 }
 
 function explicitUnitPrices(messages: string[], students: CompositeStudentIntakePolicy['students']): Map<string, number> {
   const prices = new Map<string, number>();
-  const amount = /(?:每次|每节(?:课)?|每课(?:时)?|单价|课时费)(?:课)?\s*(?:(?:都|均)?(?:是|为|按|：|:)\s*)?(\d+(?:\.\d{1,2})?)\s*元?/u;
   for (const message of messages) {
     if (SOURCE.test(message) || message.match(QUOTED)) continue;
     let inheritedTarget: string | undefined;
-    for (const clause of continuationClauses(message)) {
-      const found = amount.exec(clause);
+    for (const clause of continuationClauses(priceCorrectionText(message))) {
+      if (DENIAL.test(clause) || READ.test(clause)) { inheritedTarget = undefined; continue; }
+      const found = UNIT_PRICE.exec(clause);
       const named = students.filter(student => clause.includes(student.name));
       const ordinal = [...clause.matchAll(ORDINAL), ...clause.matchAll(ORDINAL_LIST_HEAD)].map(match => {
         const value = match[1]!;
@@ -110,13 +146,13 @@ export function isIntakeExplanationQuestion(message: string): boolean {
 }
 
 function followupText(message: string): string | null {
-  if (!message.trim() || message.length > 2000 || QUESTION.test(message) || SOURCE.test(message) || message.match(QUOTED)) return null;
-  const clauses = continuationClauses(message).filter(value => !SAVED_REPEAT_GUARD.test(value));
+  if (!message.trim() || QUESTION.test(message) || SOURCE.test(message) || message.match(QUOTED)) return null;
+  const clauses = continuationClauses(priceCorrectionText(message)).filter(value => !SAVED_REPEAT_GUARD.test(value));
   const continuingSameIntake = clauses.some(value => SAME_INTAKE_CONTINUE.test(value) || SAME_INTAKE_RETRY.test(value) || SAME_INTAKE_RESTART.test(value));
   // Verification may accompany an explicit continuation, but cannot revive an
   // intake by itself. Deduplication guards do not cancel unfinished operations.
   const remaining = clauses.filter(value => !(continuingSameIntake && VERIFY_SAVED.test(value)));
-  if (remaining.some(value => NON_EXECUTING.test(value) || DENIAL.test(value) || READ.test(value) || NEW_TOPIC.test(value))) return null;
+  if (remaining.some(value => NON_EXECUTING.test(value) || DENIAL.test(value) || READ.test(value) || NEW_TOPIC.test(value) || ONLY_ROSTER.test(value))) return null;
   return remaining.join('，');
 }
 
@@ -182,9 +218,36 @@ function followup(message: string, students: CompositeStudentIntakePolicy['stude
   const text = followupText(message);
   if (!text) return false;
   if (CONTINUE.test(text) || continuationClauses(text).some(value => SAME_INTAKE_CONTINUE.test(value) || SAME_INTAKE_RETRY.test(value) || SAME_INTAKE_RESTART.test(value))) return true;
+  if (explicitUnitPrices([text], students).size) return true;
   // A named date answer is sufficient to continue this intake; another child's date is not.
   return students.some(student => text.startsWith(student.name))
     && /\d{1,4}[-/年月日]|上周|本周|周[一二三四五六日天]|(?:用|选|选择)(?:第[一二三四五六七八九十0-9]+个|\s*(?:编号|ID|id))/u.test(text);
+}
+
+/** Removing a named student also removes only that student's requested money
+ * and attendance operations. Unresolved references stay unresolved; they never
+ * authorize moving those operations to another student. */
+function retainedOperationText(messages: string[], students: CompositeStudentIntakePolicy['students'], excluded: Set<string>): string {
+  const active: string[] = [];
+  for (const message of messages) {
+    let previousTargets: string[] = [];
+    for (const clause of continuationClauses(activeText(explicitExclusion(message, students).remaining))) {
+      const names = students.filter(student => clause.includes(student.name)).map(student => student.name);
+      const ordinal = [...clause.matchAll(ORDINAL)].flatMap(match => {
+        // 前两人 / 另两人 are groups, not references to the second student.
+        if (match.index > 0 && /前|头|另|其余|剩余|后面/u.test(clause.slice(0, match.index))) return [];
+        if (match[0].endsWith('个') && /^(?:周|星期|礼拜)/u.test(clause.slice(match.index + match[0].length))) return [];
+        const index = Number(match[1]) || '一二三四五六七八九十'.indexOf(match[1]!) + 1;
+        return index > 0 && index <= students.length ? [students[index - 1]!.name] : [];
+      });
+      const explicitTargets = [...new Set([...names, ...ordinal])];
+      const continuesTarget = UNIT_PRICE.test(clause) || /^(?:历史|她|他|该生|这个学生|这名学生|其中)/u.test(clause);
+      const targets = explicitTargets.length ? explicitTargets : continuesTarget ? previousTargets : [];
+      if (!(targets.length && targets.every(name => excluded.has(name)) && (PAYMENT.test(clause) || HISTORY.test(clause)))) active.push(clause);
+      previousTargets = targets;
+    }
+  }
+  return active.join('\n');
 }
 
 function scope(students: CompositeStudentIntakePolicy['students'], messages: string[], source: CompositeStudentIntakePolicy['source']): CompositeStudentIntakePolicy {
@@ -193,7 +256,7 @@ function scope(students: CompositeStudentIntakePolicy['students'], messages: str
   const retained = students.filter(student => !excluded.has(student.name));
   const prices = explicitUnitPrices(messages, students);
   const scopedStudents = retained.map(student => ({ ...student, ...(prices.has(student.name) ? { unitPriceCents: prices.get(student.name)! } : {}) }));
-  const active = messages.map(message => explicitExclusion(message, students).remaining).map(activeText).join('\n');
+  const active = retainedOperationText(messages, students, excluded);
   const writes = ['students.create.prepare'];
   if (PAYMENT.test(active)) writes.push('payments.create.prepare');
   if (SCHEDULE.test(active)) writes.push('scheduling.prepare');
@@ -205,14 +268,13 @@ function scope(students: CompositeStudentIntakePolicy['students'], messages: str
 /** Only user-authored, explicit group intake may supply authority. A continuation
  * restores proposal scope, never confirms a card or enables direct creation. */
 export function assessCompositeStudentIntake(message: string, history: readonly Turn[] = []): CompositeStudentIntakePolicy | null {
-  if (message.length > 4000) return null;
   const current = parseStudents(message);
   if (current) return scope(current, [message], 'current');
   const prior = [...history];
   if (prior.at(-1)?.role === 'user' && prior.at(-1)?.content === message) prior.pop();
   const intervening: string[] = [];
   const explicitRestart = continuationClauses(message).some(value => SAME_INTAKE_RETRY.test(value) || SAME_INTAKE_RESTART.test(value) || SAME_INTAKE_CONTINUE.test(value));
-  for (const turn of prior.filter(turn => turn.role === 'user').slice(-8).reverse()) {
+  for (const turn of prior.filter(turn => turn.role === 'user').reverse()) {
     if (explicitRestart && isIntakeExplanationQuestion(turn.content)) continue;
     const students = parseStudents(turn.content);
     if (students) {
@@ -224,8 +286,9 @@ export function assessCompositeStudentIntake(message: string, history: readonly 
       const scoped = scope(students, [turn.content, ...intervening.reverse(), message], 'continuation');
       return scoped.students.length ? scoped : null;
     }
-    // A different instruction/denial/read is a barrier, not a source of authority.
-    if (followupText(turn.content) === null) return null;
+    // Validate every intervening turn against the original roster below. A
+    // local exclusion needs that roster and must survive later continuations;
+    // reads, unrelated goals, sources and cancellations still fail followup.
     intervening.push(turn.content);
   }
   return null;

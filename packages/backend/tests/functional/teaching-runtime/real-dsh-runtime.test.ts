@@ -110,6 +110,7 @@ describe('DSH failure usage follows durable budget state', () => {
     f.child.emit('close', 1);
     const result = await running;
     expect(result).toMatchObject({ ok: false, error: { field: 'DSH_BUDGET_INPUT_TOO_LARGE', message: expect.stringContaining('主请求已提交') } });
+    if (!result.ok) expect(result.error.message).not.toContain('收到服务端输入范围错误');
     expect(f.onUsage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'outcome_unknown',
       cost: expect.objectContaining({ modelCalls: null, inputTokens: null, usageStatus: 'unknown' }) }));
   });

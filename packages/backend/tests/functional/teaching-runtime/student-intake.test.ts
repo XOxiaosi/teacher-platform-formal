@@ -110,29 +110,55 @@ describe('one atomic student intake confirmation', () => {
     expect(await s.confirm().confirm(input)).toEqual(saved); expect(await s.counts()).toEqual(counts);
   });
 
-  it('confirms the second student price, two weekly groups and only that student’s five dated attendances', async () => {
-    const authorization: StudentIntakeAuthorization = { students: [
-      { name: '甲', grade: '高一' }, { name: '乙', grade: '高一', unitPriceCents: 26_000 },
-      { name: '丙', grade: '高三' }, { name: '丁', grade: '高三' },
-    ], writes: ['students.create.prepare', 'students.unitPrice.prepare', 'payments.create.prepare', 'scheduling.prepare', 'lessons.backfillGroupComplete.prepare'] };
-    const s = await setup(authorization);
+  it.each([false, true])('carries natural dates, exclusions and price correction through one card and difference-only readback: existing=%s', async existing => {
+    const original = '添加六个学生甲、乙、林黎、林梨、丙、丁，前两人是高一物理，周六10-12；其中第二人2026年9月20日缴10次，每次300元，历史上过五次：2026年9月第二、第四个周六及10月1/3/5日10-12。另四人高三物理，周日14-16。';
+    const exclusions = '林黎和林梨是同一个人的两个写法，林黎和甲都不处理，继续';
+    const correction = '补充，第二人每次260元，不是300元，继续';
+    const conversationHistory = [{ role: 'user' as const, content: original }, { role: 'assistant' as const, content: '我猜甲才是第二人，两个同音名字是不同学生。' },
+      { role: 'user' as const, content: exclusions }, ...Array.from({ length: 10 }, () => ({ role: 'user' as const, content: '继续刚才全部事项' }))];
+    const policy = assessTeachingRequest(correction, conversationHistory);
+    expect(policy.writes).toEqual(['students.intake.prepare']);
+    expect(policy.intakeAuthorization?.students).toEqual([{ name: '乙', grade: '高一', unitPriceCents: 26_000 }, { name: '丙', grade: '高三' }, { name: '丁', grade: '高三' }]);
+    const s = await setup(policy.intakeAuthorization, true);
+    const names = scopedTeachingTools(s.registry.list().map(tool => tool.name), policy);
+    expect(names).toContain('students.intake.prepare'); expect(names).not.toContain('students.create');
+    expect(parseHostRequest({ sessionId: `synthetic-natural-${existing}`, executionId: 'synthetic-natural', sessionRoot: process.cwd(), resume: false,
+      message: correction, history: conversationHistory, model: 'synthetic-only', budget: { model: 'synthetic-only', version: 1, maxInputTokens: 50000, maxOutputTokens: 1000 },
+      tools: s.registry.list().filter(tool => names.includes(tool.name)) }).tools.map(tool => tool.name)).toContain('students.intake.prepare');
+    let priorStudentId: string | undefined;
+    if (existing) {
+      const priorPolicy = assessTeachingRequest('添加学生乙，高一，乙2026年9月20日缴2600元购买10次，每次200元，乙上过两次课，2026年9月12日和26日10-12');
+      const registry = createToolRegistry();
+      registerStudentIntakeProposal(registry, { getClient: async () => prisma, teacherId: s.teacherId, conversationId: s.conversationId, signer, cipher,
+        intakeAuthorization: priorPolicy.intakeAuthorization });
+      const prepared = await registry.execute('students.intake.prepare', { students: [{ key: 'two', name: '乙', grade: '高一', unitPriceCents: 20_000,
+        payment: { paidAt: '2026-09-20T00:00:00+08:00', amount: 2600, units: 10 } }], historyFormat: '小班', historySessions: ['2026-09-12', '2026-09-26'].map(day => ({ day, start: '10:00', end: '12:00',
+        attendances: [{ studentKey: 'two', status: 'attended' }] })) }, { teacherId: s.teacherId });
+      expect(prepared.ok, JSON.stringify(prepared)).toBe(true); if (!prepared.ok) return;
+      const pendingActionId = (prepared.value as { pendingActionId: string }).pendingActionId;
+      const token = signer.sign(pendingActionId); if (!token.ok) throw new Error('synthetic token');
+      expect((await s.confirm().confirm({ teacherId: s.teacherId, pendingActionId, actionToken: token.value })).ok).toBe(true);
+      priorStudentId = (await prisma.student.findFirstOrThrow({ where: { teacherId: s.teacherId, name: '乙' } })).id;
+    }
     const raw = { students: [
-      { key: 'one', name: '甲', grade: '高一' },
-      { key: 'two', name: '乙', grade: '高一', unitPriceCents: 26_000, payment: { paidAt: '2026-09-20T00:00:00+08:00', amount: 2600, units: 10 } },
+      { key: 'two', name: '乙', grade: '高一', ...(priorStudentId ? { studentId: priorStudentId } : {}), unitPriceCents: 26_000, payment: { paidAt: '2026-09-20T00:00:00+08:00', amount: 2600, units: 10 } },
       { key: 'three', name: '丙', grade: '高三' }, { key: 'four', name: '丁', grade: '高三' },
     ], weeklySchedules: [
-      { weekdays: [6], start: '10:00', end: '12:00', startDate: '2099-09-05', participants: ['one', 'two'], format: '小班' as const },
-      { weekdays: [7], start: '14:00', end: '16:00', startDate: '2099-09-06', participants: ['three', 'four'], format: '小班' as const },
+      { weekdays: [6], start: '10:00', end: '12:00', participants: ['two'], format: '小班' as const },
+      { weekdays: [7], start: '14:00', end: '16:00', participants: ['three', 'four'], format: '小班' as const },
     ], historyFormat: '小班' as const, historySessions: ['2026-09-12', '2026-09-26', '2026-10-01', '2026-10-03', '2026-10-05'].map(day => ({
       day, start: '10:00', end: '12:00', attendances: [{ studentKey: 'two', status: 'attended' as const }],
     })) };
+    const beforePrepare = await s.counts();
     const input = await s.preparedInput(raw);
     const pending = await prisma.pendingAction.findUniqueOrThrow({ where: { id: input.pendingActionId } });
     const afterSummary = decryptFieldValue(cipher, pending.afterSummary);
     expect(afterSummary).toContain('单价 ¥260/节');
-    expect(afterSummary).toContain('缴费 2600 元 / 10 次');
+    expect(afterSummary).toContain(`${existing ? '已入账' : '缴费'} 2600 元 / 10 次`);
+    expect(afterSummary).toContain(`剩余 ${existing ? 8 : 0} → 5 次`);
+    expect(afterSummary).not.toMatch(/甲|林黎|林梨|300|2099/);
     expect(afterSummary.match(/周课/g)).toHaveLength(2);
-    expect(await s.counts()).toEqual(Array(10).fill(0));
+    expect(await s.counts()).toEqual(beforePrepare);
     const saved = await s.confirm().confirm(input); expect(saved.ok, JSON.stringify(saved)).toBe(true);
     const students = await prisma.student.findMany({ where: { teacherId: s.teacherId }, orderBy: { name: 'asc' } });
     const second = students.find(student => student.name === '乙')!;
@@ -140,7 +166,8 @@ describe('one atomic student intake confirmation', () => {
     expect(await prisma.payment.findMany({ where: { teacherId: s.teacherId } })).toMatchObject([{ studentId: second.id, amount: 2600, lessonCount: 10 }]);
     expect(await prisma.recurrenceRule.count({ where: { teacherId: s.teacherId } })).toBe(2);
     const rules = await prisma.recurrenceRule.findMany({ where: { teacherId: s.teacherId }, include: { participants: { include: { student: true } } } });
-    expect(rules.map(rule => rule.participants.map(participant => participant.student.name).sort().join('|')).sort()).toEqual(['丁|丙', '乙|甲']);
+    expect(rules.map(rule => rule.participants.map(participant => participant.student.name).sort().join('|')).sort()).toEqual(['丁|丙', '乙']);
+    expect(students.map(student => student.name).sort()).toEqual(['丁', '丙', '乙']);
     const history = await prisma.lesson.findMany({ where: { teacherId: s.teacherId }, orderBy: { dateTs: 'asc' },
       select: { studentId: true, status: true, dateTs: true, lessonFeeCents: true, feeSnapshotAtTs: true } });
     expect(history.map(lesson => lesson.dateTs.toISOString())).toEqual([
@@ -148,7 +175,7 @@ describe('one atomic student intake confirmation', () => {
       '2026-10-03T02:00:00.000Z', '2026-10-05T02:00:00.000Z',
     ]);
     expect(history.every(lesson => lesson.studentId === second.id && lesson.status === 'attended')).toBe(true);
-    expect(history.map(lesson => lesson.lessonFeeCents)).toEqual(Array(5).fill(26_000));
+    expect(history.map(lesson => lesson.lessonFeeCents)).toEqual(existing ? [20_000, 20_000, 26_000, 26_000, 26_000] : Array(5).fill(26_000));
     expect(history.every(lesson => lesson.feeSnapshotAtTs instanceof Date)).toBe(true);
     expect(await createLessonLedgerService({ getClient: async () => prisma, cipher }).calculateBalance({ teacherId: s.teacherId, studentId: second.id }))
       .toMatchObject({ ok: true, value: { purchased: 10, attended: 5, remaining: 5 } });

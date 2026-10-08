@@ -31,9 +31,9 @@ describe('compound intake reaches the actual scoped host protocol', () => {
     expect(assessTeachingRequest(original).intakeAuthorization).toBeUndefined();
     expect(assessTeachingRequest('建档排课', [{ role: 'user', content: original }, { role: 'user', content: explanation }]).writes).toEqual([]);
   });
-  it('does not inherit authority from assistant suggestions, stale history, bare acknowledgements or a quoted restart', () => {
+  it('does not inherit authority from assistant suggestions, cancelled history, bare acknowledgements or a quoted restart', () => {
     expect(assessTeachingRequest('建档排课', [{ role: 'assistant', content: singleIntake }]).writes).toEqual([]);
-    expect(assessTeachingRequest('建档排课', [{ role: 'user', content: singleIntake }, ...Array.from({ length: 8 }, () => ({ role: 'user' as const, content: explanation }))]).writes).toEqual([]);
+    expect(assessTeachingRequest('建档排课', [{ role: 'user', content: singleIntake }, { role: 'user', content: '取消刚才操作' }, ...Array.from({ length: 8 }, () => ({ role: 'user' as const, content: explanation }))]).writes).toEqual([]);
     expect(assessTeachingRequest('继续', [{ role: 'user', content: singleIntake }, { role: 'user', content: explanation }]).intakeAuthorization).toBeUndefined();
     for (const message of ['“建档排课”', '家长说建档排课', '建档排课吗？', '不要建档排课', '什么情况', '是平台限制吗']) {
       expect(assessTeachingRequest(message, [{ role: 'user', content: singleIntake }]).intakeAuthorization).toBeUndefined();

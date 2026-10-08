@@ -9,6 +9,63 @@ const user = (content: string) => ({ role: 'user' as const, content });
 const assistant = (content: string) => ({ role: 'assistant' as const, content });
 
 describe('explicit composite student intake proposal scope', () => {
+  const naturalRoster = '添加六个学生甲、乙、林黎、林梨、丙、丁，前两人是高一物理，周六10-12；其中第二人9月20日缴10次，每次300元，历史上过五次：9月第二、第四个周六及10月1/3/5日10-12。另四人高三物理，周日14-16。';
+  it('derives the complete natural timetable scope from the formal entry without requiring 每周 or 上课', () => {
+    expect(assessTeachingRequest(naturalRoster)).toMatchObject({ writes: ['students.intake.prepare'], intakeAuthorization: {
+      writes: [...allWrites, 'students.unitPrice.prepare'], students: expect.arrayContaining([{ name: '乙', grade: '高一', unitPriceCents: 30_000 }]),
+    } });
+  });
+  it.each(['林黎、林梨都不处理，甲也不处理，继续', '林黎和林梨是同一个人的两个写法，林黎和甲都不处理，继续',
+    '不要处理林黎和林梨；甲也不处理；继续'])('keeps local exclusions across later continuation without trusting an assistant mapping: %s', exclusion => {
+    const history = [user(naturalRoster), assistant('我猜乙和甲是同一个人，丙已缴费。'), user(exclusion)];
+    const expected = [{ name: '乙', grade: '高一', unitPriceCents: 30_000 }, { name: '丙', grade: '高三' }, { name: '丁', grade: '高三' }];
+    expect(assessTeachingRequest(exclusion, history.slice(0, -1)).intakeAuthorization?.students).toEqual(expected);
+    expect(assessTeachingRequest('继续', history).intakeAuthorization?.students).toEqual(expected);
+  });
+  it.each(['补充，第二人每次260元，不是300元，继续', '第二人单价不是300元，是260元，继续', '第二人每次260元不是300元'])('applies the latest price correction to the original ordinal after exclusions: %s', correction => {
+    const history = [user(naturalRoster), user('林黎、林梨都不处理，甲也不处理，继续')];
+    const policy = assessTeachingRequest(correction, history);
+    expect(policy.writes).toEqual(['students.intake.prepare']);
+    expect(policy.intakeAuthorization).toEqual({ students: [{ name: '乙', grade: '高一', unitPriceCents: 26_000 }, { name: '丙', grade: '高三' }, { name: '丁', grade: '高三' }], writes: [...allWrites, 'students.unitPrice.prepare'] });
+    expect(assessTeachingRequest('继续', [...history, user(correction)]).intakeAuthorization).toEqual(policy.intakeAuthorization);
+  });
+  it('keeps original permission through long input and many uninterrupted followups, but never crosses an old barrier', () => {
+    const long = naturalRoster + '；备注：' + '课堂教学观察。'.repeat(800);
+    const expected = assessTeachingRequest(naturalRoster).intakeAuthorization;
+    expect(assessTeachingRequest(long).intakeAuthorization).toEqual(expected);
+    const history = [user(long), ...Array.from({ length: 12 }, () => user('继续刚才全部事项'))];
+    expect(assessTeachingRequest('继续', history).intakeAuthorization).toEqual(expected);
+    expect(assessTeachingRequest('补充：' + '课堂教学观察。'.repeat(400) + '；继续', history).intakeAuthorization).toEqual(expected);
+    expect(assessTeachingRequest('建档排课', [user(long), user('取消刚才操作'), ...history.slice(1)]).writes).toEqual([]);
+    expect(assessTeachingRequest('继续', [assistant(long), ...history.slice(1)]).intakeAuthorization).toBeUndefined();
+  });
+  it('does not force excluded students payment or attendance onto the remaining roster', () => {
+    const policy = assessTeachingRequest('第二人也不处理，继续', [user(naturalRoster)]);
+    expect(policy.intakeAuthorization?.students.map(student => student.name)).not.toContain('乙');
+    expect(policy.intakeAuthorization?.writes).toEqual(['students.create.prepare', 'scheduling.prepare']);
+  });
+  it.each(['前两人都不处理，继续', '继续，只处理第三人和第四人'])('applies group exclusion and only restrictions before generating a full card: %s', correction => {
+    const roster = '添加四个学生张甲、李乙、王丙、赵丁，前两人高一，周六10-12；第二人9月20日缴10次，每次260元，历史上过五次；另两人高三，周日14-16';
+    const expected = { students: [{ name: '王丙', grade: '高三' }, { name: '赵丁', grade: '高三' }], writes: ['students.create.prepare', 'scheduling.prepare'] };
+    expect(assessTeachingRequest(correction, [user(roster)]).intakeAuthorization).toEqual(expected);
+    expect(assessTeachingRequest('继续', [user(roster), user(correction)]).intakeAuthorization).toEqual(expected);
+    expect(assessTeachingRequest('继续，只处理未确定的人', [user(roster)]).writes).toEqual([]);
+  });
+  it.each(['只处理第三人但不要排课，继续', '前两人都不处理，继续，只处理第二人', '继续，只处理未确定的人'])('does not revive a rejected roster restriction on later continuation: %s', correction => {
+    const roster = '添加四个学生张甲、李乙、王丙、赵丁，前两人高一，周六10-12；第二人9月20日缴10次，每次260元，历史上过五次；另两人高三，周日14-16';
+    const history = [user(roster), user(correction)];
+    expect(assessTeachingRequest(correction, [user(roster)]).writes).toEqual([]);
+    expect(assessTeachingRequest('继续', history).writes).toEqual([]);
+    expect(assessTeachingRequest('继续', [...history, user('继续'), assistant('尚未保存。')]).writes).toEqual([]);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      expect(assessTeachingRequest('继续', history).writes).toEqual([]);
+      history.push(user('继续'));
+    }
+  });
+  it.each(['第二人不要每次300元，继续', '第二人每次260元，不要扣课，继续', '家长说第二人单价不是300元，是260元，继续',
+    '“第二人每次260元”；继续', '林黎和林梨是同一个人，继续'])('does not promote denied prices, quoted sources or identity guesses: %s', message => {
+    expect(assessTeachingRequest(message, [user(naturalRoster)]).intakeAuthorization).toBeUndefined();
+  });
   it('preserves ordered mixed-grade groups, the second student price, and the latest local exclusions', () => {
     const roster = '添加六个学生甲、乙、林黎、林梨、丙、丁，前两人是高一，另四人高三；第二人9月20日缴10次，每次260元；第二人上过五次课，每周六10-12上课，另四人每周日14-16上课。';
     expect(assessCompositeStudentIntake(roster)).toMatchObject({ students: [

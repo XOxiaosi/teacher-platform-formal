@@ -137,7 +137,7 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   if (composite?.source === 'continuation') {
     const priorMessages = [...history];
     if (priorMessages.at(-1)?.role === 'user' && priorMessages.at(-1)?.content === message) priorMessages.pop();
-    const recentUsers = priorMessages.filter(turn => turn.role === 'user').slice(-8);
+    const recentUsers = priorMessages.filter(turn => turn.role === 'user');
     let rootIndex = recentUsers.length - 1;
     while (rootIndex >= 0 && assessCompositeStudentIntake(recentUsers[rootIndex]!.content)?.source !== 'current') rootIndex -= 1;
     const originalIntake = rootIndex < 0 ? null : assessCompositeStudentIntake(recentUsers[rootIndex]!.content);
@@ -169,7 +169,7 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
     ? assessCompositeStudentIntake(scopeHistory[lastUserIndex]!.content, scopeHistory.slice(0, lastUserIndex)) : null;
   if (previousIntake && /继续|已(?:点击)?确认|确认(?:刚才|上面)/u.test(current)
     && (SOURCE_CLAUSE.test(current) || current.match(QUOTED_MATERIAL) || /[？?]|(?:吗|么)\s*[。！!]?$/u.test(current)
-      || /不要|不用|无需|别|停止|不再|不许|不准|取消|(?:只|仅)(?:查|看|核对|读)/u.test(current))) {
+      || /不要|不用|无需|别|停止|不再|不许|不准|取消|不处理|排除|剔除|不安排|不录入|不添加|不建档|不纳入|(?:只|仅)(?:查|看|核对|读|处理|保留)/u.test(current))) {
     return { reply: null, writes: [] };
   }
   const prior = [...history];
@@ -189,10 +189,14 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   const continuation = ((FOLLOW_UP.test(current) || gradeReply) && !newGoal) || explicitContinuation;
   let foundGroupRoot = false;
   if (continuation) {
-    for (const turn of [...prior].reverse().filter(turn => turn.role === 'user').slice(0, 8)) {
+    for (const turn of [...prior].reverse().filter(turn => turn.role === 'user')) {
       if (unsupported(turn.content)) return { reply: SCOPE_REPLY, writes: [] };
       if (CANCEL_TASK.test(turn.content.trim())) return { reply: null, writes: [] };
       if (nonExecutingAttendance(turn.content.trim())) return { reply: null, writes: [] };
+      // A valid narrowed intake already returned above. If its restriction was
+      // unresolved or contradictory, a later “continue” cannot turn it into
+      // discovery of every writing capability.
+      if (/(?:只|仅)(?:处理|保留)|不处理|排除|剔除|不安排|不录入|不添加|不建档|不纳入/u.test(turn.content)) return { reply: null, writes: [] };
       if (explicitContinuation && !groupRoot.test(turn.content)
         && /^(?:请|帮我|可以帮我)?(?:查|看看)|新增备忘|新建备忘|登记缴费|记录缴费|生成家长反馈|写家长反馈|停止|不要|不用/u.test(turn.content.trim())) break;
       context.unshift(turn.content);
