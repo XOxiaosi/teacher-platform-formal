@@ -57,6 +57,8 @@ export const D48_HISTORICAL_TIME_SOURCE_MATRIX: readonly D48HistoricalTimeSource
   { key: 'Lesson.dateTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
   { key: 'Lesson.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
   { key: 'Lesson.updatedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  // A14 introduced the fee snapshot after this audited data snapshot; no legacy Lesson rows existed here.
+  { key: 'Lesson.feeSnapshotAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
   { key: 'AINote.createdAtTs', rowCount: 2, source: 'UTC_WALL', invariant: 'PASS', anomaly: null, migrationConversion: 'AT_TIME_ZONE_UTC' },
   { key: 'AINote.updatedAtTs', rowCount: 2, source: 'UTC_WALL', invariant: 'PASS', anomaly: null, migrationConversion: 'AT_TIME_ZONE_UTC' },
   { key: 'Conversation.createdAtTs', rowCount: 2, source: 'UTC_WALL', invariant: 'PASS', anomaly: null, migrationConversion: 'AT_TIME_ZONE_UTC' },

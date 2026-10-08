@@ -21,6 +21,14 @@ function ScheduleCard({ item, actions }: { item: Schedule; actions: PreviewActio
   </dl></Button></article>;
 }
 
+function weeklyFeeNote(fee: NonNullable<PreviewActions['data']['weeklyTeachingFee']> | undefined): string {
+  if (!fee) return '当前未取得课酬数据';
+  if (fee.unpricedLessonCount > 0) return `另有 ${fee.unpricedLessonCount} 节未计价，未计入本周课酬`;
+  if (fee.attendedLessonCount === 0) return '本周暂无已完成课程';
+  if (fee.amountCents === 0) return `已完成 ${fee.attendedLessonCount} 节 · 均按 0 元计价`;
+  return `本周已计价 ${fee.attendedLessonCount} 节`;
+}
+
 export function TodayPage({ actions }: { actions: PreviewActions }) {
   const today = actions.data.businessDate || fallbackToday;
   const [memo, setMemo] = useState('');
@@ -29,19 +37,25 @@ export function TodayPage({ actions }: { actions: PreviewActions }) {
   const pending = schedules.filter((item) => item.status === '已排期').length;
   const lowBalance = actions.data.students.filter((item) => item.balance <= 3).length;
   const weeklyFee = actions.data.weeklyTeachingFee;
+  const showPending = () => actions.setUi?.((old) => ({ ...old, 'schedule.status': '已排期', 'schedule.view': 'list', 'schedule.weekOffset': 0 }));
   const addMemo = (event: FormEvent) => { event.preventDefault(); if (!memo.trim()) return; if (actions.saveMemo) return commitAction(actions, () => actions.saveMemo!(memo.trim()), () => setMemo('')); actions.setData((old) => ({ ...old, memos: [...old.memos, { id: `m-${Date.now()}`, text: memo.trim(), done: false }] })); setMemo(''); };
   const toggleMemo = (id: string) => actions.toggleMemo ? commitAction(actions, () => actions.toggleMemo!(id, !actions.data.memos.find((item) => item.id === id)?.done)) : actions.setData((old) => ({ ...old, memos: old.memos.map((item) => item.id === id ? { ...item, done: !item.done } : item) }));
   const readableToday = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(`${today}T12:00:00+08:00`));
-  const showPending = () => actions.setUi?.((old) => ({ ...old, 'schedule.status': '已排期', 'schedule.view': 'list', 'schedule.weekOffset': 0 }));
-  return <section className="page preview-page today-page"><header className="today-page-header"><div><h1>今日工作台</h1><p>{readableToday} · 今天有 {schedules.length} 项排期</p></div></header>
-    <div className="stat-grid"><Card><CardContent><strong>{schedules.length}</strong><span>今日排期</span></CardContent></Card><Card><CardContent><strong className="coral">{pending}</strong><span>待完成排期</span></CardContent></Card><Card className="weekly-fee-stat"><CardContent><strong>{weeklyFee ? formatFee(weeklyFee.amountCents) : '—'}</strong><span>本周课酬</span>{weeklyFee && weeklyFee.unpricedLessonCount > 0 && <small className="weekly-fee-missing">另有 {weeklyFee.unpricedLessonCount} 节未计价</small>}</CardContent></Card><Card><CardContent><strong className="amber">{lowBalance}</strong><span>余额预警学生</span></CardContent></Card></div>
-    <div className="today-grid"><section><h2>今日排期</h2>
+  return <section className="page preview-page today-page">
+    <header className="page-header today-page-header"><div><h1>今日工作台</h1><p>{readableToday} · 今天有 {schedules.length} 项排期</p></div></header>
+    <div className="stat-grid" aria-label="今日重点">
+      <Card className="today-kpi today-kpi-courses"><CardContent><span>今日排期</span><strong>{schedules.length}</strong><small>含待上课与已完成</small></CardContent></Card>
+      <Card className="today-kpi today-kpi-pending"><CardContent><span>待完成</span><strong>{pending}</strong><small>{pending > 0 ? '今天尚待处理' : '今天的课程已处理'}</small><a className="today-kpi-action" href="#/schedules" onClick={showPending}>{pending > 0 ? '查看并处理排期' : '打开日程安排'}</a></CardContent></Card>
+      <Card className="today-kpi today-kpi-fee"><CardContent><span>本周课酬</span><strong>{weeklyFee ? formatFee(weeklyFee.amountCents) : '—'}</strong><small>{weeklyFeeNote(weeklyFee)}</small></CardContent></Card>
+    </div>
+    {lowBalance > 0 && <p className="balance-notice" role="status"><a href="#/students">余额预警 · {lowBalance} 位学生</a></p>}
+    <div className="today-grid"><section aria-label="今日排期"><h2>今日排期</h2>
       {schedules.length === 0 && <Card className="white-card today-empty"><CardContent><p>今天没有待上或已完成的课程。</p><Button asChild variant="link"><a className="text-link" href="#/schedules">安排课程</a></Button></CardContent></Card>}
       {(['已排期', '已完成'] as const).map((status) => {
         const items = schedules.filter((item) => item.status === status);
         return items.length > 0 && <section className="today-course-group" key={status} aria-label={status === '已排期' ? '待上课程' : '已完成课程'}><h3>{status === '已排期' ? '待上课程' : '已完成课程'}<Badge variant="secondary">{items.length}</Badge></h3><Card className="white-card">{items.map((item) => <ScheduleCard key={item.id} item={item} actions={actions} />)}</Card></section>;
       })}
       {allSchedules.some((item) => item.status === '已取消') && <details className="today-cancelled"><summary>已取消课程 · {allSchedules.filter((item) => item.status === '已取消').length}</summary><Card className="white-card">{allSchedules.filter((item) => item.status === '已取消').map((item) => <ScheduleCard key={item.id} item={item} actions={actions} />)}</Card></details>}
-    </section><div className="today-side"><section><div className="section-head"><h2>待完成</h2><Badge variant="secondary">{pending}</Badge></div><Card className="white-card"><CardContent><p className="muted">{pending ? `还有 ${pending} 节课待完成。` : '今天的课程已全部处理。'}</p><Button asChild variant="link"><a className="text-link" href="#/schedules" onClick={showPending}>查看并处理排期</a></Button></CardContent></Card></section><section><div className="section-head"><h2>备忘录</h2>{actions.connected && <Button asChild variant="link" size="sm"><a href="#/daily-review">管理备忘与每日回顾</a></Button>}<Badge variant="secondary">{actions.data.memos.filter((item) => !item.done).length} 项</Badge></div><Card className="white-card memo-card"><CardContent><MemoList memos={actions.data.memos} onToggle={toggleMemo} /><form className="memo-add" onSubmit={addMemo}><label className="sr-only" htmlFor="new-memo">添加备忘</label><Input id="new-memo" value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="添加备忘…" /><Button variant="outline" size="sm" disabled={!memo.trim()}>添加</Button></form></CardContent></Card></section></div></div>
+    </section><div className="today-side"><section><div className="section-head"><h2>备忘录</h2>{actions.connected && <Button asChild variant="link" size="sm"><a href="#/daily-review">管理备忘与每日回顾</a></Button>}<Badge variant="secondary">{actions.data.memos.filter((item) => !item.done).length} 项</Badge></div><Card className="white-card memo-card"><CardContent><MemoList memos={actions.data.memos} onToggle={toggleMemo} /><form className="memo-add" onSubmit={addMemo}><label className="sr-only" htmlFor="new-memo">添加备忘</label><Input id="new-memo" value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="添加备忘…" /><Button variant="outline" size="sm" disabled={!memo.trim()}>添加</Button></form></CardContent></Card></section></div></div>
   </section>;
 }

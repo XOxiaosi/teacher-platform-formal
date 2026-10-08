@@ -3,6 +3,8 @@ import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:c
 import { assessTeachingRequest, scopedTeachingTools } from './teaching-request-policy.js';
 import { isAdmittedTeachingCapability } from './teaching-capabilities.js';
 import { createDshHostEnvironment } from './dsh-host-environment.js';
+import { encodeDshHostRequest, encodeDshHostToolResult, sendDshHostRequest, sendDshHostToolResult,
+  type EncodedDshHostRequest } from './dsh-host-transport.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { AiBudgetError } from '../../features/provider-usage/ai-budget-policy.js';
@@ -45,6 +47,8 @@ export interface RealDshTeachingRuntimeOptions {
 }
 
 type HostResult = DshHostResult;
+export { encodeDshHostRequest, encodeDshHostToolResult };
+export type { EncodedDshHostRequest };
 
 function error(field: string, message: string, retryable: boolean): Result<never, TeachingRuntimeError> {
   return err({ code: 'VALIDATION_ERROR', field, message, retryable });
@@ -172,7 +176,8 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
     budget: policy,
     ...(input.teacherPreferences ? { teacherPreferences: input.teacherPreferences } : {}),
   };
-  if (Buffer.byteLength(JSON.stringify(request), 'utf8') > 1024 * 1024) return error('DSH_BUDGET_INPUT_TOO_LARGE', '本次教学资料超出单次 AI 输入范围，请缩小范围后重试；原文未被截断', false);
+  const encodedRequest = encodeDshHostRequest(request);
+  if (!encodedRequest) return error('DSH_HOST_CONTEXT_TOO_LARGE', '当前会话材料超过运行器可接收范围，原文未被截断', false);
   return await new Promise((resolveResult) => {
     let child: ChildProcessWithoutNullStreams;
     try { child = spawn(process.execPath, ['--import', 'tsx/esm', script], {
@@ -263,7 +268,11 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
           callId: call.callId!, result,
         };
         try {
-          child.stdin.write(`${JSON.stringify(response)}\n`);
+          if (!await sendDshHostToolResult(child, response, input.signal)) {
+            protocolFailure = true;
+            child.kill('SIGTERM');
+            return;
+          }
           observedToolCalls += 1;
         } catch {
           protocolFailure = true;
@@ -278,7 +287,18 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
         return;
       }
       if (isPlainRecord(parsed) && parsed.ok === false && ['DSH_BUDGET_INPUT_TOO_LARGE', 'DSH_BUDGET_TEXT_ONLY', 'DSH_BUDGET_UNAVAILABLE'].includes(String(parsed.error))) {
-        const reason = parsed.error === 'DSH_BUDGET_INPUT_TOO_LARGE' ? '本次教学资料超出单次 AI 输入额度，请缩小资料范围后重试；原文未被截断'
+        const inputRangeFailure = parsed.error === 'DSH_BUDGET_INPUT_TOO_LARGE';
+        const allowedKeys = inputRangeFailure ? ['ok', 'error', 'mainRequestAttempted'] : ['ok', 'error'];
+        if (Object.keys(parsed).some(key => !allowedKeys.includes(key))
+          || inputRangeFailure && parsed.mainRequestAttempted !== undefined && typeof parsed.mainRequestAttempted !== 'boolean') {
+          protocolFailure = true; child.kill('SIGTERM'); return;
+        }
+        const reason = inputRangeFailure
+          ? parsed.mainRequestAttempted === false
+            ? '平台未能在当前预算内安全整理全部上下文；主请求未提交，原文未截断。上下文整理费用仅按实际可核验回执记录，缺失回执的用量记为未知。请稍后重试，若仍失败请联系平台支持检查本次请求容量。'
+            : parsed.mainRequestAttempted === true
+              ? '主请求已提交并收到服务端输入范围错误，平台未能安全整理恢复；原文未截断。主请求和上下文整理只按实际可核验回执计费，未返回回执时用量记录为未知。请稍后重试，若仍失败请联系平台支持检查本次请求容量。'
+              : '本次请求仍超过可用输入范围，平台未能安全整理上下文；原文未截断。运行回执无法确认主请求是否提交及其用量，未确认的用量会记录为未知。请稍后重试，若仍失败请联系平台支持检查本次请求容量。'
           : parsed.error === 'DSH_BUDGET_TEXT_ONLY' ? '本次 AI 调用的内容或模型配置无法核验，已停止调用'
             : 'AI 额度暂时无法核验，已停止后续调用';
         budgetFailure = error(String(parsed.error), reason, false); child.kill('SIGTERM'); return;
@@ -314,8 +334,10 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
       }
       finish(hostFailure(code === null ? 'AI 运行进程被中断' : 'AI 运行连接中断，结果待核对', false));
     });
-    try { child.stdin.write(`${JSON.stringify(request)}\n`); }
-    catch { child.kill('SIGTERM'); void finish(hostFailure('AI 运行连接中断，结果待核对', false)); }
+    void sendDshHostRequest(child, encodedRequest, input.signal).catch(() => {
+      child.kill('SIGTERM');
+      void finish(hostFailure('AI 运行连接中断，结果待核对', false));
+    });
   });
 }
 
@@ -380,13 +402,15 @@ export function createRealDshTeachingRuntime(options: RealDshTeachingRuntimeOpti
         || !Number.isSafeInteger(result.toolCalls) || result.toolCalls < 0) {
         return recordFailure(error('DSH_RESULT_INVALID', 'AI 运行结果无法核验', false));
       }
+      const budgetUsage = budget.usage;
       const cost: TeachingRuntimeOutput['cost'] = {
-        modelCalls: result.modelCalls,
-        inputTokens: result.inputTokens,
-        outputTokens: result.outputTokens,
+        modelCalls: budgetUsage ? budgetUsage.modelCalls : result.modelCalls,
+        inputTokens: budgetUsage ? budgetUsage.inputTokens : result.inputTokens,
+        outputTokens: budgetUsage ? budgetUsage.outputTokens : result.outputTokens,
         toolCalls: result.toolCalls,
         synthetic: false,
-        usageStatus: result.modelCalls === null || result.inputTokens === null || result.outputTokens === null ? 'unknown' : 'reported',
+        usageStatus: budgetUsage?.usageStatus
+          ?? (result.modelCalls === null || result.inputTokens === null || result.outputTokens === null ? 'unknown' : 'reported'),
       };
       const recorded = await recordUsage(
         options,

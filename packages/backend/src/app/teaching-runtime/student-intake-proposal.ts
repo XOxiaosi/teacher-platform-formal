@@ -16,12 +16,16 @@ export function registerStudentIntakeProposal(registry: ToolRegistry, options: S
     parameters: { type: 'object', additionalProperties: false, required: ['students'], properties: {
       students: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['key', 'name', 'grade'], properties: {
         key: { type: 'string', description: '本卡内唯一学生引用，用于周课和历史名单' }, name: { type: 'string' }, grade: { type: 'string' }, studentId: { type: 'string', description: '仅已查询并明确选择的现有学生真实ID；新学生省略' },
+        unitPriceCents: { type: 'integer', minimum: 0, description: '教师明确给出的人民币每节单价，单位分；未明确时省略' },
         payment: { type: 'object', additionalProperties: false, required: ['paidAt', 'amount', 'units'], properties: { paidAt: { type: 'string', description: '教师给定付款日期，使用带时区ISO时间' }, amount: { type: 'number' }, units: { type: 'integer' } } },
       } } },
       weeklySchedule: { type: 'object', additionalProperties: false, required: ['weekdays', 'start', 'end', 'participants'], properties: {
         weekdays: { type: 'array', items: { type: 'integer' }, description: '周一1至周日7' }, start: { type: 'string' }, end: { type: 'string' }, startDate: { type: 'string' }, endDate: { type: 'string' }, participants: { type: 'array', items: { type: 'string' }, description: '学生key数组' }, format: { type: 'string', enum: ['一对一', '小班'] }, location: { type: 'string' },
       } },
-      onceSchedule: { type: 'object', additionalProperties: false, required: ['day', 'start', 'end', 'participants'], description: '一次课程；与weeklySchedule互斥', properties: {
+      weeklySchedules: { type: 'array', minItems: 1, maxItems: 10, description: '多组每周课程；新请求优先使用此字段。旧确认卡仍接受 weeklySchedule。', items: { type: 'object', additionalProperties: false, required: ['weekdays', 'start', 'end', 'participants'], properties: {
+        weekdays: { type: 'array', items: { type: 'integer' }, description: '周一1至周日7' }, start: { type: 'string' }, end: { type: 'string' }, startDate: { type: 'string' }, endDate: { type: 'string' }, participants: { type: 'array', items: { type: 'string' }, description: '学生key数组' }, format: { type: 'string', enum: ['一对一', '小班'] }, location: { type: 'string' },
+      } } },
+      onceSchedule: { type: 'object', additionalProperties: false, required: ['day', 'start', 'end', 'participants'], description: '一次课程；与 weeklySchedule / weeklySchedules 互斥', properties: {
         day: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, participants: { type: 'array', items: { type: 'string' } }, format: { type: 'string', enum: ['一对一', '小班'] }, location: { type: 'string' },
       } },
       historyFormat: { type: 'string', enum: ['一对一', '小班'], description: '教师明确的历史课程形式；一名学生也可明确小班。省略时按整个草稿名单默认：一人一对一、多人小班，不按各堂实际人数改变形式。' },
@@ -54,7 +58,8 @@ export function registerStudentIntakeProposal(registry: ToolRegistry, options: S
       return ok({ status: 'pending_confirmation', saved: false, pendingActionId: reusable.id, toolCallId, summary: existing.value.pendingAction.afterSummary });
     }
     const snapshot = await buildStudentIntakeSnapshot(db, options.teacherId, parsed.value, options.cipher, now.value); if (!snapshot.ok) return snapshot;
-    const authorization = { students: options.intakeAuthorization!.students.map(s => ({ name: s.name, grade: s.grade, ...(s.studentId ? { studentId: s.studentId } : {}) })), writes: [...options.intakeAuthorization!.writes].sort() };
+    const authorization = { students: options.intakeAuthorization!.students.map(s => ({ name: s.name, grade: s.grade,
+      ...(s.studentId ? { studentId: s.studentId } : {}), ...(s.unitPriceCents !== undefined ? { unitPriceCents: s.unitPriceCents } : {}) })), writes: [...options.intakeAuthorization!.writes].sort() };
     const summary = studentIntakeSummary(parsed.value, snapshot.value);
     const created = await pending.createPendingAction({ teacherId: options.teacherId, conversationId: options.conversationId, toolCallId, actionName: STUDENT_INTAKE_ACTION,
       target: { type: 'Student', id: intent }, parameters: { request: parsed.value, snapshot: snapshot.value, authorization },

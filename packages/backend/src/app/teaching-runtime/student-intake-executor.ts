@@ -3,6 +3,9 @@ import { err, notFound, ok, versionConflict } from '@teacher-platform/contracts'
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { createLessonLedgerService } from '../../features/payments/index.js';
+import { createStudentProfileEditor } from '../../features/students/index.js';
+import { createChangelogService } from '../../shared/changelog/index.js';
+import { createUpdateStudentProfileUseCaseWithServices } from '../use-cases/update-student-profile/index.js';
 import { createTeachingCreateExecutors } from '../confirmation/teaching-create-actions.js';
 import { createPaymentsCreateActionExecutor } from '../confirmation/payments-create-action-executor.js';
 import type { ConfirmableActionExecutor, ConfirmationObjectReference } from '../confirmation/types.js';
@@ -10,7 +13,7 @@ import { SchedulingCommandRollback } from '../../features/scheduling-commands/sc
 import { executeIntakeHistory } from './student-intake-history.js';
 import { validateIntakeIdentities } from './student-intake-identity.js';
 import { buildStudentIntakeSnapshot, intakeActualSessions } from './student-intake-snapshot.js';
-import { invalidIntake, parseStudentIntake, plainIntake, studentIntakeIntent, validateStudentIntakeAuthorization, type StudentIntakeAuthorization } from './student-intake-parser.js';
+import { intakeWeeklySchedules, invalidIntake, parseStudentIntake, plainIntake, studentIntakeIntent, validateStudentIntakeAuthorization, type StudentIntakeAuthorization } from './student-intake-parser.js';
 
 /** Every dependency is transaction-bound; the central confirmation owns rollback and receipt. */
 export function createStudentIntakeExecutor(tx: Prisma.TransactionClient, cipher?: FieldCipher): ConfirmableActionExecutor {
@@ -18,7 +21,7 @@ export function createStudentIntakeExecutor(tx: Prisma.TransactionClient, cipher
     const p = input.parameters;
     if (!plainIntake(p) || Object.keys(p).some(k => !['request', 'snapshot', 'authorization'].includes(k))
       || !plainIntake(p.request) || !plainIntake(p.snapshot) || !plainIntake(p.authorization)
-      || !Array.isArray(p.authorization.students) || !p.authorization.students.every(s => plainIntake(s) && Object.keys(s).every(k => ['name', 'grade', 'studentId'].includes(k)) && typeof s.name === 'string' && typeof s.grade === 'string' && (s.studentId === undefined || typeof s.studentId === 'string'))
+      || !Array.isArray(p.authorization.students) || !p.authorization.students.every(s => plainIntake(s) && Object.keys(s).every(k => ['name', 'grade', 'studentId', 'unitPriceCents'].includes(k)) && typeof s.name === 'string' && typeof s.grade === 'string' && (s.studentId === undefined || typeof s.studentId === 'string') && (s.unitPriceCents === undefined || Number.isSafeInteger(s.unitPriceCents) && (s.unitPriceCents as number) >= 0))
       || !Array.isArray(p.authorization.writes) || !p.authorization.writes.every(s => typeof s === 'string')
       || !Array.isArray(p.request.historySessions) || !p.request.historySessions.every(s => plainIntake(s) && Array.isArray(s.attendances) && s.attendances.every(plainIntake))) return invalidIntake('复合确认快照无效');
     const requestRaw = p.request;
@@ -37,6 +40,9 @@ export function createStudentIntakeExecutor(tx: Prisma.TransactionClient, cipher
     if (JSON.stringify(before.value) !== JSON.stringify(p.snapshot)) return err(versionConflict());
     const create = createTeachingCreateExecutors(tx, cipher);
     const payments = createPaymentsCreateActionExecutor({ tx, cipher });
+    const profile = createUpdateStudentProfileUseCaseWithServices({
+      transaction: work => work({ students: createStudentProfileEditor({ prisma: tx, trustedClock: createDatabaseTrustedClock(tx) }), changelog: createChangelogService(tx) }),
+    });
     const ids = new Map<string, string>();
     const references: ConfirmationObjectReference[] = [];
     try {
@@ -52,6 +58,16 @@ export function createStudentIntakeExecutor(tx: Prisma.TransactionClient, cipher
         ids.set(s.key, id); references.push({ type: 'Student', id });
       }
       for (const s of request.students) {
+        if (s.unitPriceCents === undefined) continue;
+        const state = before.value.students.find(row => row.key === s.key)!;
+        if (state.unitPrice?.beforeCents === s.unitPriceCents) continue;
+        const student = await tx.student.findFirst({ where: { teacherId: input.teacherId, id: ids.get(s.key)! }, select: { updatedAtTs: true } });
+        if (!student) return err(notFound('学生不存在'));
+        const saved = await profile.updateStudentProfile({ teacherId: input.teacherId, studentId: ids.get(s.key)!, expectedUpdatedAt: student.updatedAtTs.toISOString(),
+          changes: { unitPriceCents: s.unitPriceCents }, source: 'agent-confirmed' });
+        if (!saved.ok) return saved;
+      }
+      for (const s of request.students) {
         if (!s.payment) continue;
         const snapshot = before.value.students.find(row => row.key === s.key)!;
         if (snapshot.paymentId) { references.push({ type: 'Payment', id: snapshot.paymentId }); continue; }
@@ -63,13 +79,14 @@ export function createStudentIntakeExecutor(tx: Prisma.TransactionClient, cipher
         if (!saved.ok) return saved;
         references.push(...saved.value.references);
       }
-      const w = request.weeklySchedule;
-      if (w) {
-        if (before.value.rule) references.push({ type: 'RecurrenceRule', id: before.value.rule.id });
+      const weeklySchedules = intakeWeeklySchedules(request);
+      for (const [index, w] of weeklySchedules.entries()) {
+        const existingRule = request.weeklySchedules !== undefined ? before.value.rules?.[index] : before.value.rule;
+        if (existingRule) references.push({ type: 'RecurrenceRule', id: existingRule.id });
         else {
           const participants = w.participants.map(k => ids.get(k)!);
           const owned = await tx.student.findMany({ where: { teacherId: input.teacherId, id: { in: participants } }, select: { id: true, updatedAtTs: true } });
-          const saved = await create['scheduling.create'].execute({ ...input, target: { type: 'Schedule', id: `proposal:intake:${input.pendingActionId}:rule` },
+          const saved = await create['scheduling.create'].execute({ ...input, target: { type: 'Schedule', id: `proposal:intake:${input.pendingActionId}:rule:${index}` },
             parameters: { candidate: { day: w.startDate, start: w.start, end: w.end, location: w.location, participants, format: w.format, note: request.note,
               recurrence: 'weekly', weekdays: w.weekdays, ...(w.endDate ? { endDate: w.endDate } : {}) }, studentVersions: Object.fromEntries(owned.map(s => [s.id, s.updatedAtTs.toISOString()])) } });
           if (!saved.ok) return saved;
@@ -102,7 +119,7 @@ export function createStudentIntakeExecutor(tx: Prisma.TransactionClient, cipher
           lines.push(`${s.name}：已购${balance.value.purchased}次，已扣${balance.value.attended}次，剩余${balance.value.remaining}次`);
         }
       }
-      return ok({ summary: `已保存${request.students.map(s => s.name).join('、')}的档案${request.weeklySchedule ? '与周课' : request.onceSchedule ? '与一次课' : ''}${request.historySessions.length ? '及历史出勤' : ''}。${lines.length ? `${lines.join('；')}。` : ''}`,
+      return ok({ summary: `已保存${request.students.map(s => s.name).join('、')}的档案${weeklySchedules.length ? `与${weeklySchedules.length}组周课` : request.onceSchedule ? '与一次课' : ''}${request.historySessions.length ? '及历史出勤' : ''}。${lines.length ? `${lines.join('；')}。` : ''}`,
         references: [...new Map(references.map(r => [`${r.type}:${r.id}`, r])).values()] });
     } catch (caught) {
       if (caught instanceof SchedulingCommandRollback && !caught.result.ok) return err(caught.result.error);

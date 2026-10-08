@@ -1,18 +1,23 @@
-.communication-panel { margin-block: 2rem; }
-.communication-entry { border-top: 1px solid var(--border, #e5e7eb); padding-block: 1.25rem; overflow-wrap: anywhere; }
-.communication-entry header { display: grid; gap: .35rem; }
-.communication-entry h3 { font-size: .9rem; margin-top: .8rem; }
-.communication-text { white-space: pre-wrap; }
-.communication-form { display: grid; gap: .9rem; padding: 1rem; margin-block: 1rem; border: 1px solid var(--border, #e5e7eb); border-radius: .75rem; }
-.communication-form label { display: grid; gap: .35rem; min-width: 0; }
-.communication-form input:not([type="checkbox"]), .communication-form select, .communication-form textarea { width: 100%; min-width: 0; border: 1px solid var(--border, #d1d5db); padding: .55rem; border-radius: .4rem; background: var(--card); }
-.communication-form input[type="checkbox"] { width: auto; justify-self: start; }
-.communication-form textarea { min-height: 5rem; resize: vertical; }
-.communication-panel .record-panel-heading, .communication-panel .button-row { flex-wrap: wrap; gap: .6rem; }
+.communication-panel { min-width: 0; margin-block: 20px; }
+.communication-entry { overflow-wrap: anywhere; padding-block: 13px; border-top: 1px solid var(--border); }
+.communication-entry header { display: grid; gap: 3px; }
+.communication-entry header strong { color: var(--foreground); font-size: 13px; font-weight: 600; }
+.communication-entry header span, .communication-entry header small { color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
+.communication-entry h3 { margin: 10px 0 5px; color: var(--foreground); font-size: 14px; }
+.communication-text { color: var(--foreground); line-height: 1.7; white-space: pre-wrap; }
+.communication-form { display: grid; gap: 12px; margin-block: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.communication-form h3 { margin: 0; color: var(--foreground); font-size: 15px; }
+.communication-form label { display: grid; min-width: 0; gap: 6px; color: var(--foreground); font-size: 13px; }
+.communication-form input:not([type="checkbox"]), .communication-form select, .communication-form textarea { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--card); color: var(--foreground); font: inherit; }
+.communication-form input:not([type="checkbox"]):focus-visible, .communication-form select:focus-visible, .communication-form textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.communication-form input[type="checkbox"] { width: 16px; height: 16px; justify-self: start; accent-color: var(--primary); }
+.communication-form input[type="checkbox"]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.communication-form textarea { min-height: 5rem; resize: vertical; line-height: 1.6; }
+.communication-panel .record-panel-heading, .communication-panel .button-row { flex-wrap: wrap; gap: 8px; }
 
-.communication-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.communication-heading h2 { margin: 0; font-size: 18px; }
-.communication-caption { margin: 6px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
-.communication-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
-.communication-pending-filter { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; margin: 0; cursor: pointer; }
-.communication-panel input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; flex: 0 0 16px; padding: 0; margin: 0; accent-color: var(--primary-active); }
+.communication-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.communication-heading h2 { margin: 0; color: var(--foreground); font-size: 17px; }
+.communication-caption { margin: 5px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.55; }
+.communication-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 13px 0; }
+.communication-pending-filter { display: inline-flex; min-height: 36px; align-items: center; gap: 8px; margin: 0; cursor: pointer; color: var(--foreground); font-size: 13px; }
+.communication-panel input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--primary); }

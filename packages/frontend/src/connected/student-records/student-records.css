@@ -1,30 +1,39 @@
-.record-panel-heading,.formal-record-card>header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.student-record-panel { min-width:0; }
-.record-count,.record-meta { color:var(--muted-foreground); font-size:13px; line-height:1.7; }
-.formal-record-card { margin:16px 0; padding:18px; background:var(--surface-soft); border:1px solid var(--border); border-radius:12px; min-width:0; }
-.formal-record-card h3,.formal-record-card h4 { margin:10px 0; }
-.formal-record-card>header>span { font-size:13px; flex-shrink:0; }
-.record-full-text { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; font:inherit; }
-.record-source { margin:14px 0; padding:12px 0; border-top:1px solid var(--hairline-soft); }
-.record-review-controls { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin-top:16px; }
-.record-review-controls label { display:flex; flex-direction:column; gap:5px; font-size:13px; }
-.record-review-controls select { background:var(--card); border:1px solid var(--input); border-radius:7px; padding:8px; }
-.record-review-controls .record-meta { width:100%; margin:0; }
-.formal-record-card [role=alert] { color:var(--destructive); line-height:1.7; }
-.formal-record-card [role=status] { color:var(--success); line-height:1.7; }
-.record-version { font-size:13px; overflow-wrap:anywhere; }
-.record-action-row { display:flex; gap:8px; margin-top:12px; }
-.record-delete-confirm { margin-top:14px; padding:16px; border:1px solid var(--error-border); border-radius:10px; background:var(--error-surface); }
-.record-delete-confirm h4 { margin-top:0; }
-.record-delete-confirm p { line-height:1.7; }
-.record-delete-confirm .button.danger { border-color:var(--destructive); background:var(--destructive); color:#fff; }
-.record-delete-confirm .button.danger:hover:not(:disabled) { background:#84241c; }
-.record-editor { display:grid; gap:12px; margin:14px 0; padding:16px; border:1px solid var(--input); border-radius:10px; background:var(--card); }
-.record-editor h3 { margin:0; }
-.record-editor label { display:grid; gap:6px; font-size:14px; }
-.record-editor input,.record-editor select,.record-editor textarea { width:100%; min-width:0; border:1px solid var(--input); border-radius:7px; padding:9px; font:inherit; background:var(--card); }
-.record-editor textarea { min-height:96px; resize:vertical; }
-.record-editor .record-meta { margin:0; }
-.record-editor [role=alert] { color:var(--destructive); line-height:1.7; margin:0; }
-.record-editor [role=status] { color:var(--success); line-height:1.7; margin:0; }
-@media(max-width:640px) { .formal-record-card { padding:12px; } .record-panel-heading { flex-wrap:wrap; } }
+.record-panel-heading, .formal-record-card > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.student-record-panel { min-width: 0; }
+.record-count, .record-meta { color: var(--muted-foreground); font-size: 12px; line-height: 1.65; }
+.formal-record-card { min-width: 0; margin: 14px 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--shadow-card); }
+.formal-record-card h3, .formal-record-card h4 { margin: 8px 0 5px; color: var(--foreground); }
+.formal-record-card > header > span { flex-shrink: 0; color: var(--muted-foreground); font-size: 12px; }
+.record-full-text { overflow-wrap: anywhere; font: inherit; line-height: 1.75; white-space: pre-wrap; }
+.record-source { margin: 11px 0; padding: 10px 0; border-top: 1px solid var(--hairline-soft); }
+.record-review-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 13px; }
+.record-review-controls label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.record-review-controls select { padding: 8px; border: 1px solid var(--input); border-radius: 8px; background: var(--card); color: var(--foreground); font: inherit; }
+.record-review-controls select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.record-review-controls .record-meta { width: 100%; margin: 0; }
+.formal-record-card [role="alert"] { color: var(--destructive); line-height: 1.65; }
+.formal-record-card [role="status"] { color: var(--muted-foreground); line-height: 1.65; }
+.formal-record-card > [role="status"] { color: var(--success); }
+.record-version { overflow-wrap: anywhere; font-size: 12px; }
+.record-action-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.record-delete-confirm { margin-top: 12px; padding: 13px; border: 1px solid var(--error-border); border-radius: 10px; background: var(--error-surface); }
+.record-delete-confirm h4 { margin-top: 0; }
+.record-delete-confirm p { line-height: 1.65; }
+.record-delete-confirm .button.danger { border-color: var(--destructive); background: var(--destructive); color: #fff; }
+.record-delete-confirm .button.danger:hover:not(:disabled) { background: #84241c; }
+.record-editor { display: grid; gap: 10px; margin: 12px 0; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.record-editor h3 { margin: 0; }
+.record-editor label { display: grid; gap: 6px; font-size: 13px; }
+.record-editor input, .record-editor select, .record-editor textarea { width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--input); border-radius: 8px; background: var(--card); color: var(--foreground); font: inherit; }
+.record-editor input:focus-visible, .record-editor select:focus-visible, .record-editor textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.record-editor textarea { min-height: 96px; resize: vertical; }
+.record-editor .record-meta { margin: 0; }
+.record-editor [role="alert"] { margin: 0; color: var(--destructive); line-height: 1.65; }
+.record-editor [role="status"] { margin: 0; color: var(--muted-foreground); line-height: 1.65; }
+.record-editor [role="status"]:not(.record-meta) { color: var(--success); }
+
+@media (max-width: 640px) {
+  .formal-record-card { padding: 12px; }
+  .record-panel-heading { flex-wrap: wrap; }
+  .formal-record-card > header { align-items: flex-start; flex-wrap: wrap; }
+}

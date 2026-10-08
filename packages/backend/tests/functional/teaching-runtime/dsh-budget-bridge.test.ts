@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDshBudgetBridge, type DshBudgetService } from '../../../src/app/teaching-runtime/dsh-budget-bridge.js';
-import { boundedTextRequest, budgetedStream, createHostBudgetBridge, settledUsage } from '../../../../../scripts/dsh-host-budget.js';
+import { boundedTextRequest, budgetedStream, createHostBudgetBridge, measureTextRequest, settledUsage } from '../../../../../scripts/dsh-host-budget.js';
 import type { DshHostBudgetCall, DshHostRunRequest } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 
 const policy = { model: 'synthetic-only', version: 1, maxInputTokens: 10000, maxOutputTokens: 800 };
@@ -67,6 +67,18 @@ describe('per-provider-call durable budget bridge', () => {
     expect(over.messages[0].content[0].text.length).toBe(10000);
     expect(() => boundedTextRequest({ ...options, maxTokens: 5000 }, policy, serialize)).toThrow();
     expect(() => boundedTextRequest({ ...options, messages: [{ content: [{ type: 'tool-result', content: [{ type: 'image' }] }] }] }, policy, serialize)).toThrow();
+  });
+  it('exposes the same conservative UTF-8 preflight measurement used before reservation', () => {
+    const measuredOptions = { ...options, messages: [{ role: 'user', content: [{ type: 'text', text: '中文🌤' }] }] };
+    const measured = measureTextRequest(measuredOptions, policy, serialize);
+    expect(measured.serializedBytes).toBe(Buffer.byteLength(JSON.stringify(measuredOptions), 'utf8'));
+    expect(measured.upperBound).toBe(measured.serializedBytes + 1024 + 64 * measuredOptions.messages.length);
+    expect(measured.maxInputTokens).toBe(policy.maxInputTokens);
+    expect(measured.fits).toBe(true);
+    expect(boundedTextRequest(measuredOptions, policy, serialize)).toEqual(measured);
+    const oversized = measureTextRequest({ ...options, messages: [{ role: 'user', content: [{ type: 'text', text: '字'.repeat(10000) }] }] }, policy, serialize);
+    expect(oversized.upperBound).toBeGreaterThan(oversized.maxInputTokens);
+    expect(oversized.fits).toBe(false);
   });
   it('blocks later calls when reserve or settlement fails and never exposes failure internals to the host', async () => {
     const f = fixture(); f.settle.mockRejectedValueOnce(new Error('synthetic-db-password'));

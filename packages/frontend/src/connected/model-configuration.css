@@ -4,14 +4,14 @@
 .model-configuration p { margin: 0 0 16px; }
 .model-list { display: grid; gap: 10px; margin: 20px 0; padding: 0; border: 0; }
 .model-list legend { margin-bottom: 10px; font-weight: 600; color: var(--ink); }
-.model-card { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 14px; border: 1px solid var(--hairline); border-radius: 10px; cursor: pointer; }
-.model-card:has(input:checked) { border-color: var(--ink); background: #faf8f4; }
+.model-card { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 14px; border: 1px solid var(--hairline); border-radius: var(--radius-control); background: var(--card); cursor: pointer; }
+.model-card:has(input:checked) { border-color: var(--accent-light); background: var(--surface-hover); box-shadow: inset 3px 0 var(--accent-light); }
 .model-card input { flex: 0 0 18px; width: 18px; min-height: 18px; margin: 3px 0 0; accent-color: var(--primary); }
 .model-card span { display: grid; min-width: 0; gap: 4px; }
 .model-card small { color: var(--text-muted); overflow-wrap: anywhere; }
-.model-empty { display: grid; gap: 8px; padding: 18px; margin: 20px 0; background: #f5f1e9; border-radius: 10px; }
+.model-empty { display: grid; gap: 8px; padding: 16px; margin: 18px 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--card); }
 .model-empty span, .model-state { color: var(--text-muted); font-size: 13px; }
-.model-error { color: #9d473c !important; }
+.model-error { color: var(--destructive) !important; }
 .model-edit { margin-top: 18px; }
 .model-configuration label { min-width: 0; }
 .model-configuration input, .model-configuration select { box-sizing: border-box; max-width: 100%; }

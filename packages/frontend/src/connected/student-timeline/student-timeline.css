@@ -1,59 +1,67 @@
 .student-timeline-readback { min-width: 0; }
-.student-timeline-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.student-timeline-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .student-timeline-heading h2 { margin: 0; color: var(--foreground); }
-.student-timeline-heading button, .student-timeline-error button { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--foreground); padding: 8px 12px; font: inherit; cursor: pointer; }
+.student-timeline-heading button, .student-timeline-error button { padding: 8px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--foreground); cursor: pointer; font: inherit; }
 .student-timeline-heading button:disabled, .student-timeline-error button:disabled { cursor: wait; opacity: .6; }
-.student-timeline-eyebrow { margin: 0 0 4px; color: var(--primary-active); font-size: 11px; letter-spacing: .08em; }
-.student-timeline-caption, .student-timeline-count { margin: 6px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
-.student-timeline-count { margin: 22px 0 0; }
-.student-timeline-filters { display: grid; gap: 14px; margin-top: 20px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
-.student-timeline-filter-help { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.7; }
-.student-timeline-date-fields { display: flex; flex-wrap: wrap; gap: 12px; }
-.student-timeline-date-fields label { display: grid; gap: 5px; color: var(--foreground); font-size: 12px; font-weight: 600; }
-.student-timeline-date-fields input { min-height: 34px; border: 1px solid var(--border); border-radius: 7px; padding: 0 8px; background: var(--surface); color: var(--foreground); font: inherit; font-weight: 400; }
+.student-timeline-heading button:focus-visible, .student-timeline-error button:focus-visible, .student-timeline-filter-actions button:focus-visible, .student-timeline-load-more:focus-visible, .student-timeline-open:focus-visible, .student-timeline-detail button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.student-timeline-eyebrow { margin: 0 0 4px; color: var(--accent-foreground); font-size: 11px; letter-spacing: .08em; }
+.student-timeline-caption, .student-timeline-count { margin: 5px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.55; }
+.student-timeline-count { margin: 18px 0 0; }
+.student-timeline-filters { display: grid; gap: 12px; margin-top: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
+.student-timeline-filter-help { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
+.student-timeline-date-fields { display: flex; flex-wrap: wrap; gap: 10px; }
+.student-timeline-date-fields label { display: grid; flex: 1 1 180px; gap: 5px; margin: 0; color: var(--foreground); font-size: 12px; font-weight: 600; }
+.student-timeline-date-fields input { min-height: 34px; padding: 0 8px; border: 1px solid var(--input); border-radius: 7px; background: var(--card); color: var(--foreground); font: inherit; font-weight: 400; }
+.student-timeline-date-fields input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .student-timeline-filters fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .student-timeline-filters legend { color: var(--foreground); font-size: 12px; font-weight: 600; }
-.student-timeline-filter-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 8px; }
-.student-timeline-filter-options label { display: inline-flex; align-items: center; min-height: 36px; gap: 8px; margin: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--foreground); font-size: 12px; cursor: pointer; }
-.student-timeline-filter-options input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--primary-active); }
-.student-timeline-filter-options input:focus-visible { outline: 2px solid var(--primary-active); outline-offset: 3px; }
-.student-timeline-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.student-timeline-filter-actions button, .student-timeline-load-more { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--foreground); padding: 8px 12px; font: inherit; cursor: pointer; }
-.student-timeline-filter-actions button:first-child { border-color: var(--primary-active); background: var(--primary-active); color: white; }
+.student-timeline-filter-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 7px; margin-top: 7px; }
+.student-timeline-filter-options label { display: inline-flex; min-height: 34px; align-items: center; gap: 7px; margin: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--foreground); cursor: pointer; font-size: 12px; }
+.student-timeline-filter-options input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--primary); }
+.student-timeline-filter-options input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.student-timeline-filter-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.student-timeline-filter-actions button, .student-timeline-load-more { padding: 8px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--foreground); cursor: pointer; font: inherit; }
+.student-timeline-filter-actions button:first-child { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
 .student-timeline-filter-actions button:disabled, .student-timeline-load-more:disabled { cursor: wait; opacity: .6; }
-.student-timeline-error { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 18px; padding: 12px; border: 1px solid var(--error-border); border-radius: 9px; background: var(--error-surface); color: var(--destructive); font-size: 13px; line-height: 1.6; }
-.student-timeline-state, .student-timeline-empty { padding: 25px 0; color: var(--text-muted); font-size: 13px; }
-.student-timeline-entries { margin: 14px 0 0; padding: 0; list-style: none; }
-.student-timeline-entry { padding: 16px 0; border-top: 1px solid var(--border); }
-.student-timeline-entry-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-.student-timeline-entry-heading h3 { margin: 3px 0 0; color: var(--foreground); font-size: 15px; }
-.student-timeline-entry-heading time { flex-shrink: 0; color: var(--text-muted); font-size: 12px; }
-.student-timeline-entry-type { color: var(--primary-active); font-size: 11px; letter-spacing: .04em; }
-.student-timeline-summary { margin: 8px 0 0; color: var(--foreground); font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
-.student-timeline-metadata, .student-timeline-communication { display: flex; flex-wrap: wrap; gap: 7px 16px; margin: 11px 0 0; }
-.student-timeline-metadata > div, .student-timeline-communication > div { display: inline-flex; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.5; }
-.student-timeline-metadata dt, .student-timeline-communication dt { color: var(--text-muted); }
-.student-timeline-metadata dd, .student-timeline-communication dd { margin: 0; color: var(--foreground); overflow-wrap: anywhere; }
-.student-timeline-communication { padding-top: 10px; border-top: 1px dashed var(--border); }
-.student-timeline-open { margin-top: 12px; border: 0; padding: 0; background: transparent; color: var(--primary-active); font: inherit; font-size: 12px; cursor: pointer; }
-.student-timeline-load-more { display: block; margin: 16px auto 0; }
-.student-timeline-detail-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; background: rgb(0 0 0 / 35%); }
-.student-timeline-detail { box-sizing: border-box; width: min(620px, 100%); max-height: min(720px, 90vh); overflow: auto; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--foreground); box-shadow: 0 16px 45px rgb(0 0 0 / 20%); }
-.student-timeline-detail > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.student-timeline-detail h2 { margin: 3px 0 0; font-size: 18px; }
-.student-timeline-detail > header button { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--foreground); padding: 6px 10px; font: inherit; cursor: pointer; }
-.student-timeline-detail-fields { display: grid; gap: 10px; margin: 18px 0; }
-.student-timeline-detail-fields > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; font-size: 13px; line-height: 1.6; }
-.student-timeline-detail-fields dt { color: var(--text-muted); }
-.student-timeline-detail-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.student-timeline-source-note { padding: 10px 12px; border-radius: 8px; background: var(--surface-soft); color: var(--text-muted); font-size: 12px; line-height: 1.6; }
-.student-timeline-source-meta { color: var(--text-muted); font-size: 12px; }
-.student-timeline-source pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; border-radius: 8px; background: var(--surface-soft); font: inherit; font-size: 13px; line-height: 1.6; }
-@media (max-width: 640px) { .student-timeline-heading, .student-timeline-entry-heading, .student-timeline-error { align-items: flex-start; flex-direction: column; } .student-timeline-detail-backdrop { padding: 8px; place-items: end center; } .student-timeline-detail { max-height: 92vh; border-radius: 12px 12px 0 0; padding: 16px; } .student-timeline-detail-fields > div { grid-template-columns: 76px minmax(0, 1fr); } }
+.student-timeline-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 12px; border: 1px solid var(--error-border); border-radius: 9px; background: var(--error-surface); color: var(--destructive); font-size: 13px; line-height: 1.6; }
+.student-timeline-state, .student-timeline-empty { padding: 22px 0; color: var(--muted-foreground); font-size: 13px; }
+.student-timeline-entries { margin: 12px 0 0; padding: 0; list-style: none; }
+.student-timeline-entry { padding: 14px 0; border-top: 1px solid var(--border); }
+.student-timeline-entry-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.student-timeline-entry-heading h3 { margin: 3px 0 0; color: var(--foreground); font-size: 14px; }
+.student-timeline-entry-heading time { flex-shrink: 0; color: var(--muted-foreground); font-size: 12px; }
+.student-timeline-entry-type { color: var(--accent-foreground); font-size: 11px; letter-spacing: .04em; }
+.student-timeline-summary { margin: 7px 0 0; color: var(--foreground); font-size: 13px; line-height: 1.65; white-space: pre-wrap; }
+.student-timeline-metadata, .student-timeline-communication { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 9px 0 0; }
+.student-timeline-metadata > div, .student-timeline-communication > div { display: inline-flex; min-width: 0; gap: 5px; font-size: 12px; line-height: 1.5; }
+.student-timeline-metadata dt, .student-timeline-communication dt { color: var(--muted-foreground); }
+.student-timeline-metadata dd, .student-timeline-communication dd { margin: 0; overflow-wrap: anywhere; color: var(--foreground); }
+.student-timeline-communication { padding-top: 9px; border-top: 1px dashed var(--border); }
+.student-timeline-open { margin-top: 10px; padding: 0; border: 0; background: transparent; color: var(--primary); cursor: pointer; font: inherit; font-size: 12px; }
+.student-timeline-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.student-timeline-load-more { display: block; margin: 14px auto 0; }
 
-.student-timeline-filters .student-timeline-category-filter { padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.student-timeline-detail-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; background: var(--overlay); }
+.student-timeline-detail { box-sizing: border-box; width: min(620px, 100%); max-height: min(720px, 90vh); overflow: auto; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius-dialog); background: var(--card); box-shadow: var(--shadow-dialog); color: var(--foreground); }
+.student-timeline-detail > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.student-timeline-detail h2 { margin: 3px 0 0; font-size: 17px; }
+.student-timeline-detail > header button { padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--foreground); cursor: pointer; font: inherit; }
+.student-timeline-detail-fields { display: grid; gap: 8px; margin: 15px 0; }
+.student-timeline-detail-fields > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; font-size: 13px; line-height: 1.55; }
+.student-timeline-detail-fields dt { color: var(--muted-foreground); }
+.student-timeline-detail-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.student-timeline-source-note { padding: 9px 11px; border-radius: 8px; background: var(--surface-soft); color: var(--muted-foreground); font-size: 12px; line-height: 1.55; }
+.student-timeline-source-meta { color: var(--muted-foreground); font-size: 12px; }
+.student-timeline-source pre { max-height: 260px; overflow: auto; padding: 9px; border-radius: 8px; background: var(--surface-soft); font: inherit; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.student-timeline-filters .student-timeline-category-filter { padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
 .student-timeline-category-filter legend { padding: 0 4px; }
-.student-timeline-filter-options label:has(input:checked) { background: var(--surface); border-color: var(--primary-active); }
+.student-timeline-filter-options label:has(input:checked) { border-color: rgb(185 79 29 / 32%); background: var(--accent); }
 .student-timeline-filters fieldset:disabled .student-timeline-filter-options { opacity: .55; }
 .student-timeline-filters fieldset:disabled label { cursor: default; }
-.student-timeline-date-fields label { flex: 1 1 180px; margin: 0; }
+
+@media (max-width: 640px) {
+  .student-timeline-heading, .student-timeline-entry-heading, .student-timeline-error { align-items: flex-start; flex-direction: column; }
+  .student-timeline-detail-backdrop { place-items: end center; padding: 8px; }
+  .student-timeline-detail { max-height: 92vh; padding: 16px; border-radius: 12px 12px 0 0; }
+  .student-timeline-detail-fields > div { grid-template-columns: 76px minmax(0, 1fr); }
+}

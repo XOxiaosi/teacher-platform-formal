@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { err, internalError, notFound, ok } from '@teacher-platform/contracts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
-import { createFieldCipher, loadEncryptionKey, encryptJsonFieldValue, decryptJsonFieldValue } from '../../../src/shared/field-encryption/index.js';
+import { createFieldCipher, loadEncryptionKey, encryptJsonFieldValue, decryptFieldValue, decryptJsonFieldValue } from '../../../src/shared/field-encryption/index.js';
 import { createTeachingTaskService } from '../../../src/features/teaching-tasks/index.js';
 import { createLessonLedgerService, createPaymentService } from '../../../src/features/payments/index.js';
 import { createToolRegistry } from '../../../src/shared/tool-registry/tool-registry.js';
@@ -108,6 +108,105 @@ describe('one atomic student intake confirmation', () => {
     expect(first.participants.map(p => p.studentId)).toEqual([students[0]!.id]);
     expect(first.classFormat).toBe('small_group');
     expect(await s.confirm().confirm(input)).toEqual(saved); expect(await s.counts()).toEqual(counts);
+  });
+
+  it('confirms the second student price, two weekly groups and only that student’s five dated attendances', async () => {
+    const authorization: StudentIntakeAuthorization = { students: [
+      { name: '甲', grade: '高一' }, { name: '乙', grade: '高一', unitPriceCents: 26_000 },
+      { name: '丙', grade: '高三' }, { name: '丁', grade: '高三' },
+    ], writes: ['students.create.prepare', 'students.unitPrice.prepare', 'payments.create.prepare', 'scheduling.prepare', 'lessons.backfillGroupComplete.prepare'] };
+    const s = await setup(authorization);
+    const raw = { students: [
+      { key: 'one', name: '甲', grade: '高一' },
+      { key: 'two', name: '乙', grade: '高一', unitPriceCents: 26_000, payment: { paidAt: '2026-09-20T00:00:00+08:00', amount: 2600, units: 10 } },
+      { key: 'three', name: '丙', grade: '高三' }, { key: 'four', name: '丁', grade: '高三' },
+    ], weeklySchedules: [
+      { weekdays: [6], start: '10:00', end: '12:00', startDate: '2099-09-05', participants: ['one', 'two'], format: '小班' as const },
+      { weekdays: [7], start: '14:00', end: '16:00', startDate: '2099-09-06', participants: ['three', 'four'], format: '小班' as const },
+    ], historyFormat: '小班' as const, historySessions: ['2026-09-12', '2026-09-26', '2026-10-01', '2026-10-03', '2026-10-05'].map(day => ({
+      day, start: '10:00', end: '12:00', attendances: [{ studentKey: 'two', status: 'attended' as const }],
+    })) };
+    const input = await s.preparedInput(raw);
+    const pending = await prisma.pendingAction.findUniqueOrThrow({ where: { id: input.pendingActionId } });
+    const afterSummary = decryptFieldValue(cipher, pending.afterSummary);
+    expect(afterSummary).toContain('单价 ¥260/节');
+    expect(afterSummary).toContain('缴费 2600 元 / 10 次');
+    expect(afterSummary.match(/周课/g)).toHaveLength(2);
+    expect(await s.counts()).toEqual(Array(10).fill(0));
+    const saved = await s.confirm().confirm(input); expect(saved.ok, JSON.stringify(saved)).toBe(true);
+    const students = await prisma.student.findMany({ where: { teacherId: s.teacherId }, orderBy: { name: 'asc' } });
+    const second = students.find(student => student.name === '乙')!;
+    expect(second.unitPriceCents).toBe(26_000);
+    expect(await prisma.payment.findMany({ where: { teacherId: s.teacherId } })).toMatchObject([{ studentId: second.id, amount: 2600, lessonCount: 10 }]);
+    expect(await prisma.recurrenceRule.count({ where: { teacherId: s.teacherId } })).toBe(2);
+    const rules = await prisma.recurrenceRule.findMany({ where: { teacherId: s.teacherId }, include: { participants: { include: { student: true } } } });
+    expect(rules.map(rule => rule.participants.map(participant => participant.student.name).sort().join('|')).sort()).toEqual(['丁|丙', '乙|甲']);
+    const history = await prisma.lesson.findMany({ where: { teacherId: s.teacherId }, orderBy: { dateTs: 'asc' },
+      select: { studentId: true, status: true, dateTs: true, lessonFeeCents: true, feeSnapshotAtTs: true } });
+    expect(history.map(lesson => lesson.dateTs.toISOString())).toEqual([
+      '2026-09-12T02:00:00.000Z', '2026-09-26T02:00:00.000Z', '2026-10-01T02:00:00.000Z',
+      '2026-10-03T02:00:00.000Z', '2026-10-05T02:00:00.000Z',
+    ]);
+    expect(history.every(lesson => lesson.studentId === second.id && lesson.status === 'attended')).toBe(true);
+    expect(history.map(lesson => lesson.lessonFeeCents)).toEqual(Array(5).fill(26_000));
+    expect(history.every(lesson => lesson.feeSnapshotAtTs instanceof Date)).toBe(true);
+    expect(await createLessonLedgerService({ getClient: async () => prisma, cipher }).calculateBalance({ teacherId: s.teacherId, studentId: second.id }))
+      .toMatchObject({ ok: true, value: { purchased: 10, attended: 5, remaining: 5 } });
+    const counts = await s.counts(); expect(await s.confirm().confirm(input)).toEqual(saved); expect(await s.counts()).toEqual(counts);
+  });
+
+  it('rejects overlapping weekly groups in one intake before creating a confirmation card', async () => {
+    const authorization: StudentIntakeAuthorization = { students: [
+      { name: '甲', grade: '高一' }, { name: '乙', grade: '高一' }, { name: '丙', grade: '高三' }, { name: '丁', grade: '高三' },
+    ], writes: ['students.create.prepare', 'scheduling.prepare'] };
+    const s = await setup(authorization);
+    const result = await s.prepare({ students: authorization.students.map((student, index) => ({
+      key: `student-${index}`, name: student.name, grade: student.grade,
+    })), weeklySchedules: [
+      { weekdays: [6], start: '10:00', end: '12:00', startDate: '2099-09-05', participants: ['student-0', 'student-1'], format: '小班' },
+      { weekdays: [6], start: '11:00', end: '13:00', startDate: '2099-09-05', participants: ['student-2', 'student-3'], format: '小班' },
+    ] });
+    expect(result.ok).toBe(false);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await s.counts()).toEqual(Array(10).fill(0));
+  });
+
+  it('rolls back an explicit unit-price update together with the intake writes after a late failure', async () => {
+    const authorization: StudentIntakeAuthorization = { students: [
+      { name: '小a', grade: '高二', unitPriceCents: 26_000 }, { name: '小吧', grade: '高二' },
+    ], writes: ['students.create.prepare', 'students.unitPrice.prepare', 'payments.create.prepare', 'scheduling.prepare', 'lessons.backfillGroupComplete.prepare'] };
+    const s = await setup(authorization);
+    const existing = await prisma.student.create({ data: { teacherId: s.teacherId, name: '小a', grade: '高二' } });
+    authorization.students[0]!.studentId = existing.id;
+    const raw = request();
+    raw.students[0] = { ...raw.students[0]!, studentId: existing.id, unitPriceCents: 26_000 };
+    const input = await s.preparedInput(raw);
+    const before = await s.counts();
+
+    expect((await s.confirm(true).confirm(input)).ok).toBe(false);
+    expect(await s.counts()).toEqual(before);
+    expect(await prisma.student.findFirstOrThrow({ where: { id: existing.id, teacherId: s.teacherId }, select: { unitPriceCents: true } }))
+      .toEqual({ unitPriceCents: null });
+    expect(await prisma.pendingAction.findUnique({ where: { id: input.pendingActionId } })).toMatchObject({ status: 'pending' });
+
+    expect((await s.confirm().confirm(input)).ok).toBe(true);
+    expect(await prisma.student.findFirstOrThrow({ where: { id: existing.id, teacherId: s.teacherId }, select: { unitPriceCents: true } }))
+      .toEqual({ unitPriceCents: 26_000 });
+    expect((await s.counts()).slice(0, 7)).toEqual([2, 2, 1, 3, 5, 7, 5]);
+  });
+
+  it('allows confirmed historical attendance to create a negative lesson balance', async () => {
+    const authorization: StudentIntakeAuthorization = { students: [{ name: '欠课测试生', grade: '高一' }], writes: ['students.create.prepare', 'lessons.backfillGroupComplete.prepare'] };
+    const s = await setup(authorization);
+    const input = await s.preparedInput({ students: [{ key: 's', name: '欠课测试生', grade: '高一' }], historySessions: [
+      { day: '2026-09-12', start: '10:00', end: '11:00', attendances: [{ studentKey: 's', status: 'attended' }] },
+    ] });
+    const saved = await s.confirm().confirm(input); expect(saved.ok, JSON.stringify(saved)).toBe(true);
+    const student = await prisma.student.findFirstOrThrow({ where: { teacherId: s.teacherId } });
+    expect(await createLessonLedgerService({ getClient: async () => prisma, cipher }).calculateBalance({ teacherId: s.teacherId, studentId: student.id }))
+      .toMatchObject({ ok: true, value: { purchased: 0, attended: 1, remaining: -1 } });
+    expect(await prisma.scheduleCompletionSnapshot.findFirst({ where: { teacherId: s.teacherId } })).toMatchObject({ balanceBefore: 0, balanceAfter: -1 });
+    const counts = await s.counts(); expect(await s.confirm().confirm(input)).toEqual(saved); expect(await s.counts()).toEqual(counts);
   });
 
   it('canonicalizes keys, ordering and discovered IDs for both pending and consumed intent replay', async () => {

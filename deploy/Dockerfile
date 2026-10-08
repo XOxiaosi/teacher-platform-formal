@@ -53,6 +53,9 @@ RUN apt-get update \
 COPY --from=dsh-runtime /opt/dsh /opt/dsh
 COPY --from=build /app/scripts/dsh-teaching-host.ts ./scripts/dsh-teaching-host.ts
 COPY --from=build /app/scripts/dsh-host-budget.ts ./scripts/dsh-host-budget.ts
+COPY --from=build /app/scripts/dsh-teaching-compaction.ts ./scripts/dsh-teaching-compaction.ts
+COPY --from=build /app/scripts/dsh-teaching-host-protocol.ts ./scripts/dsh-teaching-host-protocol.ts
+COPY --from=build /app/scripts/dsh-teaching-system-prompt.ts ./scripts/dsh-teaching-system-prompt.ts
 
 FROM nginx:alpine AS web
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

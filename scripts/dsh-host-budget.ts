@@ -1,8 +1,8 @@
-import type { DshHostBudgetCall, DshHostBudgetPolicy, DshHostBudgetResult, DshHostRunRequest } from '../packages/backend/src/app/teaching-runtime/dsh-adapter-contract.js';
+import type { DshHostBudgetCall, DshHostBudgetErrorCode, DshHostBudgetPolicy, DshHostBudgetResult, DshHostRunRequest } from '../packages/backend/src/app/teaching-runtime/dsh-adapter-contract.js';
 
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
 export class DshBudgetHostError extends Error {
-  constructor(readonly code: 'DSH_BUDGET_INPUT_TOO_LARGE' | 'DSH_BUDGET_TEXT_ONLY' | 'DSH_BUDGET_UNAVAILABLE') { super(code); }
+  constructor(readonly code: DshHostBudgetErrorCode, readonly mainRequestAttempted?: boolean) { super(code); }
 }
 export function validHostBudget(value: unknown, model: string): value is DshHostBudgetPolicy {
   return object(value) && Object.keys(value).every(key => ['model', 'version', 'maxInputTokens', 'maxOutputTokens'].includes(key))
@@ -48,18 +48,47 @@ export function settledUsage(value: unknown): { promptTokens: number; completion
     ? { promptTokens, completionTokens: value.outputTokens } : null;
 }
 
+export interface BoundedTextRequestMeasurement {
+  /** Serialized request size from the fixed provider serializer, in UTF-8 bytes. */
+  serializedBytes: number;
+  /** Conservative input-token upper bound, including bounded framing overhead. */
+  upperBound: number;
+  /** Configured maximum input budget; this is not an output token count. */
+  maxInputTokens: number;
+  /** False means the caller must compact/rebuild before any reservation or provider call. */
+  fits: boolean;
+}
+
 /** Uses the fixed provider serializer, including system prompt and tool schemas.
  * UTF-8 bytes plus framing is a conservative upper bound for text tokens; never
- * truncate the actual request in order to fit the reserved maximum. */
-export function boundedTextRequest(options: any, policy: DshHostBudgetPolicy, serialize: (options: any) => any): void {
+ * truncate the actual request in order to fit the reserved maximum. The
+ * measurement is also exposed so a caller can make the same preflight decision
+ * before a model call without duplicating the provider serialization rules. */
+export function measureTextRequest(
+  options: any,
+  policy: DshHostBudgetPolicy,
+  serialize: (options: any) => any,
+): BoundedTextRequestMeasurement {
   const textBlocks = (blocks: unknown): boolean => Array.isArray(blocks) && blocks.every(block => object(block)
     && (['text', 'reasoning', 'tool-call'].includes(block.type) || block.type === 'tool-result' && textBlocks(block.content)));
   if (options.provider !== 'deepseek-official' || options.model !== policy.model || options.maxTokens !== policy.maxOutputTokens
     || !Array.isArray(options.messages) || options.messages.some((message: any) => !textBlocks(message?.content))) throw new DshBudgetHostError('DSH_BUDGET_TEXT_ONLY');
   const serialized = serialize(options);
-  const upperBound = Buffer.byteLength(JSON.stringify(serialized), 'utf8') + 1024
+  const serializedBytes = Buffer.byteLength(JSON.stringify(serialized), 'utf8');
+  const upperBound = serializedBytes + 1024
     + 64 * ((serialized.messages?.length ?? 0) + (serialized.tools?.length ?? 0));
-  if (upperBound > policy.maxInputTokens) throw new DshBudgetHostError('DSH_BUDGET_INPUT_TOO_LARGE');
+  return { serializedBytes, upperBound, maxInputTokens: policy.maxInputTokens, fits: upperBound <= policy.maxInputTokens };
+}
+
+/** Reject before budget reservation and before the provider stream is created. */
+export function boundedTextRequest(
+  options: any,
+  policy: DshHostBudgetPolicy,
+  serialize: (options: any) => any,
+): BoundedTextRequestMeasurement {
+  const measurement = measureTextRequest(options, policy, serialize);
+  if (!measurement.fits) throw new DshBudgetHostError('DSH_BUDGET_INPUT_TOO_LARGE');
+  return measurement;
 }
 
 export function budgetedStream(policy: DshHostBudgetPolicy, bridge: ReturnType<typeof createHostBudgetBridge>, serialize: (options: any) => any) {

@@ -47,7 +47,17 @@ describe('student lesson price', () => {
     render(<TodayPage actions={a} />);
     expect(screen.getByText('本周课酬')).toBeInTheDocument();
     expect(screen.getByText('¥1,650')).toBeInTheDocument();
-    expect(screen.getByText('另有 2 节未计价')).toBeInTheDocument();
+    expect(screen.getByText('另有 2 节未计价，未计入本周课酬')).toBeInTheDocument();
     expect(screen.queryByText('本周已完成排期')).not.toBeInTheDocument();
+  });
+  it('keeps the pending-work shortcut and carries its schedule filter', () => {
+    const setUi = vi.fn();
+    const a = actions({ setUi });
+    render(<TodayPage actions={a} />);
+    const link = screen.getByRole('link', { name: '查看并处理排期' });
+    expect(link).toHaveAttribute('href', '#/schedules');
+    fireEvent.click(link);
+    const update = setUi.mock.calls[0][0];
+    expect(update({})).toEqual({ 'schedule.status': '已排期', 'schedule.view': 'list', 'schedule.weekOffset': 0 });
   });
 });

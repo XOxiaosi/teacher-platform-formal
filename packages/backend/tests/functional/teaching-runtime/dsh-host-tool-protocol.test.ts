@@ -1,7 +1,8 @@
 import { PassThrough } from 'node:stream';
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createHostToolBridge, parseHostRequest, startHostProtocol, TEACHING_SYSTEM_PROMPT, teachingSystemPrompt, summarizeDshTurn, compatibleHistory } from '../../../../../scripts/dsh-teaching-host.js';
-import type { DshHostRunRequest, DshHostToolCall } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
+import { DSH_HOST_FRAME_MAX_BYTES, DSH_HOST_PROTOCOL_VERSION, DSH_HOST_REQUEST_CHUNK_BYTES, type DshHostRunRequest, type DshHostToolCall } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 
 const request: DshHostRunRequest = {
   sessionId: 'synthetic-session', sessionRoot: '/tmp/synthetic-dsh-session', executionId: 'synthetic-execution', resume: false,
@@ -10,6 +11,20 @@ const request: DshHostRunRequest = {
   tools: [{ name: 'students.balance', description: '查询余额', sideEffect: 'read', parameters: { type: 'object', properties: { studentId: { type: 'string' } }, required: ['studentId'] } }],
 };
 const response = (callId = 1) => ({ type: 'tool_result', sessionId: request.sessionId, executionId: request.executionId, callId, result: { ok: true, value: { balance: 8 } } });
+const requestFrames = (value: DshHostRunRequest, requestId = 'synthetic-request') => {
+  const body = Buffer.from(JSON.stringify(value), 'utf8');
+  const chunks = Array.from({ length: Math.ceil(body.length / DSH_HOST_REQUEST_CHUNK_BYTES) }, (_, sequence) => {
+    const bytes = body.subarray(sequence * DSH_HOST_REQUEST_CHUNK_BYTES, (sequence + 1) * DSH_HOST_REQUEST_CHUNK_BYTES);
+    return { type: 'request_chunk', requestId, sequence, data: bytes.toString('base64') };
+  });
+  const sha256 = createHash('sha256').update(body).digest('hex');
+  return [
+    { type: 'request_start', protocolVersion: DSH_HOST_PROTOCOL_VERSION, requestId, totalBytes: body.length, chunkCount: chunks.length, sha256 },
+    ...chunks,
+    { type: 'request_end', requestId, totalBytes: body.length, chunkCount: chunks.length, sha256 },
+  ];
+};
+const sendFrames = (input: PassThrough, frames: unknown[]) => input.write(frames.map(frame => `${JSON.stringify(frame)}\n`).join(''));
 
 describe('DSH host scoped bidirectional JSONL contract', () => {
   it('instructs the actual host to prepare weekly proposals without nonessential clarification or charging', () => {
@@ -65,7 +80,10 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(TEACHING_SYSTEM_PROMPT).toContain('一次排课填写onceSchedule的day/start/end/participants，不得改成周课');
     expect(TEACHING_SYSTEM_PROMPT).toContain('未要求的部分省略且不追问');
     expect(TEACHING_SYSTEM_PROMPT).toContain('即使整份草稿只有一名学生，也必须填写historyFormat为小班');
-    expect(TEACHING_SYSTEM_PROMPT).toContain('不能只在weeklySchedule或onceSchedule的format中填写');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('不能只在weeklySchedules或onceSchedule的format中填写');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('教师明确单价时按人民币每节填写unitPriceCents整数分');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('新周课使用weeklySchedules数组');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('仅兼容旧确认卡中的单数weeklySchedule');
     expect(TEACHING_SYSTEM_PROMPT).toContain('多人小班中某一堂只有一人参加仍保持小班');
     expect(TEACHING_SYSTEM_PROMPT).not.toContain('建档确认保存后重新查询编号');
     expect(TEACHING_SYSTEM_PROMPT).not.toContain('缴费必须确认保存并重新查余额');
@@ -202,6 +220,49 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     const expired = createHostToolBridge(request, vi.fn(), 5);
     await expect(expired.execute('students.balance', {})).rejects.toThrow(); expect(expired.pendingCount).toBe(0);
   });
+  it('assembles exact bounded multipart UTF-8 JSON before launching the host', async () => {
+    const input = new PassThrough(); const output = new PassThrough(); const frames: any[] = [];
+    const bodyRequest = { ...request, history: [{ role: 'user' as const, content: '课堂资料🙂'.repeat(110_000) }] };
+    const wireFrames = requestFrames(bodyRequest);
+    expect(Buffer.byteLength(JSON.stringify(wireFrames[0]))).toBeLessThan(DSH_HOST_FRAME_MAX_BYTES);
+    expect(Math.max(...wireFrames.map(frame => Buffer.byteLength(JSON.stringify(frame))))).toBeLessThan(DSH_HOST_FRAME_MAX_BYTES);
+    output.on('data', chunk => frames.push(JSON.parse(chunk.toString())));
+    const runner = vi.fn(async (_root, parsedRequest) => ({ sessionId: parsedRequest.sessionId, lastEventSeq: 1, outcome: 'completed' as const,
+      reply: '已接收', replayed: false, modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0 }));
+    startHostProtocol('/synthetic/runtime', { input, output } as any, runner);
+    sendFrames(input, wireFrames);
+    await vi.waitFor(() => expect(frames.at(-1)?.result?.reply).toBe('已接收'));
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(runner.mock.calls[0]![1].history).toEqual(bodyRequest.history);
+    input.destroy(); output.destroy();
+  });
+  it.each([
+    'legacy single JSON body',
+    'chunk before start',
+    'out-of-order chunks',
+    'missing chunk',
+    'end digest mismatch',
+    'chunk body mismatch',
+  ])('rejects malformed multipart input before launching the host: %s', async scenario => {
+    const input = new PassThrough(); const output = new PassThrough(); let responseText = '';
+    const runner = vi.fn();
+    output.on('data', chunk => { responseText += chunk.toString(); });
+    startHostProtocol('/synthetic/runtime', { input, output } as any, runner as any);
+    const frames = requestFrames(request);
+    let malformed: unknown[];
+    if (scenario === 'legacy single JSON body') malformed = [request];
+    else if (scenario === 'chunk before start') malformed = [frames[1]];
+    else if (scenario === 'out-of-order chunks') {
+      const large = requestFrames({ ...request, history: [{ role: 'user', content: 'x'.repeat(DSH_HOST_REQUEST_CHUNK_BYTES + 1) }] });
+      malformed = [large[0], large[2], ...large.slice(3)];
+    } else if (scenario === 'missing chunk') malformed = [frames[0], frames.at(-1)];
+    else if (scenario === 'end digest mismatch') malformed = [frames[0], ...frames.slice(1, -1), { ...frames.at(-1), sha256: '0'.repeat(64) }];
+    else malformed = [frames[0], { ...frames[1], data: `${(frames[1] as any).data}A` }];
+    sendFrames(input, malformed);
+    await vi.waitFor(() => expect(responseText).toContain('DSH_HOST_PROTOCOL_REJECTED'));
+    expect(runner).not.toHaveBeenCalled();
+    input.destroy(); output.destroy();
+  });
   it('processes a reply while the runner is waiting and emits one final result', async () => {
     const input = new PassThrough(); const output = new PassThrough(); const frames: any[] = [];
     output.on('data', chunk => {
@@ -213,7 +274,7 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
       return { sessionId: request.sessionId, lastEventSeq: 5, outcome: 'completed' as const, reply: '合成余额为 8', replayed: false, modelCalls: 1, inputTokens: 2, outputTokens: 3, toolCalls: 1 };
     });
     startHostProtocol('/synthetic/runtime', { input, output } as any, runner);
-    input.write(JSON.stringify(request) + '\n');
+    sendFrames(input, requestFrames(request));
     await vi.waitFor(() => expect(frames.at(-1)?.result?.outcome).toBe('completed'));
     expect(frames).toHaveLength(2); expect(runner).toHaveBeenCalledTimes(1);
     input.destroy(); output.destroy();
@@ -222,7 +283,7 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     const input = new PassThrough(); const output = new PassThrough(); let text = '';
     output.on('data', chunk => { text += chunk.toString(); });
     startHostProtocol('/synthetic/runtime', { input, output } as any, async () => { throw new Error('secret-should-not-leak'); });
-    input.write(JSON.stringify(request) + '\n');
+    sendFrames(input, requestFrames(request));
     await vi.waitFor(() => expect(text).toContain('DSH_HOST_FAILED'));
     expect(text).not.toContain('secret-should-not-leak'); expect(text.trim().split('\n')).toHaveLength(1);
     input.destroy(); output.destroy();

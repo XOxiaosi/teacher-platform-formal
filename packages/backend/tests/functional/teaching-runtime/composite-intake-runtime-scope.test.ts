@@ -134,7 +134,8 @@ describe('compound intake reaches the actual scoped host protocol', () => {
   ])('automatically includes a missing single student as part of the same draft: %s', (message, domains) => {
     const policy = assessTeachingRequest(message);
     expect(policy.writes).toEqual(proposals);
-    expect(policy.intakeAuthorization).toEqual({ students: [{ name: message.includes('小a') ? '小a' : '小明', grade: '高二' }], writes: domains });
+    expect(policy.intakeAuthorization).toEqual({ students: [{ name: message.includes('小a') ? '小a' : '小明', grade: '高二', ...(message.includes('每次260元') ? { unitPriceCents: 26_000 } : {}) }],
+      writes: message.includes('每次260元') ? [...domains, 'students.unitPrice.prepare'] : domains });
     expect(policy.studentCreateAuthorization).toBeUndefined();
   });
 

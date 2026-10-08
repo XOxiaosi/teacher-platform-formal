@@ -21,6 +21,8 @@
 | 范围 | 实现入口 | 验收入口 |
 |---|---|---|
 | 色彩、实体内容与有限玻璃层 | `design-system/theme.css`、`shell.css`、各业务CSS；设计依据见`docs/DESIGN.md` | 实际登录、首页、学生、日程、设置与反馈弹窗 |
+| 登录、今日、助手与学生记录 | `app/auth-shell.css`、`preview/Today.tsx`、`preview/redesign-business.css`、`connected/assistant/assistant.css`、`connected/student-records/`及`connected/student-timeline/` | 合成审阅页及正式教师工作区样式/功能回归 |
+| 日历、设置与动效 | `preview/schedule.css`、`preview/workflows.css`、`preview/settings-configuration.css`、`design-system/shell.css` | 周历与列表、键盘弹层、减少动态效果和焦点行为 |
 | 即时键盘与减少动态效果 | `use-input-modality.ts`、`PreviewApp.tsx`、dialog/sheet/tabs公共组件 | `use-input-modality.test.tsx`、`Chrome.behavior.test.tsx`及键盘实际操作 |
 | 教师端范围隔离 | `auth-shell.css`及教师入口；管理端保持独立主题 | 教师完整测试、管理端回归与独立审阅 |
 
@@ -32,6 +34,7 @@
 | 完课冻结历史价格，出勤按学生汇总 | `20261008010000_student_lesson_fee`迁移、`lessons/weekly-teaching-fee.ts` | 同费用测试：小班、上海周界、并发调价、历史缺价 |
 | 首页本周课酬及缺价数量 | `workspace-web.service.ts`、`connected/workspace-api.ts`、`preview/Today.tsx` | 首页读取服务端快照测试 |
 | 导出恢复价格与历史快照 | `ops/lib/teacher-export-policy.mjs`、`teacher-import.mjs` | `teacher-import.integration.test.mjs` |
+| 复合建档单价、多组周课、历史快照与事务 | `student-intake-parser/snapshot/executor/history.ts` | `student-intake.test.ts`；`composite-student-intake-policy.test.ts`；`composite-intake-runtime-scope.test.ts` |
 
 ## A13 自动分类与确认范围
 
@@ -46,6 +49,10 @@
 自动分类由`teaching-data-proposals.ts`提供分类参数；`teaching-write-policy.ts`与`teaching-auto-save.ts`落实低风险保存、真实审计与记录confirmed状态。学生页由`AIRecordEditor.tsx`、`save-student-record.ts`通过受限recordIntent保存原文及分类，按真实回执和记录回读恢复，退出账号清除暂存。受影响入口还包括`teaching-query-tools.ts`、`teaching-request-policy.ts`、`task-runtime-runner.ts`、`real-dsh-runtime.ts`及确认事务/回执；必须保留账号隔离、来源约束、版本及幂等。现行要求见PRODUCT A13，实施状态见唯一账本。
 
 混合写入由`confirmation/mixed-confirmation.ts`、`mixed-confirmation-coverage.ts`及`pending-action/mixed-proposal-scope.ts`组织：同一任务执行中的子提案隐藏且不能单独确认，父卡一次事务执行；不完整安排停在待补充状态。验证见`mixed-confirmation.test.ts`、`teaching-auto-save.test.ts`。`20261008020000_mixed_confirmation`新增提案执行范围，导出恢复不携带临时确认绑定。
+
+### A13 输入预算与上下文整理
+
+`scripts/dsh-host-budget.ts`负责首次请求预算预检和安全范围选择；`scripts/dsh-teaching-host.ts`、`dsh-teaching-system-prompt.ts`、`dsh-teaching-compaction.ts`与`dsh-teaching-host-protocol.ts`负责依据当轮意图缩减提示词和模型可见只读工具定义、宿主重试、来源校验的无写入摘要及完整分段校验。后端授权目录不受该投影改写；歧义输入回退完整只读工具集。`dsh-host-transport.ts`负责实际runtime的分段请求/回执编码与传输；`real-dsh-runtime.ts`把结构化预算错误传至助手界面。请求和工具回执采用最多64MiB、48KiB片段、序号/总长度/SHA-256/UTF-8校验，较小回执保持原协议。验证入口：`dsh-budget-recovery.integration.test.ts`、`dsh-host-current-message-compaction.test.ts`、`dsh-compaction-pending-start.test.ts`、`dsh-host-preflight-compaction.test.ts`、`dsh-teaching-system-prompt.test.ts`、`dsh-tool-result-transport.test.ts`、`dsh-host-tool-result-reassembly.test.ts`、`dsh-budget-bridge.test.ts`及`real-dsh-runtime.test.ts`。摘要保留来源和事实的自动整理能力须以合成输入验证；生产模型对摘要不漏项需继续作为限制说明。
 
 ## A12 / UI-017 控件与跨日额度定位
 

@@ -36,9 +36,9 @@ export function StudentPriceEditor({ student, actions }: { student: Student; act
     } catch (cause) { setError(cause instanceof Error ? cause.message : '单价未保存，请重试。'); }
     finally { setBusy(false); }
   }
-  return <form className="student-price-editor" onSubmit={event => void submit(event)}>
+  return <form className="student-price-editor" aria-busy={busy} data-saving={busy || undefined} onSubmit={event => void submit(event)}>
     <label htmlFor={`student-price-${student.id}`}>单价 <small>元 / 节</small></label>
     <div className="student-price-input"><span aria-hidden="true">¥</span><Input id={`student-price-${student.id}`} inputMode="decimal" value={value} onChange={event => { setValue(event.target.value); setSaved(false); setError(''); }} disabled={busy} placeholder="未设置" /><Button size="sm" variant="outline" disabled={busy || !dirty}>{busy ? '保存中' : '保存'}</Button></div>
-    {error && <p role="alert">{error}</p>}{saved && <p role="status">单价已保存</p>}
+    {error ? <p className="student-price-error" role="alert">{error}</p> : busy ? <p className="student-price-status" role="status">正在保存单价…</p> : saved ? <p className="student-price-status is-saved" role="status">单价已保存</p> : dirty ? <p className="student-price-status" role="status">单价尚未保存</p> : student.unitPriceCents == null ? <p className="student-price-status is-unset" role="status">未设置单价</p> : null}
   </form>;
 }

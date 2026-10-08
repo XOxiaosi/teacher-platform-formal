@@ -9,6 +9,25 @@ const user = (content: string) => ({ role: 'user' as const, content });
 const assistant = (content: string) => ({ role: 'assistant' as const, content });
 
 describe('explicit composite student intake proposal scope', () => {
+  it('preserves ordered mixed-grade groups, the second student price, and the latest local exclusions', () => {
+    const roster = '添加六个学生甲、乙、林黎、林梨、丙、丁，前两人是高一，另四人高三；第二人9月20日缴10次，每次260元；第二人上过五次课，每周六10-12上课，另四人每周日14-16上课。';
+    expect(assessCompositeStudentIntake(roster)).toMatchObject({ students: [
+      { name: '甲', grade: '高一' }, { name: '乙', grade: '高一', unitPriceCents: 26000 },
+      { name: '林黎', grade: '高三' }, { name: '林梨', grade: '高三' }, { name: '丙', grade: '高三' }, { name: '丁', grade: '高三' },
+    ], writes: expect.arrayContaining(['payments.create.prepare', 'scheduling.prepare', 'lessons.backfillGroupComplete.prepare', 'students.unitPrice.prepare']) });
+    const scoped = assessCompositeStudentIntake('不处理第一人；排除林黎和林梨；继续', [user(roster), assistant('请核对完整安排。')]);
+    expect(scoped).toMatchObject({ source: 'continuation', students: [
+      { name: '乙', grade: '高一', unitPriceCents: 26000 }, { name: '丙', grade: '高三' }, { name: '丁', grade: '高三' },
+    ], writes: expect.arrayContaining(['payments.create.prepare', 'scheduling.prepare', 'lessons.backfillGroupComplete.prepare', 'students.unitPrice.prepare']) });
+    expect(scoped?.students.map(student => student.name)).not.toContain('甲');
+    expect(scoped?.students.map(student => student.name)).not.toContain('林黎');
+    expect(scoped?.students.map(student => student.name)).not.toContain('林梨');
+    const guessed = assessCompositeStudentIntake('不处理第一人；排除林黎和林梨；继续', [user(roster), assistant('助手猜测甲是第二人，乙是第一人。')]);
+    expect(guessed).toEqual(scoped);
+    expect(assessTeachingRequest('不处理第一人；排除林黎和林梨；继续', [user(roster), assistant('助手猜测甲是第二人，乙是第一人。')]).intakeAuthorization)
+      .toEqual(assessTeachingRequest('不处理第一人；排除林黎和林梨；继续', [user(roster), assistant('请核对完整安排。')]).intakeAuthorization);
+  });
+
   it('keeps the original wording, Latin name and shared grade without direct creation', () => {
     expect(assessCompositeStudentIntake(original)).toEqual({
       students: [{ name: '小a', grade: '高二' }, { name: '小吧', grade: '高二' }], writes: allWrites, source: 'current',
