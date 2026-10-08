@@ -59,7 +59,7 @@ export function registerSharedHistoricalCompletionProposal(registry: ToolRegistr
       actionName: SHARED_HISTORICAL_COMPLETION_ACTION, target: { type: 'Student', id: candidate.students[0]!.id }, parameters,
       beforeSummary: candidate.students.map(s => `${s.name}剩余 ${s.before.remaining} 次`).join('；'), afterSummary: text });
     if (!saved.ok) return saved;
-    return ok({ status: 'pending_confirmation', saved: false, pendingActionId: saved.value.pendingAction.id, toolCallId, summary: text });
+    return ok({ status: 'pending_confirmation', saved: false, pendingActionId: saved.value.pendingAction.id, toolCallId: saved.value.pendingAction.toolCallId, summary: text });
   });
 }
 

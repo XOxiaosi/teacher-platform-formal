@@ -38,8 +38,8 @@ function isRuntimeStateMarker(turn: AgentTurnDto): boolean {
 function isVisibleBusinessOutcome(turn: AgentTurnDto): boolean {
   return turn.kind === 'tool'
     && turn.status === 'success'
-    && !turn.toolName.endsWith('.prepare')
-    && (['create', 'update', 'delete'].includes(turn.sideEffect) || turn.eventKind === 'pending_action_confirmation_result')
+    && (!turn.toolName.endsWith('.prepare') || turn.eventKind === 'agent_auto_save_result')
+    && (['create', 'update', 'delete'].includes(turn.sideEffect) || ['pending_action_confirmation_result', 'agent_auto_save_result'].includes(turn.eventKind ?? ''))
     && Boolean(turn.resultSummary?.trim() || turn.references.length > 0);
 }
 

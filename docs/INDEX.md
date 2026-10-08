@@ -16,9 +16,26 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
-## A13 自动分类与确认范围核对（待实施）
+## A15 暖砂磨砂玻璃教师端
 
-2026-10-08侧边会话只读核对`teaching-capabilities.ts`及注册、确认执行链：当前53项能力为20查询、32确认提案、1直接建档；以下是新需求的改动范围，尚非当前运行行为。
+| 范围 | 实现入口 | 验收入口 |
+|---|---|---|
+| 色彩、实体内容与有限玻璃层 | `design-system/theme.css`、`shell.css`、各业务CSS；设计依据见`docs/DESIGN.md` | 实际登录、首页、学生、日程、设置与反馈弹窗 |
+| 即时键盘与减少动态效果 | `use-input-modality.ts`、`PreviewApp.tsx`、dialog/sheet/tabs公共组件 | `use-input-modality.test.tsx`、`Chrome.behavior.test.tsx`及键盘实际操作 |
+| 教师端范围隔离 | `auth-shell.css`及教师入口；管理端保持独立主题 | 教师完整测试、管理端回归与独立审阅 |
+
+## A14 学生单价与本周课酬
+
+| 需求 | 实现入口 | 验收入口 |
+|---|---|---|
+| 学生每节单价，空值与免费分开 | `students/unit-price.ts`、`student-profile-editor.ts`、`preview/student-price.tsx` | `student-lesson-fee.test.ts`、`student-price.test.tsx` |
+| 完课冻结历史价格，出勤按学生汇总 | `20261008010000_student_lesson_fee`迁移、`lessons/weekly-teaching-fee.ts` | 同费用测试：小班、上海周界、并发调价、历史缺价 |
+| 首页本周课酬及缺价数量 | `workspace-web.service.ts`、`connected/workspace-api.ts`、`preview/Today.tsx` | 首页读取服务端快照测试 |
+| 导出恢复价格与历史快照 | `ops/lib/teacher-export-policy.mjs`、`teacher-import.mjs` | `teacher-import.integration.test.mjs` |
+
+## A13 自动分类与确认范围
+
+2026-10-08侧边会话只读核对`teaching-capabilities.ts`及注册、确认执行链：基线53项能力为20查询、32确认提案、1直接建档；以下保留核对范围，当前实施和运行验证状态以唯一账本为准。
 
 | 新保存方式 | 当前工具范围 |
 |---|---|
@@ -26,7 +43,9 @@
 | 改为直接保存（16项提案） | students资料/状态；lessons教学记录；students.records.capture；communications.create；memos新增/修改/状态；feedback草稿/正文/状态；teacher.preferences；materials候选编辑/暂缓/拒绝/归档 |
 | 取消直接写入例外 | students.create改走建档确认，与单生/复合入口一致 |
 
-自动分类还需核对`teaching-data-proposals.ts`的category参数与`records-capture-action-executor.ts`的candidate状态，不能只隐藏前端确认卡。受影响入口还包括`teaching-query-tools.ts`、`teaching-request-policy.ts`、`task-runtime-runner.ts`、`real-dsh-runtime.ts`及确认事务/回执；必须保留账号隔离、来源约束、版本及幂等。现行要求见PRODUCT A13，实施状态见唯一账本。
+自动分类由`teaching-data-proposals.ts`提供分类参数；`teaching-write-policy.ts`与`teaching-auto-save.ts`落实低风险保存、真实审计与记录confirmed状态。学生页由`AIRecordEditor.tsx`、`save-student-record.ts`通过受限recordIntent保存原文及分类，按真实回执和记录回读恢复，退出账号清除暂存。受影响入口还包括`teaching-query-tools.ts`、`teaching-request-policy.ts`、`task-runtime-runner.ts`、`real-dsh-runtime.ts`及确认事务/回执；必须保留账号隔离、来源约束、版本及幂等。现行要求见PRODUCT A13，实施状态见唯一账本。
+
+混合写入由`confirmation/mixed-confirmation.ts`、`mixed-confirmation-coverage.ts`及`pending-action/mixed-proposal-scope.ts`组织：同一任务执行中的子提案隐藏且不能单独确认，父卡一次事务执行；不完整安排停在待补充状态。验证见`mixed-confirmation.test.ts`、`teaching-auto-save.test.ts`。`20261008020000_mixed_confirmation`新增提案执行范围，导出恢复不携带临时确认绑定。
 
 ## A12 / UI-017 控件与跨日额度定位
 

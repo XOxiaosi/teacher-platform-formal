@@ -57,6 +57,7 @@ async function createStudent(teacherId = TEACHER_A) {
       grade: '高一',
       source: '家长介绍',
       stageGoal: '夯实力学',
+      unitPriceCents: null,
       updatedAtTs: BASE_TOKEN,
     },
   });
@@ -125,6 +126,7 @@ describe('Student profile edit command raw transaction', () => {
       grade: '高一',
       source: '家长介绍',
       stageGoal: '夯实力学',
+      unitPriceCents: null,
       updatedAt: BASE_TOKEN.toISOString(),
     });
     expect(cipher.decryptJson<unknown>(logs[0].after as unknown as string)).toEqual({
@@ -132,6 +134,7 @@ describe('Student profile edit command raw transaction', () => {
       grade: '高一',
       source: '家长介绍',
       stageGoal: null,
+      unitPriceCents: null,
       updatedAt: token.toISOString(),
     });
   });

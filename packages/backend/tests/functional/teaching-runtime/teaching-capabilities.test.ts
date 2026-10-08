@@ -91,8 +91,8 @@ describe('single teaching capability catalogue admission', () => {
   it('exposes explicitly requested student creation as a bound direct write only on an exact request', () => {
     const { tools } = registeredTools();
     const explicit = safeToolDefinitions({ tools, message: '新增学生合成新生，年级初二', history: [] }).map(tool => tool.name);
-    expect(explicit).toContain('students.create');
-    expect(explicit).not.toContain('students.create.prepare');
+    expect(explicit).toContain('students.create.prepare');
+    expect(explicit).not.toContain('students.create');
     for (const message of ['建议新增学生合成新生，年级初二', '更新合成新生的年级为初二']) {
       expect(safeToolDefinitions({ tools, message, history: [] }).map(tool => tool.name)).not.toContain('students.create');
     }

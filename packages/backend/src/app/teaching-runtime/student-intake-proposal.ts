@@ -60,6 +60,6 @@ export function registerStudentIntakeProposal(registry: ToolRegistry, options: S
       target: { type: 'Student', id: intent }, parameters: { request: parsed.value, snapshot: snapshot.value, authorization },
       beforeSummary: null, afterSummary: summary });
     if (!created.ok) return created;
-    return ok({ status: 'pending_confirmation', saved: false, pendingActionId: created.value.pendingAction.id, toolCallId, summary });
+    return ok({ status: 'pending_confirmation', saved: false, pendingActionId: created.value.pendingAction.id, toolCallId: created.value.pendingAction.toolCallId, summary });
   });
 }

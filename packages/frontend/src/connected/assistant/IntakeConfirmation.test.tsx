@@ -132,3 +132,19 @@ describe('one complete student intake confirmation', () => {
     if (state === 'test-only') expect(screen.getByRole('heading', { name: '无法核实保存状态' })).toBeInTheDocument();
   });
 });
+
+describe('atomic mixed confirmation', () => {
+  it('shows both actual proposals with one server confirmation', () => {
+    const confirm = vi.fn();
+    render(<TurnContent turn={{ ...turn, actionName: 'assistant.batch', beforeSummary: null,
+      afterSummary: '### 新增学生\n合成学生，高二。\n\n### 添加备忘\n明天准备讲义。' }} confirmation={{ onConfirm: confirm }} />);
+    expect(screen.getByRole('heading', { name: '确认以下安排' })).toBeInTheDocument();
+    expect(screen.getByLabelText('本次安排明细')).toHaveTextContent('合成学生，高二。');
+    expect(screen.getByLabelText('本次安排明细')).toHaveTextContent('明天准备讲义。');
+    expect(screen.getAllByRole('button', { name: '确认全部保存' })).toHaveLength(1);
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '确认全部保存' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).not.toContain(turn.actionToken);
+  });
+});

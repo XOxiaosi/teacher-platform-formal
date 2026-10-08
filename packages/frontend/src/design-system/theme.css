@@ -27,30 +27,109 @@
 }
 
 :root {
-  --background: #f6f8f7;
-  --foreground: #202d29;
-  --card: #ffffff;
-  --card-foreground: #202d29;
-  --popover: #ffffff;
-  --popover-foreground: #202d29;
-  --primary: #176b5b;
+  --background: #f5f1ea;
+  --foreground: #292723;
+  --card: #fffdfa;
+  --card-foreground: var(--foreground);
+  --popover: #fffdfa;
+  --popover-foreground: var(--foreground);
+  --primary: #b94f1d;
   --primary-foreground: #ffffff;
-  --secondary: #eef3f0;
-  --secondary-foreground: #344b41;
-  --muted: #f0f4f2;
-  --muted-foreground: #66766f;
-  --accent: #e7f2ed;
-  --accent-foreground: #176b5b;
-  --destructive: #ba3e43;
-  --border: #e1e8e4;
-  --input: #d6dfda;
-  --ring: #237d6a;
-  --radius: 0.75rem;
+  --primary-active: #983b12;
+  --secondary: #efe9e0;
+  --secondary-foreground: #4e4942;
+  --muted: #f1ece4;
+  --muted-foreground: #6f6a63;
+  --accent: #f7e5d7;
+  --accent-foreground: #983b12;
+  --accent-light: #e8773d;
+  --destructive: #ac3b31;
+  --border: #e2dacf;
+  --input: #c6bcb0;
+  --ring: #a7481a;
+  --radius: 0.875rem;
   --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, monospace;
+  --font-serif: var(--font-sans);
+  --surface-soft: #f4efe7;
+  --surface-card: #eee7dc;
+  --surface-cream-strong: #eae1d4;
+  --surface-dark: #3c332b;
+  --surface-hover: #f8f3ec;
+  --hairline-soft: #eee7de;
+  --muted-soft: #746d64;
+  --success: #326b4f;
+  --success-surface: #edf4ed;
+  --warning: #875b16;
+  --warning-surface: #fff3dc;
+  --error-surface: #fff0ed;
+  --error-border: #e1b8af;
+  --focus-shadow: 0 0 0 3px rgb(185 79 29 / 14%);
+  --shadow-card: 0 2px 5px rgb(63 45 26 / 3%), 0 10px 26px rgb(63 45 26 / 3%);
+  --shadow-float: 0 12px 36px rgb(63 45 26 / 12%), 0 2px 6px rgb(63 45 26 / 5%);
+  --shadow-dialog: 0 24px 72px rgb(46 34 24 / 20%);
+  --glass-surface: rgb(255 253 250 / 88%);
+  --glass-border: rgb(255 255 255 / 78%);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 88%);
+  --glass-blur: 16px;
+  --overlay: rgb(42 35 28 / 28%);
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease-state: cubic-bezier(.4, 0, .2, 1);
+  --motion-press: 120ms;
+  --motion-hover: 150ms;
+  --motion-menu: 190ms;
+  --motion-dialog: 220ms;
+  --motion-drawer: 260ms;
+  --radius-control: 10px;
+  --radius-card: 18px;
+  --radius-dialog: 22px;
+  /* Existing business components use these aliases; keep one source of truth. */
+  --canvas: var(--background); --white-card: var(--card); --hairline: var(--border);
+  --ink: var(--foreground); --body: var(--secondary-foreground); --text-muted: var(--muted-foreground);
+  --error: var(--destructive); --radius-sm: 8px; --radius-md: 10px; --radius-lg: 18px; --radius-pill: 999px;
+  --cream: var(--surface-cream-strong); --soft: var(--surface-card); --line: var(--hairline);
+  --white: var(--white-card); --serif: var(--font-sans); --sans: var(--font-sans);
+  --teal: var(--primary); --amber: var(--warning); --text-primary: var(--foreground); --text-secondary: var(--muted-foreground); --coral: var(--primary);
 }
 
 @layer base {
   * { @apply border-border; }
   body { @apply bg-background text-foreground; font-family: var(--font-sans); }
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
+}
+
+/* Materials are limited to navigation and floating controls. Content stays opaque. */
+:where([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="popover-content"]) {
+  border-color: var(--border);
+  border-radius: var(--radius-control);
+  background: var(--popover);
+  color: var(--foreground);
+  box-shadow: var(--glass-highlight), var(--shadow-float);
+}
+:where([data-slot="card"]) { border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+:where([data-slot="dialog-content"], [data-slot="sheet-content"]) { background: var(--card); box-shadow: var(--shadow-dialog); }
+:where([data-slot="dialog-content"]) { border-radius: var(--radius-dialog); }
+:where([data-slot="dialog-overlay"], [data-slot="sheet-overlay"]) { background: var(--overlay); }
+:where([data-slot="dialog-content"], [data-slot="dialog-overlay"]) { animation-duration: var(--motion-dialog); animation-timing-function: var(--ease-out); }
+:where([data-slot="sheet-content"], [data-slot="sheet-overlay"]) { animation-duration: var(--motion-drawer); animation-timing-function: var(--ease-out); }
+:where([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="popover-content"], [data-slot="tooltip-content"]) { animation-duration: var(--motion-menu); animation-timing-function: var(--ease-out); }
+:where([data-slot="button"], .button) {
+  border-radius: var(--radius-control);
+  transition: background-color var(--motion-hover) ease, border-color var(--motion-hover) ease, color var(--motion-hover) ease, box-shadow var(--motion-hover) ease, transform var(--motion-press) var(--ease-out);
+}
+:where(input, select, textarea) { accent-color: var(--primary); }
+:where(input, select, textarea, [data-slot="button"], .button):focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+:where(time, td, .money, .stat-grid strong, .student-price-value) { font-variant-numeric: tabular-nums; }
+@supports (backdrop-filter: blur(1px)) {
+  :where([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="popover-content"]) { background: var(--glass-surface); backdrop-filter: blur(var(--glass-blur)); }
+}
+@media (hover: hover) and (pointer: fine) {
+  :where([data-slot="button"], .button):not(:disabled):active:not(:focus-visible) { transform: translateY(1px) scale(.985); }
+}
+/* A focused keyboard control responds immediately; only pointer entry uses decoration. */
+:where(button, a, input, select, textarea, summary, [role="tab"]):focus-visible { transition-duration: 0s; }
+html[data-input-modality="keyboard"] :where([data-slot="dialog-content"], [data-slot="dialog-overlay"], [data-slot="sheet-content"], [data-slot="sheet-overlay"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="popover-content"], [data-slot="tooltip-content"], [role="tab"], .view-toggle button, .status-filter button) { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
+  :where([data-slot="button"], .button):active { transform: none !important; }
 }

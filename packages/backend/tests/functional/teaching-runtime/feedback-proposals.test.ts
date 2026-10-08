@@ -94,7 +94,7 @@ describe('Feedback proposal to teacher confirmation', () => {
     } else {
       expect(prepared.result.ok).toBe(true);
       const card = await s.card();
-      expect(JSON.stringify(card.action.pendingAction.parameters).length).toBeGreaterThan(16_384);
+      expect(JSON.stringify(card.preparedActions[0]!.parameters).length).toBeGreaterThan(16_384);
       expect((await s.confirm.confirm(card.input)).ok).toBe(true);
       expect(await prisma.feedbackEvidence.count({ where: { teacherId: s.teacherId } })).toBe(100);
     }
@@ -119,8 +119,10 @@ describe('Feedback proposal to teacher confirmation', () => {
     expect((await s.prepare('feedback.draft.create.prepare', { ...args, recordIds: [created.value.id] })).result.ok).toBe(true);
     expect(await prisma.parentFeedback.count({ where: { teacherId: s.teacherId, studentId } })).toBe(0);
     const card = await s.card();
-    expect(card.action.pendingAction.actionName).toBe('feedback.draft.create');
-    const parameters = card.action.pendingAction.parameters as { recordIds?: unknown; lessonIds?: unknown; trustedContext?: { evidence?: Array<{ id: string }> } };
+    expect(card.action.pendingAction.actionName).toBe('assistant.batch');
+    expect(card.preparedActions).toHaveLength(2);
+    expect(card.preparedActions[0]!.actionName).toBe('feedback.draft.create');
+    const parameters = card.preparedActions[0]!.parameters as { recordIds?: unknown; lessonIds?: unknown; trustedContext?: { evidence?: Array<{ id: string }> } };
     expect(parameters.recordIds).toBeUndefined();
     expect(parameters.lessonIds).toBeUndefined();
     expect(parameters.trustedContext?.evidence?.map(item => item.id)).toEqual([created.value.id]);
@@ -145,7 +147,7 @@ describe('Feedback proposal to teacher confirmation', () => {
     if (!actions.ok) throw new Error('pending actions');
     expect(draft).toMatchObject({ status: 'draft', sentAtTs: null });
     expect(toAgentTurnDtos(page.value.items, actions.value)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'confirmation', actionName: 'feedback.draft.create', status: 'consumed' }),
+      expect.objectContaining({ kind: 'confirmation', actionName: 'assistant.batch', status: 'consumed' }),
     ]));
   });
   it.each([
@@ -167,8 +169,10 @@ describe('Feedback proposal to teacher confirmation', () => {
     expect((await s.prepare('feedback.draft.create.prepare', { studentId, title: '指定依据反馈', content: '教师编写的合成反馈。', ...selection })).result.ok).toBe(true);
     expect(await prisma.parentFeedback.count({ where: { teacherId: s.teacherId, studentId } })).toBe(0);
     const card = await s.card();
-    expect(card.action.pendingAction.actionName).toBe('feedback.draft.create');
-    const parameters = card.action.pendingAction.parameters as {
+    expect(card.action.pendingAction.actionName).toBe('assistant.batch');
+    expect(card.preparedActions).toHaveLength(2);
+    expect(card.preparedActions[0]!.actionName).toBe('feedback.draft.create');
+    const parameters = card.preparedActions[0]!.parameters as {
       lessonIds?: unknown; recordIds?: unknown;
       trustedContext?: { lessonIds?: string[]; evidence?: Array<{ id: string }> };
     };

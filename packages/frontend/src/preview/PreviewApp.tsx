@@ -52,7 +52,8 @@ export type FeedbackSnapshot = {
 export type PreviewActions = {
   connected?: boolean;
   saveCompletedSchedule?: (schedule: Schedule, attendance: import('./schedule-entry').CompletionAttendance[]) => void | Promise<void>;
-  saveStudent?: (name: string, grade: string, id?: string) => Promise<void>;
+  saveStudent?: (name: string, grade: string, id?: string, unitPriceCents?: number | null) => Promise<void>;
+  saveStudentPrice?: (id: string, unitPriceCents: number | null) => Promise<void>;
   prepareRecord?: (studentId: string, text: string, onSaved: () => void) => Promise<void>;
   saveMemo?: (text: string) => Promise<void>;
   toggleMemo?: (id: string, done: boolean) => Promise<void>;

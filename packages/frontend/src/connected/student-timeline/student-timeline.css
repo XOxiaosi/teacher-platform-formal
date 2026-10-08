@@ -21,7 +21,7 @@
 .student-timeline-filter-actions button, .student-timeline-load-more { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--foreground); padding: 8px 12px; font: inherit; cursor: pointer; }
 .student-timeline-filter-actions button:first-child { border-color: var(--primary-active); background: var(--primary-active); color: white; }
 .student-timeline-filter-actions button:disabled, .student-timeline-load-more:disabled { cursor: wait; opacity: .6; }
-.student-timeline-error { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 18px; padding: 12px; border: 1px solid #e4b8b1; border-radius: 9px; background: #fff8f6; color: #8d3026; font-size: 13px; line-height: 1.6; }
+.student-timeline-error { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 18px; padding: 12px; border: 1px solid var(--error-border); border-radius: 9px; background: var(--error-surface); color: var(--destructive); font-size: 13px; line-height: 1.6; }
 .student-timeline-state, .student-timeline-empty { padding: 25px 0; color: var(--text-muted); font-size: 13px; }
 .student-timeline-entries { margin: 14px 0 0; padding: 0; list-style: none; }
 .student-timeline-entry { padding: 16px 0; border-top: 1px solid var(--border); }

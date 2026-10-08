@@ -21,7 +21,6 @@ import { registerHistoricalMemberZeroProposal } from './historical-member-zero-p
 import { registerLessonActionProposals } from './lesson-action-proposals.js';
 import { registerLessonStatusCorrectionProposal } from './lesson-status-correction-proposal.js';
 import { registerTeachingDataProposals } from './teaching-data-proposals.js';
-import { createStudentDirectCreateUseCase } from './student-direct-create.js';
 import type { ExplicitStudentCreateDetails, TeachingRequestPolicy } from './teaching-request-policy.js';
 
 interface Options {
@@ -42,31 +41,9 @@ function createConversationPendingActions(db: PrismaClient, options: Options) {
   });
 }
 
-/** Most teaching writes become pending actions. The one direct student path is
- * registered only with an immutable, server-derived request grant and a bound
- * task execution; its use case rechecks that grant inside its write transaction. */
+/** Build validated snapshots; the runtime decides automatic save versus confirmation. */
 export function registerTeachingProposals(registry: ToolRegistry, options: Options): void {
   const { teacherId, conversationId } = options;
-  if (options.studentCreateAuthorization) {
-    if (!options.taskId || !options.executionId) throw new Error('Direct student creation requires a bound task execution');
-    const authorization = Object.freeze({ ...options.studentCreateAuthorization });
-    const directCreate = createStudentDirectCreateUseCase({ getClient: options.getClient, cipher: options.cipher });
-    registry.register({ name: 'students.create', sideEffect: 'create',
-      description: '仅当教师本轮明确提出新增且姓名、年级齐全时直接建档；姓名、年级必须逐字匹配本轮指令。',
-      parameters: { type: 'object', additionalProperties: false,
-        properties: { name: { type: 'string' }, grade: { type: 'string' } }, required: ['name', 'grade'] },
-    }, async (args, context) => {
-      if (context.teacherId !== teacherId) return err(notFound('会话不存在'));
-      if (!args || typeof args !== 'object' || Array.isArray(args)) return err(validationError('学生建档参数无效', 'arguments'));
-      const candidate = args as Record<string, unknown>;
-      if (Object.keys(candidate).some(key => key !== 'name' && key !== 'grade')
-        || candidate.name !== authorization.name || candidate.grade !== authorization.grade) {
-        return err(validationError('姓名和年级必须与教师本轮明确指令一致', 'arguments'));
-      }
-      return directCreate.create({ teacherId, conversationId, taskId: options.taskId!, executionId: options.executionId!,
-        authorization, name: authorization.name, grade: authorization.grade });
-    });
-  }
   registerHistoricalCompletionProposal(registry, options);
   registerSharedHistoricalCompletionProposal(registry, options);
   if (options.intakeAuthorization) registerStudentIntakeProposal(registry, { ...options,
@@ -145,7 +122,7 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
         ...(input.nextContactAtTs ? [`下次联系：${input.nextContactAtTs.toISOString()}`] : []),
         ...(input.relatedRecordId ? [`关联教学记录：${input.relatedRecordId}`] : []),
         `原始说明：${input.sourceText}`,
-        '确认后仅保存为待核对记录，不发送消息。',
+        '保存为家长沟通记录。',
       ].join('\n');
       if (afterSummary.length > 950) return err(validationError('沟通内容过长，无法在确认卡中完整核对；请缩短内容后重试', 'arguments'));
 
@@ -167,7 +144,7 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
         beforeSummary: null, afterSummary,
       });
       if (!created.ok) return created;
-      return ok({ pendingActionId: created.value.pendingAction.id, toolCallId, summary: afterSummary,
+      return ok({ pendingActionId: created.value.pendingAction.id, toolCallId: created.value.pendingAction.toolCallId, summary: afterSummary,
         status: created.value.pendingAction.status === 'consumed' ? 'already_saved'
           : created.value.pendingAction.status === 'pending' ? 'pending_confirmation' : created.value.pendingAction.status,
         saved: created.value.pendingAction.status === 'consumed' });
@@ -197,7 +174,7 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
         beforeSummary: null, afterSummary: summary,
       });
       if (!created.ok) return created;
-      return ok({ pendingActionId: created.value.pendingAction.id, toolCallId, summary,
+      return ok({ pendingActionId: created.value.pendingAction.id, toolCallId: created.value.pendingAction.toolCallId, summary,
         status: created.value.pendingAction.status === 'consumed' ? 'already_saved'
           : created.value.pendingAction.status === 'pending' ? 'pending_confirmation' : created.value.pendingAction.status,
         saved: created.value.pendingAction.status === 'consumed' });
@@ -261,7 +238,7 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
       target: { type: kind === 'schedule' ? 'Schedule' : kind === 'student' ? 'Student' : 'Memo', id: toolCallId }, parameters,
       beforeSummary: null, afterSummary: summary });
     if (!result.ok) return result;
-    return ok({ pendingActionId: result.value.pendingAction.id, toolCallId, summary,
+    return ok({ pendingActionId: result.value.pendingAction.id, toolCallId: result.value.pendingAction.toolCallId, summary,
       status: result.value.pendingAction.status === 'consumed' ? 'already_saved'
         : result.value.pendingAction.status === 'pending' ? 'pending_confirmation' : result.value.pendingAction.status,
       saved: result.value.pendingAction.status === 'consumed' });

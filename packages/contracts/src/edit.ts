@@ -5,6 +5,7 @@
 export type EditCommandSource =
   | 'manual-web'
   | 'agent-confirmed'
+  | 'agent-autosave'
   | 'wechat-confirmed'
   | 'system';
 

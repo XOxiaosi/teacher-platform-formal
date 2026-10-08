@@ -1,3 +1,4 @@
+import { validUnitPrice } from '../../../features/students/unit-price.js';
 import {
   err,
   ok,
@@ -20,10 +21,11 @@ import type {
 const SOURCES = new Set<EditCommandSource>([
   'manual-web',
   'agent-confirmed',
+  'agent-autosave',
   'wechat-confirmed',
   'system',
 ]);
-const PROFILE_FIELDS = new Set(['name', 'grade', 'source', 'stageGoal']);
+const PROFILE_FIELDS = new Set(['name', 'grade', 'source', 'stageGoal', 'unitPriceCents']);
 const RFC3339_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
 
 interface ValidatedCommand {
@@ -95,6 +97,10 @@ function readChanges(value: unknown): Result<StudentProfileChanges, CommonError>
   }
 
   const changes: StudentProfileChanges = {};
+  if (Object.hasOwn(value, 'unitPriceCents')) {
+    if (!validUnitPrice(value.unitPriceCents)) return err(validationError('单价必须是非负整数分', 'unitPriceCents'));
+    changes.unitPriceCents = value.unitPriceCents;
+  }
   if (Object.hasOwn(value, 'name')) {
     if (typeof value.name !== 'string') return err(validationError('name 必须是字符串', 'name'));
     changes.name = value.name;
@@ -161,6 +167,7 @@ function profileSnapshot(student: StudentData): Record<string, unknown> {
     grade: student.grade,
     source: student.source,
     stageGoal: student.stageGoal,
+    unitPriceCents: student.unitPriceCents,
     updatedAt: student.updatedAt.toISOString(),
   };
 }

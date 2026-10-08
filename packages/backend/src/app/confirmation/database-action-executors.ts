@@ -123,7 +123,7 @@ export function createDatabaseActionExecutors(tx: Prisma.TransactionClient, ciph
           targetId: updated.value.id,
           before: { currentStatus: existing.value.currentStatus },
           after: { currentStatus: updated.value.currentStatus },
-          source: 'system',
+          source: input.executionSource ?? 'system',
         });
         if (!audit.ok) return err(internalError('变更记录写入失败'));
         return ok({

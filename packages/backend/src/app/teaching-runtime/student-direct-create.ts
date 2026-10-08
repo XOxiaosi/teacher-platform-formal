@@ -116,7 +116,7 @@ export function createStudentDirectCreateUseCase(options: {
               const student = await tx.student.findFirst({ where: { id: payload.result.id, teacherId: input.teacherId } });
               if (!validStudent(student ? {
                 id: student.id, teacherId: student.teacherId, name: student.name, grade: student.grade,
-                source: student.source, currentStatus: student.currentStatus, stageGoal: student.stageGoal,
+                source: student.source, currentStatus: student.currentStatus, stageGoal: student.stageGoal, unitPriceCents: student.unitPriceCents,
                 createdAt: student.createdAtTs, updatedAt: student.updatedAtTs,
               } : null, input)) throw new Rollback(err(internalError('已保存的学生建档回执与档案不一致，请先核对')));
               return ok(payload.result);
@@ -150,7 +150,7 @@ export function createStudentDirectCreateUseCase(options: {
             const readbackRow = await tx.student.findFirst({ where: { id: saved.id, teacherId: input.teacherId } });
             const readback = readbackRow ? {
               id: readbackRow.id, teacherId: readbackRow.teacherId, name: readbackRow.name, grade: readbackRow.grade,
-              source: readbackRow.source, currentStatus: readbackRow.currentStatus, stageGoal: readbackRow.stageGoal,
+              source: readbackRow.source, currentStatus: readbackRow.currentStatus, stageGoal: readbackRow.stageGoal, unitPriceCents: readbackRow.unitPriceCents,
               createdAt: readbackRow.createdAtTs, updatedAt: readbackRow.updatedAtTs,
             } satisfies StudentData : null;
             if (!validStudent(readback, input)) throw new Rollback(err(internalError('学生档案保存后回读失败，请核对现有资料')));

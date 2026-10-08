@@ -20,6 +20,7 @@ import type {
 const SOURCES = new Set<EditCommandSource>([
   'manual-web',
   'agent-confirmed',
+  'agent-autosave',
   'wechat-confirmed',
   'system',
 ]);

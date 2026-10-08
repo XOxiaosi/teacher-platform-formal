@@ -168,12 +168,12 @@ export function createCommunicationCreateActionExecutor(
 
       const saved = await createCommunicationRecordInternal(
         tx,
-        { ...parsed.value, teacherId: input.teacherId },
+        { ...parsed.value, teacherId: input.teacherId, reviewStatus: 'confirmed' as const, visibility: 'internal_only' as const },
         now.value,
         cipher,
         undefined,
         undefined,
-        'agent',
+        input.executionSource ?? 'agent',
         client => createChangelogService(client, cipher),
       );
 
@@ -199,7 +199,7 @@ export function createCommunicationCreateActionExecutor(
           select: { rawText: true },
         }) : Promise.resolve(null),
       ]);
-      if (!record || !detail || !source || source.rawText === null || record.reviewStatus !== 'candidate' || record.visibility !== 'needs_review'
+      if (!record || !detail || !source || source.rawText === null || record.reviewStatus !== 'confirmed' || record.visibility !== 'internal_only'
         || record.occurredAtTs.getTime() !== parsed.value.occurredAt?.getTime()
         || decryptFieldValue(cipher, record.summary) !== parsed.value.summary.trim()
         || decryptFieldValue(cipher, source.rawText) !== parsed.value.sourceText
@@ -214,7 +214,7 @@ export function createCommunicationCreateActionExecutor(
       }
 
       return ok<ConfirmableActionExecutionResult>({
-        summary: `家长沟通已登记为待核对记录（${record.id}），未发送消息`,
+        summary: '家长沟通已保存',
         references: [
           { type: 'Student', id: parsed.value.studentId },
           { type: 'StudentRecord', id: record.id },

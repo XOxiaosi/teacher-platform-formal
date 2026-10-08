@@ -6,7 +6,7 @@ import { isTeacherMemo } from '../shared/memo-visibility';
 
 export type ScheduleState = Pick<DemoData, 'schedules' | 'recurrenceRules' | 'scheduleRevisions' | 'completionRecords' | 'refreshedAt'>;
 type Preferences = { studioName: string; modelChoice: string; wechatChannel: string; updatedAtTs: string };
-export type WorkspaceState = { businessDate: string; preferences: Preferences | null; memos: MemoData[] };
+export type WorkspaceState = { businessDate: string; preferences: Preferences | null; memos: MemoData[]; weeklyTeachingFee?: DemoData['weeklyTeachingFee'] };
 export type WorkspaceSnapshot = { data: DemoData; studentVersions: Record<string, string>; feedbackVersions: Record<string, string>; memoVersions: Record<string, string>; preferenceVersion: string | null };
 export const workspaceCommand = (operation: string, body: unknown) => apiRequest(`/workspace-web/${operation}`, { method: 'POST', body });
 export const schedulingCommand = (body: unknown) => apiRequest('/scheduling-web/commands', { method: 'POST', body });
@@ -44,12 +44,12 @@ export async function loadWorkspace(expectedTeacherId: string): Promise<Workspac
     adapted.push(...await Promise.all(students.slice(offset, offset + 5).map(async (student) => {
       const path = `/students/${encodeURIComponent(student.id)}`;
       const [balance, records] = await Promise.all([apiRequest<LessonBalance>(`${path}/balance`, {}), listAll<StudentRecordItem>(`${path}/records`)]);
-      return { id: student.id, name: student.name, grade: student.grade, balance: balance.remaining, notes: records.filter((record) => record.reviewStatus === 'confirmed').map((record) => record.summary || '').filter(Boolean) };
+      return { id: student.id, name: student.name, grade: student.grade, unitPriceCents: student.unitPriceCents ?? null, balance: balance.remaining, notes: records.filter((record) => record.reviewStatus === 'confirmed').map((record) => record.summary || '').filter(Boolean) };
     })));
   }
   await assertIdentity();
   return {
-    data: { ...schedules, students: adapted, businessDate: workspace.businessDate,
+    data: { ...schedules, students: adapted, businessDate: workspace.businessDate, weeklyTeachingFee: workspace.weeklyTeachingFee,
       payments: payments.map((item) => ({ id: item.id, studentId: item.studentId, amount: item.amount, lessons: item.lessonCount, date: businessDate(item.paidAt) })),
       feedbacks: feedbacks.map((item) => ({ id: item.id, studentId: item.studentId, title: item.title, content: item.content, updatedAt: businessDate(item.updatedAt), version: item.updatedAt, sentAt: item.sentAt, status: item.status === 'archived' ? '已归档' : item.status === 'sent' ? '已发送' : item.status === 'reviewed' ? '已核对' : '草稿' })),
       memos: workspace.memos.filter((memo) => memo.status !== 'archived' && isTeacherMemo(memo)).map((memo) => ({ id: memo.id, text: memo.content, done: memo.status === 'done' })),

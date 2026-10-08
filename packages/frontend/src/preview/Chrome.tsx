@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from '@/components/ui/sheet';
 import { Dialog as BaseDialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { useInputModality } from '../design-system/use-input-modality';
 
 export const icons = { today: LayoutDashboard, ai: MessageSquare, students: Users, schedule: CalendarDays, finance: Wallet, feedback: BookOpen, settings: Settings } satisfies Record<string, LucideIcon>;
 const nav = [
@@ -56,6 +57,7 @@ export function Shell({
   headerActions?: ReactNode;
   previewNotice?: boolean;
 }) {
+  useInputModality();
   const [compact, setCompact] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const title = nav.find(item => item.key === page)?.label ?? (page === 'captures' ? '待核对材料' : '工作空间');

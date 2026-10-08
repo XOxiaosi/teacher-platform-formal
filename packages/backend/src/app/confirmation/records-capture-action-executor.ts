@@ -256,8 +256,8 @@ export function createRecordsCaptureActionExecutor(
           summary: encryptFieldValue(cipher, summary),
           occurredAtTs,
           confidence: confidence ?? 'medium',
-          reviewStatus: 'candidate',
-          visibility: visibility ?? 'needs_review',
+          reviewStatus: 'confirmed',
+          visibility: input.executionSource === 'agent-autosave' ? 'internal_only' : visibility === 'parent_shareable' ? 'parent_shareable' : 'internal_only',
           importance: importance ?? 'normal',
           createdAtTs: now,
           updatedAtTs: now,
@@ -277,7 +277,7 @@ export function createRecordsCaptureActionExecutor(
           visibility: record.visibility,
           importance: record.importance,
         },
-        source: 'agent-confirmed',
+        source: input.executionSource ?? 'agent-confirmed',
       });
       if (!auditRecord.ok) return err(internalError('变更记录写入失败'));
 
@@ -293,14 +293,14 @@ export function createRecordsCaptureActionExecutor(
             sourceType: 'agent_text',
             captureStatus: 'captured',
           },
-          source: 'agent-confirmed',
+          source: input.executionSource ?? 'agent-confirmed',
         });
         if (!auditSource.ok) return err(internalError('变更记录写入失败'));
       }
 
       return ok<ConfirmableActionExecutionResult>({
         summary: `已为学生创建记录：类别 ${record.category}`,
-        references: [{ type: 'StudentRecord', id: record.id }],
+        references: [...(input.executionSource === 'agent-autosave' ? [{ type: 'Student' as const, id: studentId }] : []), { type: 'StudentRecord', id: record.id }],
       });
     },
   };

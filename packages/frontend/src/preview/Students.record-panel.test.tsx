@@ -36,12 +36,12 @@ describe('student detail record panel slot', () => {
     expect(screen.getByRole('heading', { name: '未来排期' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '保存记录' })).toBeInTheDocument();
   });
-  it('renders only the selected student slot while preserving the composer and schedules', () => {
+  it('uses the selected record panel as the sole creation entry and preserves schedules', () => {
     const renderPanel = vi.fn((studentId: string) => <section>正式记录 {studentId}</section>);
     const view = render(<StudentPages actions={actions()} studentId="s2" recordPanel={renderPanel} />);
     expect(screen.getByText('正式记录 s2')).toBeInTheDocument();
     expect(screen.queryByText('课时余额较低，请留意')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '保存记录' })).toBeInTheDocument(); expect(screen.getByRole('heading', { name: '未来排期' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存记录' })).not.toBeInTheDocument(); expect(screen.queryByRole('textbox', { name: '新增记录' })).not.toBeInTheDocument(); expect(screen.getByRole('heading', { name: '未来排期' })).toBeInTheDocument();
     view.rerender(<StudentPages actions={actions()} studentId="s1" recordPanel={renderPanel} />);
     expect(screen.getByText('正式记录 s1')).toBeInTheDocument(); expect(screen.queryByText('正式记录 s2')).not.toBeInTheDocument();
   });

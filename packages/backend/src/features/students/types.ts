@@ -7,6 +7,7 @@ export interface CreateStudentInput {
   grade: string;
   source?: string;
   stageGoal?: string;
+  unitPriceCents?: number | null;
 }
 
 export interface ListStudentsInput extends PaginationParams {
@@ -30,6 +31,7 @@ export interface UpdateStudentInput {
   grade?: string;
   source?: string;
   stageGoal?: string;
+  unitPriceCents?: number | null;
 }
 
 export interface StudentProfileChanges {
@@ -37,6 +39,7 @@ export interface StudentProfileChanges {
   grade?: string;
   source?: string | null;
   stageGoal?: string | null;
+  unitPriceCents?: number | null;
 }
 
 export interface UpdateStudentProfileOwnerInput {
@@ -70,6 +73,7 @@ export interface StudentData {
   source: string | null;
   currentStatus: string;
   stageGoal: string | null;
+  unitPriceCents: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

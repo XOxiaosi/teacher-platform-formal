@@ -22,6 +22,8 @@ import { createRecurringSchedulingActionExecutors } from './recurring-scheduling
 import { createTeacherPreferencesUpdateActionExecutor } from '../teaching-runtime/teacher-preferences-assistant.js';
 import { createMaterialCandidateConfirmableActionExecutor } from '../teaching-runtime/material-candidate-assistant.js';
 import { createCommunicationCreateActionExecutor } from './communication-create-action-executor.js';
+import { createMixedConfirmationExecutor } from './mixed-confirmation.js';
+import { createFieldCipherFromEnv } from '../../shared/field-encryption/index.js';
 
 export interface CreateDatabaseConfirmableActionRegistryOptions {
   /** feedback.updateStatus / payments.create / students.records.capture executor 字段加密 cipher（缺省 env 构建）。 */
@@ -52,7 +54,8 @@ export function createDatabaseConfirmableActionRegistry(
     tx,
     cipher: options?.cipher,
   });
-  return createConfirmableActionRegistry({
+  const registry: ConfirmableActionRegistry = createConfirmableActionRegistry({
+    'assistant.batch': createMixedConfirmationExecutor(tx, options?.cipher ?? createFieldCipherFromEnv(), () => registry),
     ...createTeachingCreateExecutors(tx, options?.cipher),
     'students.intake': createStudentIntakeExecutor(tx, options?.cipher),
     'lessons.backfillComplete': createHistoricalCompletionExecutor(tx, options?.cipher),
@@ -79,4 +82,5 @@ export function createDatabaseConfirmableActionRegistry(
     'students.records.capture': recordsCapture,
     'feedback.draft.create': createFeedbackDraftCreateActionExecutor(tx, options?.cipher),
   });
+  return registry;
 }

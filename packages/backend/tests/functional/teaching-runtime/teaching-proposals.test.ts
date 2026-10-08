@@ -20,7 +20,7 @@ afterAll(async () => { await database?.cleanup(); });
 const setup = () => setupProposal(prisma);
 
 describe('CHAT-003 proposal to teacher confirmation', () => {
-  it('replays a material-candidate proposal through the central adapter', async () => {
+  it('keeps material-candidate proposals separate across new mixed requests without writing the candidate', async () => {
     const s = await setup();
     const capture = await createCaptureService({ prisma, cipher }).createText({
       teacherId: s.teacherId, clientRequestId: randomUUID(), text: '本周阅读第四章',
@@ -33,7 +33,9 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
     const message = '修改这项材料候选的文字';
     expect((await s.prepare('materials.candidates.edit.prepare', args, message)).result.ok).toBe(true);
     expect((await s.prepare('materials.candidates.edit.prepare', args, message)).result.ok).toBe(true);
-    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'materials.candidate.update' } })).toBe(1);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'materials.candidate.update', status: 'pending' } })).toBe(2);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'assistant.batch', status: 'pending' } })).toBe(2);
+    expect(await prisma.captureCandidate.findUnique({ where: { id: candidate.id } })).toMatchObject({ revision: candidate.version });
   });
 
   it('updates teaching preferences through the shared pending-action confirmation transaction', async () => {
@@ -43,9 +45,9 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
     expect((await s.prepare('teacher.preferences.update.prepare', args, message)).result.ok).toBe(true);
     expect(await prisma.teacherWorkspacePreference.findUnique({ where: { teacherId: s.teacherId } })).toBeNull();
     const card = await s.card();
-    expect(card.action.pendingAction).toMatchObject({ actionName: 'teacher.preferences.update',
+    expect(card.preparedActions[0]).toMatchObject({ actionName: 'teacher.preferences.update',
       targetType: 'TeacherPreference', targetId: s.teacherId });
-    expect(card.action.pendingAction.parameters).toMatchObject({ ...args, expectedRevision: 0 });
+    expect(card.preparedActions[0]!.parameters).toMatchObject({ ...args, expectedRevision: 0 });
     const saved = await s.confirm.confirm(card.input);
     expect(saved.ok).toBe(true);
     expect(await createTeacherPreferencesService({ getClient: async () => prisma, cipher }).get(s.teacherId))
@@ -76,7 +78,7 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
     expect((await s.prepare('communications.create.prepare', args, message)).result.ok).toBe(true);
     expect(await prisma.studentRecord.count({ where: { teacherId: s.teacherId, category: 'parent_communication' } })).toBe(0);
     const card = await s.card();
-    expect(card.action.pendingAction).toMatchObject({ actionName: 'communications.create',
+    expect(card.preparedActions[0]).toMatchObject({ actionName: 'communications.create',
       targetType: 'Student', targetId: s.students[0].id });
     const confirmed = await s.confirm.confirm(card.input);
     expect(confirmed.ok).toBe(true);
@@ -87,26 +89,31 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
       teacherId: s.teacherId, studentId: s.students[0].id,
     });
     expect(history).toMatchObject({ ok: true, value: { total: 1, items: [{
-      record: { reviewStatus: 'candidate', visibility: 'needs_review', summary: args.summary },
+      record: { reviewStatus: 'confirmed', visibility: 'internal_only', summary: args.summary },
       detail: { direction: 'two_way', channel: 'wechat', parentConcerns: args.parentConcerns,
         teacherResponses: args.teacherResponses, agreements: args.agreements, followUps: args.followUps },
     }] } });
   });
 
-  it('prepares a sourced student record, confirms once, and reads the candidate back', async () => {
+  it('prepares a sourced student record, confirms once, and reads the usable record back', async () => {
     const s = await setup();
     const args = { studentId: s.students[0].id, category: 'lesson_observation', summary: '本节能独立完成基础题',
       sourceText: '教师原话：今天基础题可以独立完成。' };
     expect((await s.prepare('students.records.capture.prepare', args)).result.ok).toBe(true);
     expect(await prisma.studentRecord.count({ where: { teacherId: s.teacherId } })).toBe(0);
     const card = await s.card();
-    expect(card.action.pendingAction.actionName).toBe('students.records.capture');
+    expect(card.action.pendingAction.actionName).toBe('assistant.batch');
+    expect(card.preparedActions.map(item => item.actionName)).toEqual(['students.records.capture', 'scheduling.create']);
     expect((await s.confirm.confirm(card.input)).ok).toBe(true);
     const saved = await prisma.studentRecord.findFirstOrThrow({ where: { teacherId: s.teacherId } });
-    expect(saved).toMatchObject({ studentId: s.students[0].id, category: 'lesson_observation', reviewStatus: 'candidate', visibility: 'needs_review' });
+    expect(saved).toMatchObject({ studentId: s.students[0].id, category: 'lesson_observation', reviewStatus: 'confirmed', visibility: 'internal_only' });
     expect(await prisma.studentSourceRecord.count({ where: { teacherId: s.teacherId, studentId: s.students[0].id } })).toBe(1);
     expect((await s.prepare('students.records.capture.prepare', args)).result.ok).toBe(true);
-    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'assistant.batch' } })).toBe(2);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'students.records.capture' } })).toBe(2);
+    const nextCard = await s.card();
+    expect(nextCard.input.pendingActionId).not.toBe(card.input.pendingActionId);
+    expect(nextCard.action.pendingAction.status).toBe('pending');
     expect(await prisma.studentRecord.count({ where: { teacherId: s.teacherId } })).toBe(1);
   });
 
@@ -133,7 +140,8 @@ describe('CHAT-003 proposal to teacher confirmation', () => {
     expect((await s.prepare('students.updateProfile.prepare', { studentId: s.students[0].id,
       changes: { grade: '高二' } })).result.ok).toBe(true);
     const card = await s.card();
-    expect(card.action.pendingAction.actionName).toBe('students.updateProfile');
+    expect(card.action.pendingAction.actionName).toBe('assistant.batch');
+    expect(card.preparedActions.map(item => item.actionName)).toEqual(['students.updateProfile', 'scheduling.create']);
     expect((await s.confirm.confirm(card.input)).ok).toBe(true);
     expect(await prisma.student.findUniqueOrThrow({ where: { id: s.students[0].id } })).toMatchObject({ grade: '高二' });
     expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(4);

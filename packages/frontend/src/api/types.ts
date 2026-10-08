@@ -66,6 +66,7 @@ export interface StudentData {
   teacherId: string;
   name: string;
   grade: string;
+  unitPriceCents?: number | null;
   source: string | null;
   currentStatus: string;
   stageGoal: string | null;
@@ -161,6 +162,7 @@ export interface ParentFeedbackData {
 export interface StudentProfileChanges {
   name?: string;
   grade?: string;
+  unitPriceCents?: number | null;
   source?: string | null;
   stageGoal?: string | null;
 }

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { MemoList } from './MemoList';
+import { formatFee } from './student-price';
 
 function ScheduleCard({ item, actions }: { item: Schedule; actions: PreviewActions }) {
   return <article className="today-course-row"><Button variant="ghost" className="today-course-open" aria-label={`查看 ${item.start} 至 ${item.end} ${scheduleObjectLabel(actions.data, item)} 排期详情`} onClick={() => openScheduleDetails(actions, item)}><dl>
@@ -27,15 +28,13 @@ export function TodayPage({ actions }: { actions: PreviewActions }) {
   const schedules = allSchedules.filter((item) => item.status !== '已取消');
   const pending = schedules.filter((item) => item.status === '已排期').length;
   const lowBalance = actions.data.students.filter((item) => item.balance <= 3).length;
-  const monday = new Date(`${today}T12:00:00Z`); monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-  const mondayIso = monday.toISOString().slice(0, 10);
-  const weekDone = schedulesInRange(actions.data, mondayIso, today).filter((item) => item.status === '已完成').length;
+  const weeklyFee = actions.data.weeklyTeachingFee;
   const addMemo = (event: FormEvent) => { event.preventDefault(); if (!memo.trim()) return; if (actions.saveMemo) return commitAction(actions, () => actions.saveMemo!(memo.trim()), () => setMemo('')); actions.setData((old) => ({ ...old, memos: [...old.memos, { id: `m-${Date.now()}`, text: memo.trim(), done: false }] })); setMemo(''); };
   const toggleMemo = (id: string) => actions.toggleMemo ? commitAction(actions, () => actions.toggleMemo!(id, !actions.data.memos.find((item) => item.id === id)?.done)) : actions.setData((old) => ({ ...old, memos: old.memos.map((item) => item.id === id ? { ...item, done: !item.done } : item) }));
   const readableToday = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(`${today}T12:00:00+08:00`));
   const showPending = () => actions.setUi?.((old) => ({ ...old, 'schedule.status': '已排期', 'schedule.view': 'list', 'schedule.weekOffset': 0 }));
   return <section className="page preview-page today-page"><header className="today-page-header"><div><h1>今日工作台</h1><p>{readableToday} · 今天有 {schedules.length} 项排期</p></div></header>
-    <div className="stat-grid"><Card><CardContent><strong>{schedules.length}</strong><span>今日排期</span></CardContent></Card><Card><CardContent><strong className="coral">{pending}</strong><span>待完成排期</span></CardContent></Card><Card><CardContent><strong>{weekDone}</strong><span>本周已完成排期</span></CardContent></Card><Card><CardContent><strong className="amber">{lowBalance}</strong><span>余额预警学生</span></CardContent></Card></div>
+    <div className="stat-grid"><Card><CardContent><strong>{schedules.length}</strong><span>今日排期</span></CardContent></Card><Card><CardContent><strong className="coral">{pending}</strong><span>待完成排期</span></CardContent></Card><Card className="weekly-fee-stat"><CardContent><strong>{weeklyFee ? formatFee(weeklyFee.amountCents) : '—'}</strong><span>本周课酬</span>{weeklyFee && weeklyFee.unpricedLessonCount > 0 && <small className="weekly-fee-missing">另有 {weeklyFee.unpricedLessonCount} 节未计价</small>}</CardContent></Card><Card><CardContent><strong className="amber">{lowBalance}</strong><span>余额预警学生</span></CardContent></Card></div>
     <div className="today-grid"><section><h2>今日排期</h2>
       {schedules.length === 0 && <Card className="white-card today-empty"><CardContent><p>今天没有待上或已完成的课程。</p><Button asChild variant="link"><a className="text-link" href="#/schedules">安排课程</a></Button></CardContent></Card>}
       {(['已排期', '已完成'] as const).map((status) => {

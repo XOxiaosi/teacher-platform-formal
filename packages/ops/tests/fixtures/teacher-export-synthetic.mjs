@@ -42,6 +42,15 @@ export function syntheticRow(modelName, teacher) {
   }
   if (modelName === 'ProviderConfig') row.baseUrl = 'https://synthetic.invalid/v1';
   if (modelName === 'CaptureCandidate') row.confirmedRecordId = modelId('StudentRecord', teacher);
+  if (modelName === 'PendingAction') {
+    // A13 automatic-only proposals belong to one task/execution and cannot also
+    // be a child of a manual confirmation batch. Keep populated internal scope
+    // fields so export completeness still proves they never enter the archive.
+    row.batchTaskId = modelId('TaskRuntime', teacher);
+    row.batchExecutionId = modelId('AgentExecution', teacher);
+    row.batchParentId = null;
+    row.autoSaveOnly = true;
+  }
   return row;
 }
 export async function seedBusiness(prisma, teachers, source) {

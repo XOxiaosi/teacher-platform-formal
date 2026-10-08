@@ -50,6 +50,7 @@ export interface TeachingTaskService {
   receiveMessage(input: {
     teacherId: string; conversationId: string; taskId?: string; clientRequestId: string; message: string;
     expectedVersion?: number; materialRefs?: SourceRef[];
+    recordIntent?: { studentId: string; originalText: string };
   }): Promise<Result<{ task: TaskDTO; receipt: MessageReceipt; replayed: boolean }, CommonError>>;
   getTask(input: { teacherId: string; taskId: string }): Promise<Result<TaskDetailDTO, CommonError>>;
   listTasks(input: { teacherId: string; conversationId?: string; cursor?: string; limit?: number }): Promise<Result<{ items: TaskDTO[]; nextCursor: string | null }, CommonError>>;

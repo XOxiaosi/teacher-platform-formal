@@ -29,7 +29,6 @@ export const TEACHING_CAPABILITIES: readonly Capability[] = Object.freeze([
   { name: 'teacher.usage.budget', kind: 'query', domain: 'teacher' },
   { name: 'teacher.service.status', kind: 'query', domain: 'teacher' },
   { name: 'teacher.help', kind: 'query', domain: 'teacher' },
-  { name: 'students.create', kind: 'direct', domain: 'students', sideEffect: 'create' },
   { name: 'students.create.prepare', kind: 'proposal', domain: 'students' },
   { name: 'students.intake.prepare', kind: 'proposal', domain: 'students' },
   { name: 'scheduling.prepare', kind: 'proposal', domain: 'scheduling' },

@@ -24,7 +24,7 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(TEACHING_SYSTEM_PROMPT).toContain('teacher.preferences.update.prepare');
     expect(TEACHING_SYSTEM_PROMPT).toContain('communications.create.prepare');
     expect(TEACHING_SYSTEM_PROMPT).toContain('教师明确单独新增学生且姓名、年级均由教师明确提供时');
-    expect(TEACHING_SYSTEM_PROMPT).toContain('直接调用 students.create 保存');
+    expect(TEACHING_SYSTEM_PROMPT).toContain('students.create 直写已停用');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不得直写，只追问或走相应确认流程');
     expect(TEACHING_SYSTEM_PROMPT).toContain('teacher.usage.budget');
     expect(TEACHING_SYSTEM_PROMPT).toContain('不得改用 scheduling.prepare 或备忘代替结算');
@@ -90,14 +90,10 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(parsed.tools[0]).toMatchObject({ name: 'students.intake.prepare', sideEffect: 'create' });
     expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0], name: 'students.intake' }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
   });
-  it('accepts the server-scoped direct student creation capability', () => {
-    const parsed = parseHostRequest({ ...request, tools: [{
-      name: 'students.create', description: '服务端按本轮授权建档', sideEffect: 'create',
-      parameters: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' }, grade: { type: 'string' } }, required: ['name', 'grade'] },
-    }] });
-    expect(parsed.tools[0]).toMatchObject({ name: 'students.create', sideEffect: 'create' });
-    expect(() => parseHostRequest({ ...request, tools: [{ ...parsed.tools[0]!, confirmation: 'required' }] }))
-      .toThrow('DSH_TOOL_PROTOCOL_REJECTED');
+  it('rejects the retired direct student creation capability', () => {
+    expect(() => parseHostRequest({ ...request, tools: [{
+      name: 'students.create', description: '旧直写入口', sideEffect: 'create', parameters: { type: 'object' },
+    }] })).toThrow('DSH_TOOL_PROTOCOL_REJECTED');
   });
   it('accepts only the proposal form of the historical completion write', () => {
     const parsed = parseHostRequest({ ...request, tools: [{

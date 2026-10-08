@@ -26,6 +26,7 @@ export function createStudentRouter(dependencies: StudentRouteDependencies): Rou
       grade: req.body.grade,
       source: req.body.source,
       stageGoal: req.body.stageGoal,
+      unitPriceCents: req.body.unitPriceCents,
     });
     sendResult(res, result, 201);
   });

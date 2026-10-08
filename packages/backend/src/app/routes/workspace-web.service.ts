@@ -1,3 +1,4 @@
+import { readWeeklyTeachingFee } from '../../features/lessons/weekly-teaching-fee.js';
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, ok, internalError, validationError, versionConflict, type CommonError, type Result } from '@teacher-platform/contracts';
@@ -31,7 +32,7 @@ export function createWorkspaceWebService(options: { getClient: () => Promise<Pr
   const cipher = createFieldCipherFromEnv();
   async function execute(tx: Prisma.TransactionClient, teacherId: string, operation: string, body: Record<string, unknown>): Promise<unknown> {
     if (operation === 'memo-save' || operation === 'review-save') return unwrap(await executeWorkspaceNote(tx, teacherId, operation, body));
-    if (operation === 'students') return unwrap(await createStudentService(tx).createStudent({ teacherId, name: text(body, 'name', 120), grade: text(body, 'grade', 120) }));
+    if (operation === 'students') return unwrap(await createStudentService(tx).createStudent({ teacherId, name: text(body, 'name', 120), grade: text(body, 'grade', 120), ...(Object.hasOwn(body, 'unitPriceCents') ? { unitPriceCents: body.unitPriceCents as number | null } : {}) }));
     if (operation === 'feedback') return unwrap(await createFeedbackService({ prisma: tx, cipher }).createFeedback({ teacherId, studentId: text(body, 'studentId', 128), title: text(body, 'title', 300), content: text(body, 'content') }));
     if (operation === 'memos') return unwrap(await createMemoService({ prisma: tx, cipher }).createMemo({ teacherId, title: text(body, 'text', 1000), content: text(body, 'text', 1000), source: 'manual' }));
     if (operation === 'memo-status') {
@@ -71,7 +72,7 @@ export function createWorkspaceWebService(options: { getClient: () => Promise<Pr
         const preferences = await prisma.teacherWorkspacePreference.findUnique({ where: { teacherId }, select: preferenceProjection });
         const memos = unwrap(await createMemoService({ prisma, cipher }).listMemos({ teacherId, page: 1, pageSize: 10000 }));
         if (memos.total > memos.items.length) throw new Rejected(validationError('备忘数量超过本次加载上限，请联系维护人员。'));
-        return ok({ businessDate: dateLabel(now), preferences, memos: memos.items });
+        return ok({ businessDate: dateLabel(now), preferences, memos: memos.items, weeklyTeachingFee: await readWeeklyTeachingFee(prisma, teacherId, now) });
       } catch (error) { return fail(error); }
     },
     async mutate(teacherId: string, operation: string, input: unknown) {

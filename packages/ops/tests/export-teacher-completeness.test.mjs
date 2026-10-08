@@ -71,6 +71,7 @@ async function assertComplete(out, teacher) {
     assert.equal(content.includes(other), false, `${entry.name} contains another teacher`);
     assert.equal(content.includes('SECRET_'), false, `${entry.name} contains credentials`);
     assert.doesNotMatch(content, /"(?:passwordHash|tokenHash|apiKeyEnc|claimToken|leaseToken)"/);
+    assert.doesNotMatch(content, /"(?:batchTaskId|batchExecutionId|batchParentId|autoSaveOnly)"/);
   }
   for (const item of manifest.tables) {
     assert.equal(item.rows, 1, item.table);

@@ -15,6 +15,7 @@ function executor(label: string): ConfirmableActionExecutor {
 
 function completeMap(): ConfirmableActionExecutorMap {
   return {
+    'assistant.batch': executor('mixed-confirmation'),
     'students.create': executor('student-create'),
     'students.intake': executor('student-intake'),
     'feedback.draft.create': executor('feedback-draft-create'),
@@ -62,9 +63,9 @@ describe('ConfirmableActionRegistry', () => {
     });
   });
 
-  it('构造时拒绝缺失动作', () => {
+  it.each(['scheduling.cancel', 'assistant.batch'])('构造时拒绝缺失动作 %s', (actionName) => {
     const incomplete = { ...completeMap() } as Record<string, ConfirmableActionExecutor>;
-    delete incomplete['scheduling.cancel'];
+    delete incomplete[actionName];
 
     expect(() => createConfirmableActionRegistry(
       incomplete as unknown as ConfirmableActionExecutorMap,

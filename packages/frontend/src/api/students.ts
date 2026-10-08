@@ -20,6 +20,7 @@ import type {
 export interface CreateStudentRequest {
   name: string;
   grade: string;
+  unitPriceCents?: number | null;
   source?: string;
   stageGoal?: string;
 }

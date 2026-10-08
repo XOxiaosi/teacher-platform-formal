@@ -26,12 +26,14 @@ describe('A5-I9c PendingAction 编辑静态边界', () => {
     }
   });
 
-  it('编辑 executor 不调用 HTTP、不裸用 Prisma model，来源只能固定 agent-confirmed', () => {
+  it('编辑 executor 不调用 HTTP、不裸用 Prisma model，来源只能使用服务端 agent-autosave 或默认 agent-confirmed', () => {
     const text = source('src/app/confirmation/edit-action-executors.ts');
     expect(text).not.toMatch(/fetch\(|axios|\.student\.|\.schedule\.|\.lesson\.|\.payment\.|\.memo\.|\.parentFeedback\./);
     expect(text).not.toContain("source: 'system'");
     expect(text).not.toContain("source: 'manual-web'");
-    expect(text.match(/source: 'agent-confirmed'/g)?.length).toBeGreaterThanOrEqual(1);
+    expect(text.match(/source: input\.executionSource \?\? 'agent-confirmed'/g)?.length).toBeGreaterThanOrEqual(1);
+    const types = source('src/app/confirmation/types.ts');
+    expect(types).toContain("executionSource?: 'agent-autosave'");
   });
 
   it('Gateway 与工具注册均不 import Prisma，protected 四动作实现未被替换', () => {

@@ -1,3 +1,4 @@
+import { currentMixedProposalScope } from '../../features/pending-action/mixed-proposal-scope.js';
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, internalError, notFound, ok, validationError, versionConflict } from '@teacher-platform/contracts';
@@ -86,6 +87,7 @@ async function findReusableCandidatePendingAction(
   options: RegisterMaterialCandidateAssistantOptions,
   input: { operation: CandidateOperation; eventId: string; candidateId: string; version: number; change: Record<string, unknown> },
 ): Promise<Result<unknown, CommonError> | null> {
+  if (currentMixedProposalScope()?.autoSaveOnly) return null;
   const db = await options.getClient();
   const baseToolCallId = pendingBaseId({
     teacherId: options.teacherId, conversationId: options.conversationId, ...input,
@@ -431,7 +433,7 @@ export function createMaterialCandidateConfirmableActionExecutor(
         const result = changed.value.candidates.find(candidate => candidate.id === parsed.value.candidateId);
         if (!result || result.version !== parsed.value.version + 1 || result.payload.text !== parsed.value.parameters.text) return err(versionConflict());
         return ok<ConfirmableActionExecutionResult>({
-          summary: '材料候选已按本次确认修改。',
+          summary: '材料候选已修改。',
           references: [],
         });
       }
@@ -447,12 +449,13 @@ export function createMaterialCandidateConfirmableActionExecutor(
         const expectedStatus = action === 'defer' ? 'deferred' : 'rejected';
         if (!result || result.version !== parsed.value.version + 1 || result.reviewStatus !== expectedStatus) return err(versionConflict());
         return ok<ConfirmableActionExecutionResult>({
-          summary: action === 'defer' ? '材料候选已按本次确认暂留。' : '材料候选已按本次确认拒绝。',
+          summary: action === 'defer' ? '材料候选已暂留。' : '材料候选已拒绝。',
           references: [],
         });
       }
 
       const confirmed = await capture.confirmRecord({
+        executionSource: input.executionSource ?? 'agent-confirmed',
         teacherId: input.teacherId, eventId: parsed.value.eventId, candidateId: parsed.value.candidateId,
         version: parsed.value.version, studentId: parsed.value.parameters.studentId as string,
         ...(typeof parsed.value.parameters.scheduleId === 'string' ? { scheduleId: parsed.value.parameters.scheduleId } : {}),

@@ -5,7 +5,7 @@
 .status-filter { margin: 0 0 14px; }
 .week-scroll .week-item.compact { padding: 2px 4px; line-height: 12px; white-space: nowrap; }
 .week-item .schedule-status { display: inline-block; margin: 2px 0 0; padding: 1px 4px; border-radius: var(--radius-pill); background: var(--canvas); color: var(--text-muted); font-size: 9px; line-height: 12px; }
-.week-item.status-completed { border-left-color: #2e8a76; }
+.week-item.status-completed { border-left-color: var(--success); }
 .week-item.status-cancelled { border-left-color: var(--error); text-decoration: line-through; }
 .week-item.status-cancelled .schedule-status { color: var(--error); }
 .schedule-drag-help { margin: 0 0 8px; color: var(--text-muted); font-size: 12px; }
@@ -28,10 +28,10 @@
 .schedule-list-card dd { margin: 0; overflow-wrap: anywhere; font-size: 14px; }
 .schedule-list-card time { color: var(--text-muted); font: 12px var(--font-mono); }
 .schedule-list-card .schedule-status { padding: 3px 8px; border-radius: var(--radius-pill); background: var(--canvas); color: var(--text-muted); font-size: 11px; white-space: nowrap; }
-.schedule-list-card.status-completed { border-left-color: #2e8a76; }
-.schedule-list-card.status-completed .schedule-status { background: rgba(93, 184, 166, .15); color: #2e8a76; }
+.schedule-list-card.status-completed { border-left-color: var(--success); }
+.schedule-list-card.status-completed .schedule-status { background: var(--success-surface); color: var(--success); }
 .schedule-list-card.status-cancelled { border-left-color: var(--error); }
-.schedule-list-card.status-cancelled .schedule-status { background: rgba(198, 69, 69, .1); color: var(--error); }
+.schedule-list-card.status-cancelled .schedule-status { background: var(--error-surface); color: var(--error); }
 .schedule-list-action { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
 .schedule-empty { margin: 0; padding: 24px; border: 1px dashed var(--line); border-radius: var(--radius-md); }
 .short-schedule-list { display: grid; gap: 8px; margin: 0 0 14px; }
@@ -41,7 +41,7 @@
 .short-schedule-card dt { margin-bottom: 3px; color: var(--text-muted); font-size: 11px; }
 .short-schedule-card dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; }
 .short-schedule-card .schedule-status { padding: 3px 8px; border-radius: var(--radius-pill); background: var(--canvas); color: var(--text-muted); font-size: 11px; white-space: nowrap; }
-.short-schedule-card.status-completed { border-left-color: #2e8a76; }
+.short-schedule-card.status-completed { border-left-color: var(--success); }
 .short-schedule-card.status-cancelled { border-left-color: var(--error); }
 .schedule-source, .recurrence-kind, .weekday-picker, .participant-picker { margin: 0 0 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .schedule-source, .recurrence-kind, .weekday-picker, .participant-picker { display: flex; flex-wrap: wrap; gap: 8px 14px; }

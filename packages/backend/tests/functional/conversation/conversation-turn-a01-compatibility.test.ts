@@ -59,6 +59,7 @@ describe('A01 conversation turn association compatibility', () => {
         { type: 'Payment', id: 'payment-private-id', label: '打开缴费记录', route: 'finance' },
         { type: 'Memo', id: 'memo-private-id', label: '打开今日工作台', route: 'today' },
         { type: 'ParentFeedback', id: 'feedback-private-id', label: '查看家长反馈草稿', route: 'feedback' },
+        { type: 'StudentRecord', id: 'record-private-id', label: '查看教学记录', route: 'students' },
       ],
       eventKind: 'pending_action_confirmation_result',
     });

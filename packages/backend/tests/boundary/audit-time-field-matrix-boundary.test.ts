@@ -58,19 +58,19 @@ describe('D47 audit-time field matrix boundary', () => {
     expect(extractDateTimeFieldKeys(schema)).toEqual(['Probe.occurredAt', 'Probe.optionalAt']);
   });
 
-  it('手工矩阵与Prisma schema的154个DateTime字段双向完全一致', () => {
+  it('手工矩阵与Prisma schema的155个DateTime字段双向完全一致', () => {
     const schemaKeys = extractDateTimeFieldKeys(readPrismaSchema());
     const matrixKeys = D47_AUDIT_TIME_FIELD_MATRIX.map((entry) => entry.key);
     const uniqueMatrixKeys = new Set(matrixKeys);
 
-    expect(schemaKeys).toHaveLength(154);
-    expect(matrixKeys).toHaveLength(154);
+    expect(schemaKeys).toHaveLength(155);
+    expect(matrixKeys).toHaveLength(155);
     expect(uniqueMatrixKeys.size).toBe(matrixKeys.length);
     expect(schemaKeys.filter((key) => !uniqueMatrixKeys.has(key))).toEqual([]);
     expect(matrixKeys.filter((key) => !schemaKeys.includes(key))).toEqual([]);
   });
 
-  it('冻结150个instant、四个业务日期与零本地墙上时间', () => {
+  it('冻结151个instant、四个业务日期与零本地墙上时间', () => {
     const instantKeys = D47_AUDIT_TIME_FIELD_MATRIX
       .filter((entry) => entry.semantics === 'INSTANT')
       .map((entry) => entry.key);
@@ -81,22 +81,33 @@ describe('D47 audit-time field matrix boundary', () => {
       .filter((entry) => entry.semantics === 'LOCAL_WALL_TIME')
       .map((entry) => entry.key);
 
-    expect(instantKeys).toHaveLength(150);
+    expect(instantKeys).toHaveLength(151);
     expect(businessDateKeys).toEqual(['DailyReview.dateTs', 'Schedule.recurrenceDay', 'RecurrenceRule.startDate', 'RecurrenceRule.endDate']);
     expect(localWallTimeKeys).toEqual([]);
   });
 
-  it('新增37个字段逐项登记来源、用途和真实代码路径', () => {
+  it('新增38个字段逐项登记来源、用途和真实代码路径', () => {
     const evidenceKeys = D47_NEW_TIME_FIELD_EVIDENCE.map((entry) => entry.key);
     const schemaKeys = extractDateTimeFieldKeys(readPrismaSchema());
-    expect(evidenceKeys).toHaveLength(37);
-    expect(new Set(evidenceKeys).size).toBe(37);
+    expect(evidenceKeys).toHaveLength(38);
+    expect(new Set(evidenceKeys).size).toBe(38);
     for (const entry of D47_NEW_TIME_FIELD_EVIDENCE) {
       expect(schemaKeys).toContain(entry.key);
       expect(D47_AUDIT_TIME_FIELD_MATRIX.find(field => field.key === entry.key)?.currentSource).toBe(entry.source);
       expect(entry.purpose.length).toBeGreaterThan(4);
       expect(existsSync(resolve(process.cwd(), '../..', entry.path))).toBe(true);
     }
+  });
+
+  it('课酬快照登记数据库冻结与恢复来源，历史缺价不可用当前价推断', () => {
+    expect(D47_AUDIT_TIME_FIELD_MATRIX.find(entry => entry.key === 'Lesson.feeSnapshotAtTs')).toEqual({
+      key: 'Lesson.feeSnapshotAtTs', semantics: 'INSTANT', currentSource: 'MIXED',
+      newWriteRisk: 'MEDIUM', migrationRisk: 'HIGH',
+    });
+    const evidence = D47_NEW_TIME_FIELD_EVIDENCE.find(entry => entry.key === 'Lesson.feeSnapshotAtTs');
+    expect(evidence?.purpose).toContain('封存缺价');
+    expect(evidence?.purpose).toContain('导入保留原快照');
+    expect(evidence?.purpose).toContain('不是课次发生日期');
   });
 
   it('每项四维分类均使用冻结枚举，Student创建时刻反映query-event实证', () => {

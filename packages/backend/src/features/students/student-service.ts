@@ -1,3 +1,4 @@
+import { validUnitPrice } from './unit-price.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { ok, err, notFound, validationError, internalError } from '@teacher-platform/contracts';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
@@ -42,6 +43,7 @@ export function createStudentService(
 
   return {
     async createStudent(input: CreateStudentInput) {
+      if (input.unitPriceCents !== undefined && !validUnitPrice(input.unitPriceCents)) return err(validationError('单价必须是非负整数分', 'unitPriceCents'));
       if (!input.name || input.name.trim() === '') {
         return err(validationError('学生姓名不能为空', 'name'));
       }
@@ -63,6 +65,7 @@ export function createStudentService(
           grade: input.grade,
           source: input.source ?? null,
           stageGoal: input.stageGoal ?? null,
+          unitPriceCents: input.unitPriceCents ?? null,
           createdAtTs: now.value,
           updatedAtTs: now.value,
         },
@@ -143,6 +146,7 @@ export function createStudentService(
     },
 
     async updateStudent(input: UpdateStudentInput) {
+      if (input.unitPriceCents !== undefined && !validUnitPrice(input.unitPriceCents)) return err(validationError('单价必须是非负整数分', 'unitPriceCents'));
       const { prisma, trustedClock } = await resolve();
       const existing = await prisma.student.findUnique({
         where: { id: input.studentId },
@@ -165,6 +169,7 @@ export function createStudentService(
           ...(input.grade !== undefined && { grade: input.grade }),
           ...(input.source !== undefined && { source: input.source }),
           ...(input.stageGoal !== undefined && { stageGoal: input.stageGoal }),
+          ...(input.unitPriceCents !== undefined && { unitPriceCents: input.unitPriceCents }),
           updatedAtTs: now.value,
         },
       });
@@ -219,6 +224,7 @@ function toStudentData(record: any): StudentData {
     source: record.source,
     currentStatus: record.currentStatus,
     stageGoal: record.stageGoal,
+    unitPriceCents: record.unitPriceCents ?? null,
     createdAt: record.createdAtTs,
     updatedAt: record.updatedAtTs,
   };

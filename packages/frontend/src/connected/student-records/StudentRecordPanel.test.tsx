@@ -3,35 +3,36 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StudentRecordPanel } from './StudentRecordPanel';
 import { deferred, record } from './test-fixtures';
 import type { ListResult, StudentRecordItem } from '../../api/types';
-const mock = vi.hoisted(() => ({ list: vi.fn(), review: vi.fn(), source: vi.fn(), delete: vi.fn(), create: vi.fn(), update: vi.fn() }));
+const mock = vi.hoisted(() => ({ list: vi.fn(), review: vi.fn(), source: vi.fn(), delete: vi.fn(), create: vi.fn(), update: vi.fn(), saveAI: vi.fn() }));
 vi.mock('../../api/students', () => ({ listStudentRecords: mock.list, reviewStudentRecord: mock.review, getStudentRecordSource: mock.source, deleteStudentRecord: mock.delete, createStudentRecord: mock.create, updateStudentRecord: mock.update }));
-beforeEach(() => { vi.resetAllMocks(); mock.list.mockResolvedValue({ items: [record()], total: 1 }); });
+vi.mock('../save-student-record', () => ({ createStudentRecordSaver: () => mock.saveAI }));
+beforeEach(() => { sessionStorage.clear(); vi.resetAllMocks(); mock.list.mockResolvedValue({ items: [record()], total: 1 }); });
 afterEach(() => vi.unstubAllGlobals());
 const mount = () => render(<StudentRecordPanel teacherId="teacher-a" studentId="s1" />);
 describe('complete formal record panel', () => {
-  it('keeps an uncertain create locked when reconciliation fails and reads the saved record back without another POST', async () => {
+  it('keeps a saved AI record locked when list refresh fails and retries the read without another write', async () => {
     mock.list.mockResolvedValueOnce({ items: [], total: 0 });
-    mock.create.mockRejectedValueOnce(new Error('保存响应中断'));
+    const saved = record({ summary: '自动分类的课堂观察', category: 'lesson_observation' });
+    mock.saveAI.mockResolvedValue(saved);
     mount(); await screen.findByText('暂无已保存记录');
     fireEvent.click(screen.getByRole('button', { name: '新增教学记录' }));
-    fireEvent.change(screen.getByLabelText('教师原话'), { target: { value: '已保存但响应中断的课堂观察' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存正式记录' }));
-    await screen.findByText(/保存结果暂时无法确认/);
-
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('记录内容'), { target: { value: '自动分类的课堂观察' } });
     mock.list.mockRejectedValueOnce(new Error('核对读取中断'));
-    fireEvent.click(screen.getByRole('button', { name: '刷新记录并核对' }));
-    await screen.findByText(/刷新记录失败/);
-    expect(screen.getByRole('button', { name: '保存正式记录' })).toBeDisabled();
-    expect(screen.queryByText(/未发现刚才提交的内容/)).not.toBeInTheDocument();
-    expect(mock.create).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '保存记录' }));
+    await screen.findByText('记录已保存，列表刷新失败。请重试刷新。');
+    expect(screen.getByLabelText('记录内容')).toBeDisabled();
+    expect(mock.saveAI).toHaveBeenCalledTimes(1);
+    expect(mock.create).not.toHaveBeenCalled();
 
-    const saved = record({ summary: '已保存但响应中断的课堂观察', reviewStatus: 'candidate', visibility: 'needs_review', createdAt: new Date().toISOString() });
     mock.list.mockResolvedValue({ items: [saved], total: 1 });
-    fireEvent.click(screen.getByRole('button', { name: '刷新记录并核对' }));
-    await screen.findByText(/教学记录已保存。教师原话与正式内容分开留存/);
-    expect(screen.queryByRole('button', { name: '保存正式记录' })).not.toBeInTheDocument();
+    const form = screen.getByRole('form', { name: '新增教学记录' });
+    fireEvent.click(within(form).getByRole('button', { name: '刷新记录' }));
+    await screen.findByText('教学记录已分类保存。');
+    expect(screen.queryByRole('form', { name: '新增教学记录' })).not.toBeInTheDocument();
     expect(screen.getByText(saved.summary)).toBeInTheDocument();
-    expect(mock.create).toHaveBeenCalledTimes(1);
+    expect(mock.saveAI).toHaveBeenCalledTimes(1);
+    expect(mock.create).not.toHaveBeenCalled();
   });
   it('uses business labels and keeps internal identifiers in optional trace details', async () => {
     mock.list.mockResolvedValue({ items: [record({ category: 'lesson_observation', structuredData: { observation: '自主检查步骤', captureEventId: 'capture-123', scheduleId: 'schedule-456', unknownSystemField: '技术内部值' } })], total: 1 });

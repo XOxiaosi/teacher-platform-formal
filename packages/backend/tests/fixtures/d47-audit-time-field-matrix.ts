@@ -52,6 +52,9 @@ export const D47_AUDIT_TIME_FIELD_MATRIX = [
   { key: 'Lesson.dateTs', semantics: 'INSTANT', currentSource: 'INPUT', newWriteRisk: 'HIGH', migrationRisk: 'HIGH' },
   { key: 'Lesson.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'HIGH' },
   { key: 'Lesson.updatedAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'HIGH' },
+  // A14: new completions use the DB clock; restore preserves the exported instant.
+  // Legacy completed rows use createdAtTs only to seal an unknown price, not as evidence of a historical fee.
+  { key: 'Lesson.feeSnapshotAtTs', semantics: 'INSTANT', currentSource: 'MIXED', newWriteRisk: 'MEDIUM', migrationRisk: 'HIGH' },
   { key: 'AINote.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'HIGH' },
   { key: 'AINote.updatedAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'HIGH' },
   { key: 'Conversation.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'HIGH' },
@@ -206,6 +209,7 @@ export interface D47AuditTimeFieldEvidence {
 
 export const D47_NEW_TIME_FIELD_EVIDENCE = [
   ...A04_TIME_FIELDS,
+  { key: 'Lesson.feeSnapshotAtTs', source: 'MIXED', purpose: '首次完课由数据库clock_timestamp冻结单价；既有完课以createdAtTs封存缺价，导入保留原快照（teacher-import.mjs）；不是课次发生日期，后续更正不重置', path: 'packages/contracts/prisma/migrations/20261008010000_student_lesson_fee/migration.sql' },
   { key: 'Schedule.recurrenceDay', source: 'INPUT', purpose: '按重复规则物化例外所属业务日', path: 'packages/backend/src/features/scheduling-web/scheduling-web-service.ts' },
   { key: 'RecurrenceRule.startDate', source: 'INPUT', purpose: '重复规则投影的起始业务日', path: 'packages/backend/src/features/scheduling-web/scheduling-web-service.ts' },
   { key: 'RecurrenceRule.endDate', source: 'INPUT', purpose: '重复规则投影的结束业务日', path: 'packages/backend/src/features/scheduling-web/scheduling-web-service.ts' },

@@ -32,7 +32,7 @@ export async function createCommunicationRecordInternal(
   cipher: FieldCipher | undefined,
   moderation: ModerationAdapter | undefined,
   logger: Logger | undefined,
-  auditSource: 'manual' | 'agent',
+  auditSource: 'manual' | 'agent' | 'agent-autosave',
   changelogFactory: CommunicationChangelogFactory,
 ): Promise<{ record: StudentRecordData; detail: CommunicationDetailData }> {
   let sourceId: string | null = null;

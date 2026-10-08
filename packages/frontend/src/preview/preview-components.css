@@ -92,18 +92,18 @@
 .schedule-action em {
   padding: 3px 10px;
   border-radius: var(--radius-pill);
-  background: rgba(93, 184, 166, 0.15);
-  color: #2e8a76;
+  background: var(--success-surface);
+  color: var(--success);
   font-size: 11px;
   font-style: normal;
   white-space: nowrap;
 }
 .schedule-action em:not(.done):not(.cancelled) {
-  background: rgba(232, 165, 90, 0.18);
-  color: #a06a1a;
+  background: var(--warning-surface);
+  color: var(--warning);
 }
 .schedule-action em.cancelled {
-  background: rgba(198, 69, 69, 0.1);
+  background: var(--error-surface);
   color: var(--error);
 }
 .memo-card {
@@ -423,7 +423,7 @@ label textarea {
   border-top: 1px solid var(--hairline);
 }
 .saved {
-  color: #2e8a76 !important;
+  color: var(--success) !important;
 }
 .dialog-layer {
   position: fixed;

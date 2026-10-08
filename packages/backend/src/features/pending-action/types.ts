@@ -3,6 +3,7 @@ import type { CommonError, Result } from '@teacher-platform/contracts';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
 
 export const CONFIRMABLE_ACTION_NAMES = [
+  'assistant.batch',
   'students.create',
   'students.intake',
   'feedback.draft.create',
@@ -65,6 +66,10 @@ export interface ConversationOwnerPort {
 }
 
 export interface PendingActionData {
+  batchTaskId?: string | null;
+  batchExecutionId?: string | null;
+  batchParentId?: string | null;
+  autoSaveOnly?: boolean;
   id: string;
   teacherId: string;
   conversationId: string;

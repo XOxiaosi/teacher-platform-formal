@@ -79,10 +79,10 @@ describe('review reproducer: student creation proposals require complete explici
     expect(extractExplicitStudentCreateDetails('新增学生小明年级高一')).toEqual({ name: '小明', grade: '高一' });
     expect(extractExplicitStudentCreateDetails('新增学生，姓名张三，年级高一')).toEqual({ name: '张三', grade: '高一' });
     const policy = assessTeachingRequest('新增学生小明，年级高一');
-    expect(policy.writes).toEqual(['students.create']);
+    expect(policy.writes).toEqual(['students.create.prepare']);
     expect(policy.studentCreateAuthorization).toEqual({ name: '小明', grade: '高一' });
     expect(scopedTeachingTools(['students.create', 'students.create.prepare'], policy))
-      .toEqual(['students.create']);
+      .toEqual(['students.create.prepare']);
   });
 
   it('completes a current direct request when the teacher answers a missing-grade question', () => {
@@ -90,9 +90,9 @@ describe('review reproducer: student creation proposals require complete explici
       { role: 'user', content: '新增学生小明' },
       { role: 'assistant', content: '请补充学生年级' },
     ]);
-    expect(policy.writes).toEqual(['students.create']);
+    expect(policy.writes).toEqual(['students.create.prepare']);
     expect(policy.studentCreateAuthorization).toEqual({ name: '小明', grade: '高一' });
-    expect(scopedTeachingTools(['students.create', 'students.create.prepare'], policy)).toEqual(['students.create']);
+    expect(scopedTeachingTools(['students.create', 'students.create.prepare'], policy)).toEqual(['students.create.prepare']);
   });
 
   it.each([

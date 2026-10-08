@@ -164,6 +164,11 @@ export async function restoreImport(prisma, teacherId, bundle, env = process.env
         const model = models.get(table); const fields = new Map(model.fields.map(f => [f.name, f]));
         const rows = bundle.tables[table].map(source => {
           const row = { ...source, teacherId };
+          // Old exports have no price snapshot: preserve unknown historic fees.
+          if (table === 'Lesson' && ['attended', 'absent'].includes(row.status) && !row.feeSnapshotAtTs) {
+            row.lessonFeeCents = row.lessonFeeCents ?? null;
+            row.feeSnapshotAtTs = row.createdAtTs;
+          }
           if (row.id) row.id = idMap.get(`${table}:${source.id}`);
           const mappedFields = new Set(['id', 'teacherId']);
           for (const relation of model.fields.filter(f => f.kind === 'object' && f.relationFromFields?.length)) {

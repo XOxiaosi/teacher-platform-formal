@@ -146,13 +146,13 @@ describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
   });
 
   it('passes visible earlier conversation turns across tasks through a follow-up', async () => {
-    const first = await received('请帮我安排三节课，备忘：带教材。');
+    const first = await received('请帮我查看三节课的教材要求。');
     const pauseDriver: TeachingRuntimeDriver = {
       availability: 'test', runtimeVersion: 'dsh-v1',
       run: async (input) => ({
         ok: true,
         value: {
-          reply: '已记录三节课和备忘，请补充年级。',
+          reply: '请补充年级后继续查看课程资料。',
           sessionRef: input.sessionRef ?? 'first-session',
           status: 'waiting_input',
           checkpoint: { schemaVersion: 1, runtimeVersion: 'dsh-v1', contextEpoch: input.contextEpoch, lastEventKey: 'first-pause' },
@@ -180,8 +180,8 @@ describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
     const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: first.tasks, driver });
     await expect(runner.run({ teacherId: TEACHER, taskId: second.value.task.id })).resolves.toMatchObject({ ok: true, value: { status: 'succeeded' } });
     expect(seen).toHaveBeenCalledWith([
-      { role: 'user', content: '请帮我安排三节课，备忘：带教材。' },
-      { role: 'assistant', content: '已记录三节课和备忘，请补充年级。' },
+      { role: 'user', content: '请帮我查看三节课的教材要求。' },
+      { role: 'assistant', content: '请补充年级后继续查看课程资料。' },
       { role: 'user', content: '三年级。' },
     ]);
   });

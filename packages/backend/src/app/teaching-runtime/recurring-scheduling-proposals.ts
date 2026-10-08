@@ -205,7 +205,7 @@ async function createPending(options: RecurringSchedulingProposalOptions, db: Pr
     beforeSummary: action.beforeSummary, afterSummary: action.afterSummary,
   });
   if (!created.ok) return created;
-  return ok({ pendingActionId: created.value.pendingAction.id, toolCallId, summary: action.afterSummary,
+  return ok({ pendingActionId: created.value.pendingAction.id, toolCallId: created.value.pendingAction.toolCallId, summary: action.afterSummary,
     status: created.value.pendingAction.status === 'consumed' ? 'already_saved'
       : created.value.pendingAction.status === 'pending' ? 'pending_confirmation' : created.value.pendingAction.status,
     saved: created.value.pendingAction.status === 'consumed' });

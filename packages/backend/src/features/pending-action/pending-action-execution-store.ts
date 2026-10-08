@@ -75,6 +75,7 @@ export function createPendingActionExecutionStore(prisma: PendingActionPrisma): 
           id: input.pendingActionId,
           teacherId: input.teacherId,
           status: 'pending',
+          batchTaskId: null,
           expiresAtTs: { gt: input.databaseNow },
         },
         data: { status: 'executing', updatedAtTs: input.databaseNow },
@@ -86,6 +87,7 @@ export function createPendingActionExecutionStore(prisma: PendingActionPrisma): 
 
       const current = await requireOwned(input.pendingActionId, input.teacherId);
       if (!current.ok) return current;
+      if (current.value.batchTaskId) return stateValidation('该操作属于组合提案，请确认完整组合');
       if (current.value.status === 'pending' && current.value.expiresAt <= input.databaseNow) {
         await prisma.pendingAction.updateMany({
           where: { id: input.pendingActionId, teacherId: input.teacherId, status: 'pending' },
@@ -111,7 +113,7 @@ export function createPendingActionExecutionStore(prisma: PendingActionPrisma): 
 
     async cancel(input) {
       const cancelled = await prisma.pendingAction.updateMany({
-        where: { id: input.pendingActionId, teacherId: input.teacherId, status: 'pending' },
+        where: { id: input.pendingActionId, teacherId: input.teacherId, status: 'pending', batchTaskId: null },
         data: { status: 'cancelled', cancelledAtTs: input.databaseNow, updatedAtTs: input.databaseNow },
       });
       if (cancelled.count === 1) return requireOwned(input.pendingActionId, input.teacherId);

@@ -10,7 +10,7 @@ describe('explicit student creation with field labels', () => {
     const policy = assessTeachingRequest(message);
     expect(policy.studentCreateAuthorization).toEqual({ name: '赵清禾', grade: '初二' });
     expect(scopedTeachingTools(['students.list', 'students.create', 'students.create.prepare'], policy))
-      .toEqual(['students.list', 'students.create']);
+      .toEqual(['students.list', 'students.create.prepare']);
   });
 
   it.each([

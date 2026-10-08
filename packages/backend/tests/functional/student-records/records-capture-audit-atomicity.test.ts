@@ -161,7 +161,8 @@ describe('P29-W1 students.records.capture 确认原子性', () => {
     expect(records).toHaveLength(1);
     expect(records[0].studentId).toBe(student.id);
     expect(records[0].category).toBe('learning_state');
-    expect(records[0].reviewStatus).toBe('candidate');
+    // A13 removes the second review stage, without weakening transactional audit requirements.
+    expect(records[0].reviewStatus).toBe('confirmed');
     expect(cipher.decrypt(records[0].summary)).toBe('原子性记录摘要');
     const logs = await prisma.changeLog.findMany({
       where: { teacherId: TEACHER, targetId: records[0].id, source: 'agent-confirmed' },

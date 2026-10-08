@@ -1,7 +1,6 @@
 import { DataImportPanel } from '../components/DataImportPanel';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../app/teacher-context';
-import { createCapture, confirmCapture } from '../api/captures';
 import { createPayment } from '../api/payments';
 import { confirmLessonStatusCorrection, prepareLessonStatusCorrection } from '../api/lesson-status-corrections';
 import { updateStudentProfile } from '../api/students';
@@ -167,17 +166,11 @@ export function ConnectedWorkspace() {
     connected: true, data: snapshot.data, ui, setUi, open, close, toast,
     pendingPayment: readPendingPaymentRequest(auth.teacherId!)?.payment,
     setData: () => { throw new Error('该操作尚未连接，请勿重复提交。'); },
-    saveStudent: async (name, grade, id) => {
-      if (id) await transaction(() => updateStudentProfile(auth.teacherId!, id, { expectedUpdatedAt: snapshotRef.current!.studentVersions[id], changes: { name, grade } }));
-      else await command('students', { name, grade });
+    saveStudent: async (name, grade, id, unitPriceCents) => {
+      if (id) await transaction(() => updateStudentProfile(auth.teacherId!, id, { expectedUpdatedAt: snapshotRef.current!.studentVersions[id], changes: { name, grade, ...(unitPriceCents !== undefined ? { unitPriceCents } : {}) } }));
+      else await command('students', { name, grade, ...(unitPriceCents !== undefined ? { unitPriceCents } : {}) });
     },
-    prepareRecord: async (studentId, text, onSaved) => {
-      const intent = `record:${studentId}:${text}`;
-      const result = await transaction(() => createCapture({ clientRequestId: requestKey(intent), sourceType: 'text', text }), false) as Awaited<ReturnType<typeof createCapture>>;
-      open('核对并保存记录', <Confirm text={<>{snapshot.data.students.find((student) => student.id === studentId)?.name}<br /><span className="record-candidate">{result.capture.candidate.payload.text}</span></>} onCancel={close} onConfirm={() => commitAction(actions, async () => {
-        await transaction(() => confirmCapture(result.capture.id, { clientRequestId: requestKey(`confirm:${result.capture.id}`), studentId })); keys.current.delete(intent);
-      }, () => { close(); onSaved(); toast('记录已核对并保存'); })} label="确认归入档案" />);
-    },
+    saveStudentPrice: (id, unitPriceCents) => transaction(() => updateStudentProfile(auth.teacherId!, id, { expectedUpdatedAt: snapshotRef.current!.studentVersions[id], changes: { unitPriceCents } })).then(() => undefined),
     saveMemo: (text) => command('memos', { text }),
     toggleMemo: (id, done) => command('memo-status', { id, done, expectedUpdatedAt: snapshotRef.current!.memoVersions[id] }),
     ...(typeof createFeedbackDraftTask === 'function' && { createFeedbackDraftTask: (input: Parameters<typeof createFeedbackDraftTask>[1]) => createFeedbackDraftTask(auth.teacherId!, input) }),

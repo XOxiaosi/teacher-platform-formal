@@ -14,8 +14,8 @@ import { toTaskRuntimeAvailability } from '../teaching-runtime/runtime-driver.js
 
 type PlainObject = Record<string, unknown>;
 
-const taskKeys = new Set(['conversationId', 'clientRequestId', 'message', 'materialRefs']);
-const messageKeys = new Set(['clientRequestId', 'message', 'expectedVersion', 'materialRefs']);
+const taskKeys = new Set(['conversationId', 'clientRequestId', 'message', 'materialRefs', 'recordIntent']);
+const messageKeys = new Set(['clientRequestId', 'message', 'expectedVersion', 'materialRefs', 'recordIntent']);
 const resumeKeys = new Set(['executionId', 'expectedVersion']);
 const conversationKeys = new Set<string>();
 
@@ -182,6 +182,12 @@ function parseMessageBody(body: unknown, keys: Set<string>, allowConversation: b
       : { ok: true as const, value: undefined })
     : nonNegativeInt(exact.value.expectedVersion, 'expectedVersion');
   const materialRefs = parseMaterialRefs(exact.value.materialRefs);
+  const recordIntent = exact.value.recordIntent;
+  if (recordIntent !== undefined && (!recordIntent || typeof recordIntent !== 'object' || Array.isArray(recordIntent)
+    || Object.keys(recordIntent).some(key => !['studentId', 'originalText'].includes(key))
+    || typeof (recordIntent as PlainObject).studentId !== 'string' || !(recordIntent as PlainObject).studentId
+    || typeof (recordIntent as PlainObject).originalText !== 'string' || !(recordIntent as PlainObject).originalText
+    || String((recordIntent as PlainObject).originalText).length > 6000)) return { ok: false as const, error: validationError('教学记录内容无效', 'recordIntent') };
   if (!clientRequestId.ok) return clientRequestId;
   if (!message.ok) return message;
   if (!expectedVersion.ok) return expectedVersion;
@@ -192,6 +198,7 @@ function parseMessageBody(body: unknown, keys: Set<string>, allowConversation: b
       ...(allowConversation ? { conversationId: exact.value.conversationId as string } : {}),
       clientRequestId: clientRequestId.value,
       message: message.value,
+      ...(recordIntent === undefined ? {} : { recordIntent: recordIntent as { studentId: string; originalText: string } }),
       ...(expectedVersion.value === undefined ? {} : { expectedVersion: expectedVersion.value }),
       ...(materialRefs.value === undefined ? {} : { materialRefs: materialRefs.value }),
     },

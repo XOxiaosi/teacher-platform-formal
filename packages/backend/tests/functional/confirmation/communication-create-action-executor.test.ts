@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { err, ok } from '@teacher-platform/contracts';
+import { err } from '@teacher-platform/contracts';
 import { createCommunicationCreateActionExecutor } from '../../../src/app/confirmation/communication-create-action-executor.js';
 import { createDatabaseConfirmableActionRegistry } from '../../../src/app/confirmation/database-confirmable-action-registry.js';
 import { createConfirmationTransactionPort } from '../../../src/app/confirmation/confirmation-transaction-port.js';
@@ -74,7 +74,7 @@ describe('communications.create confirmation executor', () => {
     const result = await prisma.$transaction(async tx => createCommunicationCreateActionExecutor({ tx, cipher }).execute(input));
 
     expect(result).toMatchObject({ ok: true, value: {
-      summary: expect.stringContaining('待核对记录'),
+      summary: expect.stringContaining('家长沟通已保存'),
       references: [
         { type: 'Student', id: student.id },
         { type: 'StudentRecord', id: expect.any(String) },
@@ -85,8 +85,8 @@ describe('communications.create confirmation executor', () => {
     const recordId = result.value.references.find(reference => reference.type === 'StudentRecord')!.id;
     const persistedRecord = await prisma.studentRecord.findUniqueOrThrow({ where: { id: recordId } });
     expect(persistedRecord.category).toBe('parent_communication');
-    expect(persistedRecord.reviewStatus).toBe('candidate');
-    expect(persistedRecord.visibility).toBe('needs_review');
+    expect(persistedRecord.reviewStatus).toBe('confirmed');
+    expect(persistedRecord.visibility).toBe('internal_only');
     expect(persistedRecord.occurredAtTs).toEqual(new Date('2031-02-02T20:05:06.123Z'));
     expect(persistedRecord.summary).not.toBe('家长来电说明作业订正情况');
     expect(decryptFieldValue(cipher, persistedRecord.summary)).toBe('家长来电说明作业订正情况');
@@ -110,7 +110,7 @@ describe('communications.create confirmation executor', () => {
     const history = await createCommunicationService({ getClient: async () => prisma, cipher }).listRecords({
       teacherId: TEACHER_A, studentId: student.id,
     });
-    expect(history).toMatchObject({ ok: true, value: { total: 1, items: [{ record: { id: recordId, reviewStatus: 'candidate' }, detail: {
+    expect(history).toMatchObject({ ok: true, value: { total: 1, items: [{ record: { id: recordId, reviewStatus: 'confirmed' }, detail: {
       direction: 'two_way', channel: 'phone', parentConcerns: ['作业订正'], teacherResponses: ['下节课复查'],
       agreements: ['本周保留错题'], followUps: ['复查订正'],
     } }] } });
@@ -183,11 +183,7 @@ describe('communications.create confirmation executor', () => {
       rawPrisma: prisma,
       cipher: proposalCipher,
       registryFactory(tx) {
-        const registry = createDatabaseConfirmableActionRegistry(tx, { cipher: proposalCipher });
-        return {
-          get(actionName) {
-            if (actionName !== 'communications.create') return registry.get(actionName);
-            const faultingTx = new Proxy(tx, {
+        const faultingTx = new Proxy(tx, {
               get(target, property) {
                 if (property !== 'changeLog') {
                   const value = Reflect.get(target, property, target) as unknown;
@@ -198,8 +194,8 @@ describe('communications.create confirmation executor', () => {
                   get(delegateTarget, key) {
                     if (key === 'create') return async (args: Parameters<typeof delegate.create>[0]) => {
                       const module = args.data.module;
-                      attemptedAuditWrites.push(module);
-                      if (attemptedAuditWrites.length === 3) throw new Error('synthetic final audit outage');
+                      if (module !== 'scheduling') attemptedAuditWrites.push(module);
+                      if (module !== 'scheduling' && attemptedAuditWrites.length === 3) throw new Error('synthetic final audit outage');
                       return delegate.create(args);
                     };
                     const value = Reflect.get(delegateTarget, key, delegateTarget) as unknown;
@@ -208,9 +204,7 @@ describe('communications.create confirmation executor', () => {
                 });
               },
             }) as Prisma.TransactionClient;
-            return ok(createCommunicationCreateActionExecutor({ tx: faultingTx, cipher: proposalCipher }));
-          },
-        };
+        return createDatabaseConfirmableActionRegistry(faultingTx, { cipher: proposalCipher });
       },
     });
     const confirm = createConfirmPendingActionUseCase({ actionTokenSigner: signer, transaction });

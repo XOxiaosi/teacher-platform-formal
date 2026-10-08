@@ -54,7 +54,7 @@ export interface CaptureService {
   requestDeletion(input: { teacherId: string; eventId: string; clientRequestId: string }): Promise<Result<{ receipt: DeletionReceiptView; replayed: boolean }, CommonError>>;
   getDeletionReceipt(input: { teacherId: string; receiptId: string }): Promise<Result<DeletionReceiptView, CommonError>>;
   retryDeletion(input: { teacherId: string; receiptId: string }): Promise<Result<{ receipt: DeletionReceiptView; replayed: boolean }, CommonError>>;
-  confirmRecord(input: { teacherId: string; eventId: string; clientRequestId: string; studentId: string; scheduleId?: string; candidateId?: string; version?: number; visibility?: CaptureRecordVisibility }): Promise<Result<ConfirmedCaptureRecordView, CommonError>>;
+  confirmRecord(input: { executionSource?: 'agent-autosave' | 'agent-confirmed'; teacherId: string; eventId: string; clientRequestId: string; studentId: string; scheduleId?: string; candidateId?: string; version?: number; visibility?: CaptureRecordVisibility }): Promise<Result<ConfirmedCaptureRecordView, CommonError>>;
 }
 export interface CreateCaptureServiceOptions {
   prisma: PrismaClient;

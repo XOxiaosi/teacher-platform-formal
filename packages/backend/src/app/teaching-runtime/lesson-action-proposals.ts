@@ -179,7 +179,7 @@ export function registerLessonActionProposals(registry: ToolRegistry, options: O
       afterSummary: summary,
     });
     if (!created.ok) return created;
-    return ok({ pendingActionId: created.value.pendingAction.id, toolCallId, summary,
+    return ok({ pendingActionId: created.value.pendingAction.id, toolCallId: created.value.pendingAction.toolCallId, summary,
       status: created.value.pendingAction.status === 'consumed' ? 'already_saved'
         : created.value.pendingAction.status === 'pending' ? 'pending_confirmation' : created.value.pendingAction.status,
       saved: created.value.pendingAction.status === 'consumed' });

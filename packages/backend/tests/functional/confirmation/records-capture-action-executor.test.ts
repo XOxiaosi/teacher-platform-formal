@@ -21,7 +21,7 @@ import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/iso
 //   { studentId, category, summary, occurredAt?, sourceText?, sourceEntityType?,
 //     sourceEntityId?, confidence?, visibility?, importance?, expectedUpdatedAt }
 // - 同一事务内重查学生归属（跨 teacher/不存在统一 NOT_FOUND）+ expectedUpdatedAt 版本 CAS
-// - 成功创建 StudentRecord（summary 密文落库、reviewStatus='candidate'、可选字段透传）+
+// - 成功创建 StudentRecord（summary 密文落库、reviewStatus='confirmed'、可选字段透传）+
 //   恰好一条 source:'agent-confirmed' 显式审计（module student-records / action create /
 //   targetType StudentRecord）；带 sourceText 时同事务创建 StudentSourceRecord
 //   （sourceText 密文、sourceType=agent_text、captureStatus=captured）+ 恰好两条 agent-confirmed 审计
@@ -139,7 +139,7 @@ beforeEach(async () => {
 });
 
 describe('P29-W1 students.records.capture executor', () => {
-  it('成功（无 sourceText）：创建 StudentRecord（summary 密文落库、reviewStatus=candidate、可选字段透传）+ 恰好一条 agent-confirmed 审计', async () => {
+  it('成功（无 sourceText）：创建 StudentRecord（summary 密文落库、reviewStatus=confirmed、可选字段透传）+ 恰好一条 agent-confirmed 审计', async () => {
     const student = await createStudent();
 
     const result = await prisma.$transaction(async (tx) => {
@@ -176,7 +176,7 @@ describe('P29-W1 students.records.capture executor', () => {
     expect(persisted.summary).not.toBe('本周学习状态稳定');
     expect(cipher.decrypt(persisted.summary)).toBe('本周学习状态稳定');
     expect(persisted.occurredAtTs).toEqual(new Date('2031-02-03T04:05:06.123Z'));
-    expect(persisted.reviewStatus).toBe('candidate');
+    expect(persisted.reviewStatus).toBe('confirmed');
     expect(persisted.confidence).toBe('high');
     expect(persisted.visibility).toBe('parent_shareable');
     expect(persisted.importance).toBe('important');
@@ -239,7 +239,7 @@ describe('P29-W1 students.records.capture executor', () => {
     const record = await prisma.studentRecord.findFirstOrThrow({ where: { teacherId: TEACHER_A } });
     expect(record.sourceRecordId).toBe(source.id);
     expect(record.category).toBe('lesson_observation');
-    expect(record.reviewStatus).toBe('candidate');
+    expect(record.reviewStatus).toBe('confirmed');
     expect(cipher.decrypt(record.summary)).toBe('课堂专注度良好');
 
     // 恰好两条显式 agent-confirmed 审计：一条 StudentRecord、一条 StudentSourceRecord

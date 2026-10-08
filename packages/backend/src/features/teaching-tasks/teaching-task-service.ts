@@ -65,10 +65,14 @@ export function createTeachingTaskService(options: CreateTeachingTaskServiceOpti
       if (!validRefs(input.materialRefs))
         return err(validationError("本批不接受材料来源引用", "materialRefs"));
       const db = await getClient();
+      if (input.recordIntent && (typeof input.recordIntent.studentId !== 'string' || typeof input.recordIntent.originalText !== 'string'
+        || !input.recordIntent.originalText.trim() || input.recordIntent.originalText.length > 6000
+        || !await db.student.findFirst({ where: { id: input.recordIntent.studentId, teacherId: input.teacherId }, select: { id: true } })))
+        return err(validationError('教学记录学生或内容无效', 'recordIntent'));
       const requestFingerprint = fingerprint(
         input.conversationId,
         input.taskId,
-        input.message,
+        input.recordIntent ? JSON.stringify({ message: input.message, recordIntent: input.recordIntent }) : input.message,
       );
       const existing = await db.agentExecution.findUnique({
         where: {
@@ -232,6 +236,7 @@ export function createTeachingTaskService(options: CreateTeachingTaskServiceOpti
               eventKind: "message_received",
               role: "user",
               content: encryptFieldValue(cipher, input.message),
+              ...(input.recordIntent ? { toolResults: json(encryptJsonFieldValue(cipher, { recordIntent: input.recordIntent })) } : {}),
               createdAtTs: clock.value,
             },
           });

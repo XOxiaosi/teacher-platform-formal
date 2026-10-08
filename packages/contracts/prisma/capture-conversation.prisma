@@ -194,6 +194,10 @@ model PendingAction {
   conversationId String
   toolCallId     String
   actionName     String
+  batchTaskId    String?
+  batchExecutionId String?
+  batchParentId  String?
+  autoSaveOnly   Boolean @default(false)
   targetType     String
   targetId       String
   parameters     Json
@@ -210,4 +214,5 @@ model PendingAction {
 
   @@unique([teacherId, toolCallId])
   @@index([conversationId])
+  @@index([teacherId, batchTaskId, batchExecutionId])
 }

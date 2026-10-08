@@ -34,6 +34,7 @@ function commands() {
 describe('A5-I9c PendingAction 编辑 executor', () => {
   it('白名单包含现有确认动作且保留原动作顺序与值', () => {
     expect(CONFIRMABLE_ACTION_NAMES).toEqual([
+      'assistant.batch',
       'students.create',
       'students.intake',
       'feedback.draft.create',

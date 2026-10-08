@@ -197,7 +197,7 @@ export function registerHistoricalMemberZeroProposal(registry: ToolRegistry, opt
       beforeSummary: `${anchor.name}账本剩余 ${anchorBalance.value.remaining}；新学生尚未建档`,
       afterSummary: summary });
     if (!result.ok) return result;
-    return ok({ pendingActionId: result.value.pendingAction.id, toolCallId, summary,
+    return ok({ pendingActionId: result.value.pendingAction.id, toolCallId: result.value.pendingAction.toolCallId, summary,
       status: result.value.pendingAction.status === 'consumed' ? 'already_saved' : 'pending_confirmation',
       saved: result.value.pendingAction.status === 'consumed' });
   });

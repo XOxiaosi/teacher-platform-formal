@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import {
   err,
   internalError,
@@ -22,6 +23,7 @@ import type {
 } from './types.js';
 import { CONFIRMABLE_ACTION_NAMES } from './types.js';
 import { toPendingActionData } from './pending-action-mapper.js';
+import { currentMixedProposalScope } from './mixed-proposal-scope.js';
 
 const DEFAULT_TTL_SECONDS = 900;
 const MAX_TTL_SECONDS = 86_400;
@@ -98,7 +100,7 @@ function validateInput(input: CreatePendingActionInput) {
   if (!CONFIRMABLE_ACTION_NAMES.includes(input.actionName)) return validationError('actionName 不可确认执行', 'actionName');
   if (!TARGET_TYPES.has(input.target.type)) return validationError('targetType 无效', 'targetType');
   if (!nonEmptyString(input.target.id)) return validationError('targetId 无效', 'targetId');
-  const summaryLimit = input.actionName === 'students.intake' ? MAX_INTAKE_SUMMARY_LENGTH : MAX_SUMMARY_LENGTH;
+  const summaryLimit = input.actionName === 'assistant.batch' ? 32_000 : input.actionName === 'students.intake' ? MAX_INTAKE_SUMMARY_LENGTH : MAX_SUMMARY_LENGTH;
   if (input.beforeSummary !== null && !nonEmptyString(input.beforeSummary, summaryLimit)) {
     return validationError('beforeSummary 无效', 'beforeSummary');
   }
@@ -212,6 +214,7 @@ export function createPendingActionAgendaReader(
       }
       const where = {
         teacherId: input.teacherId,
+        batchTaskId: null,
         status: 'pending',
         expiresAtTs: { gt: input.activeAt },
       };
@@ -253,6 +256,11 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
   }
 
   async function returnExistingOrConflict(existing: PendingActionData, input: CreatePendingActionInput, parameters: unknown) {
+    const group = currentMixedProposalScope();
+    if ((existing.batchTaskId ?? null) !== (group?.taskId ?? null)
+      || (existing.batchExecutionId ?? null) !== (group?.executionId ?? null)) {
+      return err(validationError('该提案属于另一组操作，请重新整理', 'toolCallId'));
+    }
     if (!sameIntent(existing, input, parameters)) {
       return err(validationError('toolCallId 已绑定其他待确认操作', 'toolCallId'));
     }
@@ -261,6 +269,9 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
 
   return {
     async createPendingAction(input) {
+      const group = currentMixedProposalScope();
+      if (group && (group.teacherId !== input.teacherId || group.conversationId !== input.conversationId || input.actionName === 'assistant.batch'))
+        return err(validationError('组合操作归属不匹配', 'conversationId'));
       const inputError = validateInput(input);
       if (inputError) return err(inputError);
       const normalizedParameters = normalizeJson(input.parameters);
@@ -282,6 +293,20 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
 
       const prisma = await getClient();
 
+      if (group && '$transaction' in prisma) {
+        return (prisma as PrismaClient).$transaction(tx => createPendingActionService({ ...options, prisma: tx, getClient: async () => tx }).createPendingAction(input));
+      }
+      if (group) {
+        input = { ...input, toolCallId: `scope:${createHash('sha256').update(`${group.taskId}:${group.executionId}:${input.toolCallId}`).digest('hex')}` };
+        await prisma.$queryRaw(Prisma.sql`SELECT id FROM "Conversation" WHERE id = ${group.conversationId} AND "teacherId" = ${group.teacherId} FOR UPDATE`);
+        await prisma.$queryRaw(Prisma.sql`SELECT id FROM "TaskRuntime" WHERE id = ${group.taskId} AND "teacherId" = ${group.teacherId} FOR UPDATE`);
+        const [{ now }] = await prisma.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+        const task = await prisma.taskRuntime.findFirst({ where: { id: group.taskId, teacherId: group.teacherId,
+          conversationId: group.conversationId, currentExecutionId: group.executionId, status: 'running', leaseExpiresAtTs: { gt: now },
+          ...(group.leaseToken ? { leaseToken: group.leaseToken, leaseEpoch: group.leaseEpoch } : {}) } });
+        if (!task || await prisma.pendingAction.findUnique({ where: { teacherId_toolCallId: { teacherId: group.teacherId, toolCallId: `mixed:${group.executionId}` } } }))
+          return err(validationError('组合提案已结束，请重新发起', 'taskId'));
+      }
       const existing = await findByIdempotencyKey(prisma, input.teacherId, input.toolCallId);
       if (existing) return returnExistingOrConflict(existing, input, normalizedParameters);
 
@@ -294,6 +319,7 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
             conversationId: input.conversationId,
             toolCallId: input.toolCallId,
             actionName: input.actionName,
+            ...(group ? { batchTaskId: group.taskId, batchExecutionId: group.executionId, autoSaveOnly: group.autoSaveOnly ?? false } : {}),
             targetType: input.target.type,
             targetId: input.target.id,
             parameters: (encryptJsonFieldValue(cipher, normalizedParameters) as unknown) as Prisma.InputJsonValue,
@@ -322,8 +348,12 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
       }
       if (!nonEmptyString(input.teacherId)) return err(validationError('teacherId 无效', 'teacherId'));
       const prisma = await getClient();
+      const scope = currentMixedProposalScope();
       const record = await prisma.pendingAction.findFirst({
-        where: { id: input.pendingActionId, teacherId: input.teacherId },
+        where: { id: input.pendingActionId, teacherId: input.teacherId,
+          ...(scope && scope.teacherId === input.teacherId
+            ? { conversationId: scope.conversationId, batchTaskId: scope.taskId, batchExecutionId: scope.executionId }
+            : { batchTaskId: null }) },
       });
       if (!record) return err(notFound('待确认操作不存在'));
       const projected = toPendingActionData(record, cipher);
@@ -339,6 +369,8 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
         return err(validationError('conversationId 无效', 'conversationId'));
       }
       const toolCallIds = [...new Set(input.toolCallIds.filter((id) => nonEmptyString(id)))];
+      const scope = currentMixedProposalScope();
+      const ownedScope = scope && scope.teacherId === input.teacherId && scope.conversationId === input.conversationId ? scope : undefined;
       if (toolCallIds.length === 0) return ok([]);
       if (toolCallIds.length > 100) return err(validationError('toolCallIds 数量超过限制', 'toolCallIds'));
       const prisma = await getClient();
@@ -346,7 +378,9 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
         where: {
           teacherId: input.teacherId,
           conversationId: input.conversationId,
-          toolCallId: { in: toolCallIds },
+          ...(ownedScope ? { batchTaskId: ownedScope.taskId, batchExecutionId: ownedScope.executionId } : { batchTaskId: null }),
+          toolCallId: { in: ownedScope ? toolCallIds.map(id => id.startsWith('scope:') ? id
+            : `scope:${createHash('sha256').update(`${ownedScope.taskId}:${ownedScope.executionId}:${id}`).digest('hex')}`) : toolCallIds },
         },
         orderBy: { toolCallId: 'asc' },
       });
@@ -371,7 +405,7 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) return err(validationError('待确认操作数量限制无效', 'limit'));
       const prisma = await getClient();
       const rows = await prisma.pendingAction.findMany({
-        where: { teacherId: input.teacherId, conversationId: input.conversationId, status: 'pending', expiresAtTs: { gt: input.activeAt } },
+        where: { teacherId: input.teacherId, conversationId: input.conversationId, batchTaskId: null, status: 'pending', expiresAtTs: { gt: input.activeAt } },
         orderBy: { createdAtTs: 'desc' }, take: limit,
       });
       const projected = rows.map(row => toPendingActionData(row, cipher));

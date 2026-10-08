@@ -233,7 +233,7 @@ export function createFeedbackStatusActionExecutor(
           status: targetStatus,
           sentAt: finalSentAt?.toISOString() ?? null,
         },
-        source: options.source ?? 'agent-confirmed',
+        source: input.executionSource ?? options.source ?? 'agent-confirmed',
       });
       if (!audit.ok) return err(internalError('变更记录写入失败'));
 

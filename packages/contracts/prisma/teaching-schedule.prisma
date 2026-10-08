@@ -5,6 +5,7 @@ model Student {
   grade         String
   source        String?
   currentStatus String   @default("active") // active | paused | finished
+  unitPriceCents Int? // Per lesson, in cents; null means not configured.
   stageGoal     String?
   ledgerRevision Int     @default(0)
   createdAtTs   DateTime @default(now()) @db.Timestamptz(3)
@@ -210,6 +211,8 @@ model Lesson {
   scheduleId   String
   dateTs       DateTime @db.Timestamptz(3)
   status       String   @default("pending") // attended | absent | pending
+  lessonFeeCents Int? // Frozen per-student lesson fee; null is unknown, not zero.
+  feeSnapshotAtTs DateTime? @db.Timestamptz(3)
   billingExempt Boolean @default(false) // Explicit zero-deduction attendance; excluded from legacy balance projection.
   progress     String?
   studentState String?

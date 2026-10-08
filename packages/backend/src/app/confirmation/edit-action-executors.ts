@@ -159,7 +159,7 @@ export function createEditActionExecutorsWithCommands(
           studentId: parsed.value.id,
           changes: parsed.value.nested as UpdateStudentProfileCommand['changes'],
           expectedUpdatedAt: parsed.value.expectedUpdatedAt,
-          source: 'agent-confirmed',
+          source: input.executionSource ?? 'agent-confirmed',
         });
         return result.ok ? success('学生资料已更新', 'Student', parsed.value.id) : result;
       },
@@ -185,7 +185,7 @@ export function createEditActionExecutorsWithCommands(
           scheduleId: parsed.value.id,
           replacement: { scheduledStart, scheduledEnd },
           expectedUpdatedAt: parsed.value.expectedUpdatedAt,
-          source: 'agent-confirmed',
+          source: input.executionSource ?? 'agent-confirmed',
         });
         return result.ok ? success('日程已改期', 'Schedule', parsed.value.id) : result;
       },
@@ -205,7 +205,7 @@ export function createEditActionExecutorsWithCommands(
           lessonId: parsed.value.id,
           changes: parsed.value.nested as UpdateLessonRecordCommand['changes'],
           expectedUpdatedAt: parsed.value.expectedUpdatedAt,
-          source: 'agent-confirmed',
+          source: input.executionSource ?? 'agent-confirmed',
         });
         return result.ok ? success('课次记录已更新', 'Lesson', parsed.value.id) : result;
       },
@@ -225,7 +225,7 @@ export function createEditActionExecutorsWithCommands(
           paymentId: parsed.value.id,
           changes: parsed.value.nested as UpdatePaymentCommand['changes'],
           expectedUpdatedAt: parsed.value.expectedUpdatedAt,
-          source: 'agent-confirmed',
+          source: input.executionSource ?? 'agent-confirmed',
         });
         return result.ok ? success('缴费记录已更新', 'Payment', parsed.value.id) : result;
       },
@@ -245,7 +245,7 @@ export function createEditActionExecutorsWithCommands(
           memoId: parsed.value.id,
           changes: parsed.value.nested as UpdateMemoCommand['changes'],
           expectedUpdatedAt: parsed.value.expectedUpdatedAt,
-          source: 'agent-confirmed',
+          source: input.executionSource ?? 'agent-confirmed',
         });
         return result.ok ? success('备忘已更新', 'Memo', parsed.value.id) : result;
       },
@@ -265,7 +265,7 @@ export function createEditActionExecutorsWithCommands(
           feedbackId: parsed.value.id,
           changes: parsed.value.nested as UpdateParentFeedbackContentCommand['changes'],
           expectedUpdatedAt: parsed.value.expectedUpdatedAt,
-          source: 'agent-confirmed',
+          source: input.executionSource ?? 'agent-confirmed',
         });
         return result.ok ? success('家长反馈内容已更新', 'ParentFeedback', parsed.value.id) : result;
       },

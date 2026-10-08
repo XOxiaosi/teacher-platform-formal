@@ -4,7 +4,7 @@ import type { CommonError } from './types';
 
 export type ConversationStatus = 'active' | 'archived';
 export type AgentTurnKind = 'user' | 'assistant' | 'tool' | 'error' | 'confirmation';
-export type ObjectType = 'Student' | 'Schedule' | 'Lesson' | 'Payment' | 'Memo' | 'ParentFeedback';
+export type ObjectType = 'Student' | 'Schedule' | 'Lesson' | 'Payment' | 'Memo' | 'ParentFeedback' | 'StudentRecord';
 
 export interface ConversationSummaryDto {
   id: string;

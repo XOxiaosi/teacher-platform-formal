@@ -19,12 +19,13 @@ test('readable ZIP restores core records and media into another owner; repeat is
   process.env.STORAGE_LOCAL_ROOT = join(root, 'media'); process.env.MEDIA_ENCRYPTION_KEY = '12'.repeat(32);
   try {
     for (const id of [source, target]) await prisma.teacherRegistry.create({ data: { id, email: `${id}@example.invalid`, displayName: '合成测试', passwordHash: 'not-real', databaseName: 'teacher_platform' } });
-    const student = await prisma.student.create({ data: { teacherId: source, name: '合成学生', grade: '初一' } });
+    const student = await prisma.student.create({ data: { teacherId: source, name: '合成学生', grade: '初一', unitPriceCents: 55000 } });
     const payment = await prisma.payment.create({ data: { teacherId: source, studentId: student.id, amount: 500, lessonCount: 5, paidAtTs: new Date(), note: '合成备注' } });
     await prisma.student.update({ where: { id: student.id }, data: { stageGoal: student.id } });
     await prisma.lessonLedgerAdjustmentConfirmation.create({ data: { teacherId: source, studentId: student.id, entryType: 'gift', lessonDelta: 1, reasonCiphertext: '合成待确认', clientRequestId: randomUUID() } });
     const schedule = await prisma.schedule.create({ data: { teacherId: source, studentId: student.id, title: '合成排期', type: 'lesson', scheduledStartTs: new Date(), scheduledEndTs: new Date(Date.now() + 3600000) } });
     const lesson = await prisma.lesson.create({ data: { teacherId: source, studentId: student.id, scheduleId: schedule.id, dateTs: new Date(), status: 'attended' } });
+    await prisma.student.update({ where: { id: student.id }, data: { unitPriceCents: 60000 } });
     await prisma.lessonStatusCorrectionConfirmation.create({ data: { teacherId: source, studentId: student.id, lessonId: lesson.id, fromStatus: 'attended', toStatus: 'absent', reasonCiphertext: '合成修正', clientRequestId: randomUUID(), expectedLessonUpdatedAtTs: lesson.updatedAtTs } });
     const conversation = await prisma.conversation.create({ data: { teacherId: source } });
     for (const status of ['succeeded', 'running']) await prisma.taskRuntime.create({ data: { teacherId: source, conversationId: conversation.id, status, dshSessionRef: randomUUID(), leaseToken: 'synthetic-lease', leaseExpiresAtTs: new Date(Date.now() + 60000) } });
@@ -40,6 +41,17 @@ test('readable ZIP restores core records and media into another owner; repeat is
     const restored = await restoreImport(prisma, target, bundle); assert.equal(restored.alreadyImported, false);
     const students = await prisma.student.findMany({ where: { teacherId: target } }); assert.equal(students.length, 1); assert.notEqual(students[0].id, student.id);
     assert.equal(students[0].stageGoal, student.id, 'prose matching an identifier is preserved');
+    assert.equal(students[0].unitPriceCents, 60000);
+    const restoredLesson = await prisma.lesson.findFirst({ where: { teacherId: target } });
+    assert.equal(restoredLesson.lessonFeeCents, 55000, 'restore preserves frozen fee instead of current student price');
+    assert.equal(restoredLesson.feeSnapshotAtTs.toISOString(), lesson.feeSnapshotAtTs.toISOString());
+    const legacy = { ...bundle, tables: structuredClone(bundle.tables) };
+    for (const row of legacy.tables.Lesson) { delete row.lessonFeeCents; delete row.feeSnapshotAtTs; }
+    await restoreImport(prisma, `${target}_legacy`, legacy);
+    const legacyLesson = await prisma.lesson.findFirst({ where: { teacherId: `${target}_legacy` } });
+    assert.equal(legacyLesson.lessonFeeCents, null, 'old exports cannot invent historical prices');
+    assert.ok(legacyLesson.feeSnapshotAtTs);
+
     assert.equal((await prisma.lessonLedgerAdjustmentConfirmation.findFirst({ where: { teacherId: target } })).status, 'expired');
     assert.equal((await prisma.lessonStatusCorrectionConfirmation.findFirst({ where: { teacherId: target } })).status, 'expired');
     const tasks = await prisma.taskRuntime.findMany({ where: { teacherId: target } });
@@ -68,7 +80,7 @@ test('readable ZIP restores core records and media into another owner; repeat is
     const remaining = await readdir(join(process.env.STORAGE_LOCAL_ROOT, 'media', rollbackOwner), { recursive: true });
     assert.equal(remaining.some(name => name.endsWith('original')), false, 'failed transaction removes encrypted originals');
   } finally {
-    for (const delegate of ['lessonLedgerEntry', 'lessonLedgerAdjustmentConfirmation', 'lessonStatusCorrectionConfirmation', 'payment', 'lesson', 'schedule', 'student', 'taskRuntime', 'conversation', 'mediaAsset', 'webMutationReceipt']) await prisma[delegate].deleteMany({ where: { teacherId: { in: [source, target, `${target}_rollback`] } } });
+    for (const delegate of ['lessonLedgerEntry', 'lessonLedgerAdjustmentConfirmation', 'lessonStatusCorrectionConfirmation', 'payment', 'lesson', 'schedule', 'student', 'taskRuntime', 'conversation', 'mediaAsset', 'webMutationReceipt']) await prisma[delegate].deleteMany({ where: { teacherId: { in: [source, target, `${target}_rollback`, `${target}_legacy`] } } });
     await prisma.teacherRegistry.deleteMany({ where: { id: { in: [source, target] } } });
     await prisma.$disconnect();
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }

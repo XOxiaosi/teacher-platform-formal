@@ -39,37 +39,25 @@ function grant(s: Awaited<ReturnType<typeof setupCurrentExecution>>, name: strin
 }
 
 describe('A04 assistant student creation direct authorization boundary', () => {
-  it('saves only the exact teacher-authorized details and reads the student back without another confirmation', async () => {
-    const message = '新增学生合成确认甲，年级初二';
-    const s = await setupCurrentExecution(message, false);
-    let directResult: unknown;
+  it('retires direct student creation even with a complete explicit request', async () => {
+    const s = await setupCurrentExecution('新增学生合成确认甲，年级初二', false);
     let offeredTools: string[] = [];
     const driver: TeachingRuntimeDriver = { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
       offeredTools = safeToolDefinitions(input).map(tool => tool.name);
-      const created = await input.tools.execute('students.create', { name: '合成确认甲', grade: '初二' });
-      directResult = created;
-      return { ok: true, value: { reply: '学生合成确认甲（初二）已建档并保存。',
-        sessionRef: `synthetic:${input.taskId}`, status: 'succeeded', checkpoint: null,
-        cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 1, synthetic: true } } };
+      expect((await input.tools.execute('students.create', { name: '合成确认甲', grade: '初二' })).ok).toBe(false);
+      const prepared = await input.tools.execute('students.create.prepare', { name: '合成确认甲', grade: '初二' });
+      expect(prepared).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+      return { ok: true, value: { reply: '请确认学生建档', sessionRef: `synthetic:${input.taskId}`,
+        status: 'waiting_input', checkpoint: null,
+        cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 2, synthetic: true } } };
     } };
-    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, driver, actionTokenSigner: signer });
-    const runResult = await runner.run({ teacherId: s.teacherId, taskId: s.taskId });
-    if (!runResult.ok) throw new Error(`runtime failed before result: ${JSON.stringify(runResult)}; offered=${JSON.stringify(offeredTools)}`);
-    expect(offeredTools).toContain('students.create');
-    expect(offeredTools).not.toContain('students.create.prepare');
-    expect(await prisma.student.count({ where: { teacherId: s.teacherId, name: '模型臆造乙' } })).toBe(0);
-    if (!directResult || typeof directResult !== 'object' || !('ok' in directResult) || directResult.ok !== true) {
-      throw new Error(`direct create result: ${JSON.stringify(directResult)}`);
-    }
-
-    const student = await prisma.student.findFirstOrThrow({ where: { teacherId: s.teacherId, name: '合成确认甲', grade: '初二' } });
-    expect(await prisma.student.count({ where: { teacherId: s.teacherId, name: '合成确认甲', grade: '初二' } })).toBe(1);
-    expect(directResult).toMatchObject({ ok: true, value: { id: student.id, name: '合成确认甲', grade: '初二', saved: true,
-      references: [{ type: 'Student', id: student.id }] } });
-    expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId, targetId: student.id, source: 'agent' } })).toBe(1);
-    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'students.create' } })).toBe(0);
-    expect(await prisma.conversationTurn.count({ where: { teacherId: s.teacherId, conversationId: s.conversationId,
-      eventKind: 'student_direct_create_receipt' } })).toBe(1);
+    const result = await createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, driver, actionTokenSigner: signer })
+      .run({ teacherId: s.teacherId, taskId: s.taskId });
+    expect(result.ok).toBe(true);
+    expect(offeredTools).not.toContain('students.create');
+    expect(offeredTools).toContain('students.create.prepare');
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, status: 'pending', actionName: 'students.create' } })).toBe(1);
   });
 
   it('replays the same transaction receipt after an outer step receipt failure without creating twice', async () => {

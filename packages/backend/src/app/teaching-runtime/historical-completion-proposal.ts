@@ -219,7 +219,7 @@ export function registerHistoricalCompletionProposal(registry: ToolRegistry, opt
       toolCallId, actionName: ACTION, target: { type: 'Student', id: student.id }, parameters,
       beforeSummary: `当前账本：已上 ${balance.value.attended} 次、剩余 ${balance.value.remaining} 次`, afterSummary: summary });
     if (!result.ok) return result;
-    return ok({ pendingActionId: result.value.pendingAction.id, toolCallId, summary,
+    return ok({ pendingActionId: result.value.pendingAction.id, toolCallId: result.value.pendingAction.toolCallId, summary,
       status: result.value.pendingAction.status === 'consumed' ? 'already_saved' : 'pending_confirmation',
       saved: result.value.pendingAction.status === 'consumed' });
   });

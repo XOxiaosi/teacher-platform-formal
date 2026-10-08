@@ -1,3 +1,4 @@
+import { permitsImmediateSave } from './teaching-auto-save-intent.js';
 /** Current-turn scope. History supplies facts, never permission to revive old writes. */
 import { isTeachingProposal, teachingProposalNames, type TeachingCapabilityDomain } from './teaching-capabilities.js';
 import { assessCompositeStudentIntake, isIntakeExplanationQuestion, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
@@ -5,8 +6,12 @@ import { assessCompositeStudentIntake, isIntakeExplanationQuestion, type Composi
 type Turn = { role: 'user' | 'assistant'; content: string };
 export interface ExplicitStudentCreateDetails { name: string; grade: string }
 export interface TeachingRequestPolicy {
+  explicitWrites?: readonly string[];
   reply: string | null;
   writes: readonly string[];
+  /** Explicit positive write intent only; catalogue discovery never authorizes a save. */
+  autoSaveWrites?: readonly string[];
+  requiresConfirmation?: boolean;
   /** Server-derived only; the model cannot provide or alter this grant. */
   studentCreateAuthorization?: ExplicitStudentCreateDetails;
   /** Exact user-authored students and domains, bound by the server to one draft. */
@@ -33,6 +38,7 @@ const PLACEHOLDER_STUDENT_NAMES = new Set([
 ]);
 const UNCERTAIN_STUDENT_NAME = /(?:未命名|暂未命名|尚未命名|还没(?:有)?命名|暂时未命名|待.{0,3}(?:录入|补|填|定|确认|提供|核实)|稍后补|以后补|空缺|缺失|缺名|(?:未|没|没有|不).{0,3}(?:名字|姓名|确定|清楚|想好|命名)|(?:姓名|名字).{0,6}(?:未定|未命名|暂未命名|尚未命名|未填(?:写)?|未录入|缺失|空缺|缺名|待.{0,3}(?:录入|补|填|定|确认|提供|核实)|(?:稍后|以后).{0,3}(?:提供|补)|先不写|暂缺|暂无|未知|不清楚|不确定|不知道|没想好|没有提供|未提供)|无名|匿名|某(?:某|人|个|位|同学|学生)|这(?:个孩子|位|名)|那(?:个孩子|位|名))/u;
 const QUOTED_MATERIAL = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"|'[^'\n]*'|`[^`]*`|^\s*>[^\n]*/gmu;
+const EXPLICIT_RECORD_COMMAND = /^(?:请|帮我|麻烦)?(?:记录|记下|新增|保存)(?:一条)?(?:学生)?(?:教学记录|学生记录|课堂观察|作业|测评|成绩|学习状态|跟进)/u;
 const SOURCE_CLAUSE = /(?:家长|学生|对方|别人|朋友|老师|同事|微信|聊天|转发|截图|附件|材料|原文|原话|转写|留言|据说|听说).{0,20}(?:说|写|提到|发来|消息|内容|记录|如下|显示|要求|指令|让我|叫我|希望|建议|通知|转述)|(?:聊天记录|消息原文|截图|附件|转发内容|引用内容)|(?:以下|收到的|转发的).{0,8}(?:消息|內容|内容|原文|材料)/u;
 
 function nonExecutingAttendance(message: string): boolean {
@@ -200,11 +206,11 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   const positiveIntent = combined.split(/[，。；;\n]/u)
     .filter(clause => !/(?:不要|不用|无需|别|停止|不再|不想|不打算|不准备|不希望|暂时不|先不).{0,8}(?:新增|新建|创建|建档|加入|补录)/u.test(clause)).join('\n');
   const studentInstruction = positiveIntent.replace(QUOTED_MATERIAL, ' ').split(/[，。；;\n]/u)
-    .filter(clause => !SOURCE_CLAUSE.test(clause.trim())).join('\n');
+    .filter(clause => EXPLICIT_RECORD_COMMAND.test(clause.trim()) || !SOURCE_CLAUSE.test(clause.trim())).join('\n');
   const active = combined.replace(QUOTED_MATERIAL, ' ').split(/[，。；;\n]/u)
     .filter(clause => !/不要|不用|无需|别|停止|不再|不想|不打算|不准备|不希望|暂时不|先不/u.test(clause))
     .filter(clause => !READ_REQUEST.test(clause.trim()))
-    .filter(clause => !SOURCE_CLAUSE.test(clause.trim())).join('\n');
+    .filter(clause => EXPLICIT_RECORD_COMMAND.test(clause.trim()) || !SOURCE_CLAUSE.test(clause.trim())).join('\n');
   const communicationRecording = /(?:记录|登记|补录|补记|新增)[^\n]{0,80}(?:家长沟通|家校沟通|和家长.{0,8}沟通|(?:电话|微信|线下)沟通)|(?:家长沟通|家校沟通|沟通记录).{0,20}(?:记录|登记|补录|补记|保存)/u.test(active);
   const writes: string[] = [];
   const deniedStudentCreate = NEGATED_STUDENT_CREATE.test(current);
@@ -281,7 +287,7 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   // The specific patterns above preserve known atomic workflows. Failure to
   // match one is not evidence that an existing platform capability is absent.
   const safeActive = active.replace(QUOTED_MATERIAL, ' ').split(/[，,。；;\n]/u)
-    .filter(clause => !SOURCE_CLAUSE.test(clause.trim())).join('\n');
+    .filter(clause => EXPLICIT_RECORD_COMMAND.test(clause.trim()) || !SOURCE_CLAUSE.test(clause.trim())).join('\n');
   const intakeDomains = new Set(['payments.create.prepare', 'scheduling.prepare', 'lessons.backfillComplete.prepare']);
   if (requestedStudentDetails && writes.length > 0 && writes.every(name => intakeDomains.has(name))) {
     return { reply: null, writes: ['students.intake.prepare'], intakeAuthorization: {
@@ -291,11 +297,12 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
     } };
   }
   const studentCreateAuthorization = requestedStudentDetails && writes.length === 0 ? requestedStudentDetails : undefined;
-  if (studentCreateAuthorization) writes.push('students.create');
+  if (studentCreateAuthorization || newStudent && !deniedStudentCreate && !batchMemberIntent && writes.length > 0) writes.push('students.create.prepare');
   const incompleteStudentCreate = newStudent && !deniedStudentCreate && !batchMemberIntent && !requestedStudentDetails;
   const fallbackWrites = writes.length > 0 ? writes
     : (batchMemberIntent && !zeroDeduction) || deniedStudentCreate || incompleteStudentCreate ? [] : discoverProposals(safeActive);
-  return { reply: null, writes: fallbackWrites,
+  return { reply: null, writes: fallbackWrites, explicitWrites: writes, ...(writes.length && permitsImmediateSave(current) ? { autoSaveWrites: writes } : {}),
+    ...(/单价|课酬|课时费|每节.{0,8}(?:元|价格)/u.test(active) ? { requiresConfirmation: true } : {}),
     ...(studentCreateAuthorization ? { studentCreateAuthorization } : {}) };
 }
 export function scopedTeachingTools(names: readonly string[], policy: TeachingRequestPolicy): string[] {

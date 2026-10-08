@@ -190,7 +190,8 @@ describe('Agent students.records.capture 可信确认 workflow（P29-W1）', () 
     expect(records).toHaveLength(1);
     expect(records[0].studentId).toBe(student.id);
     expect(records[0].category).toBe('learning_state');
-    expect(records[0].reviewStatus).toBe('candidate');
+    // A13: a saved record is immediately usable; historical confirmation receipts retain their audit source.
+    expect(records[0].reviewStatus).toBe('confirmed');
     expect(cipher.decrypt(records[0].summary)).toBe('本周学习状态稳定');
     const logs = await prisma.changeLog.findMany({
       where: { teacherId: TEACHER, targetId: records[0].id, source: 'agent-confirmed' },

@@ -26,8 +26,24 @@ export function createConfirmPendingActionUseCase(
             teacherId: input.teacherId,
           });
           if (!existing.ok) return existing;
+          if (existing.value.batchTaskId) return err(validationError('请确认完整组合操作', 'pendingActionId'));
           if (existing.value.status === 'consumed') {
             let verifiedReceipt;
+            if (existing.value.actionName === 'assistant.batch') {
+              const parameters = existing.value.parameters as { childIds?: unknown } | null;
+              if (!parameters || !Array.isArray(parameters.childIds) || !parameters.childIds.length)
+                return err(internalError('组合确认回执不完整'));
+              for (const childId of parameters.childIds) {
+                if (typeof childId !== 'string') return err(internalError('组合确认回执不完整'));
+                const child = await pendingActions.getOwned({ teacherId: input.teacherId, pendingActionId: childId });
+                if (!child.ok || child.value.batchParentId !== existing.value.id || child.value.status !== 'consumed'
+                  || child.value.conversationId !== existing.value.conversationId) return err(internalError('组合确认回执不完整'));
+                if (child.value.actionName === 'payments.create' && !await paymentReceipts.findPaymentCreateReceipt({ teacherId: input.teacherId, pendingActionId: childId }))
+                  return err(internalError('待确认操作执行失败'));
+                if (child.value.actionName === 'lessons.backfillMemberZero' && !await memberZeroReceipts.findMemberZeroReceipt(child.value))
+                  return err(internalError('待确认操作执行失败'));
+              }
+            }
             if (existing.value.actionName === 'payments.create') {
               verifiedReceipt = await paymentReceipts.findPaymentCreateReceipt({
                 teacherId: input.teacherId, pendingActionId: existing.value.id,

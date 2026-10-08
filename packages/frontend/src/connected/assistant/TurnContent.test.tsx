@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { ConfirmationTurnDto, ObjectReferenceDto } from '../../api/conversations';
+import type { ConfirmationTurnDto, ObjectReferenceDto, ToolTurnDto } from '../../api/conversations';
 import { TurnContent } from './TurnContent';
 
 const newerActionCases: Array<[string, ConfirmationTurnDto['target']['type'], string | null, string | null]> = [
@@ -17,6 +17,20 @@ const newerActionCases: Array<[string, ConfirmationTurnDto['target']['type'], st
 ];
 
 describe('assistant turn presentation', () => {
+  it('shows verified auto-save results without exposing a prepare operation as saved', () => {
+    const turn: ToolTurnDto = { id: 'auto-1', conversationId: 'c1', kind: 'tool', toolCallId: 'call-1',
+      toolName: 'students.records.capture.prepare', displayName: '教学记录', sideEffect: 'create', status: 'success',
+      inputSummary: {}, resultSummary: '教学记录已保存', references: [{ type: 'Student', id: 's1', label: '查看学生', route: '/students/s1' }],
+      error: null, createdAt: '2026-10-08T00:00:00Z' };
+    const view = render(<TurnContent turn={turn} />);
+    expect(screen.queryByText('教学记录已保存')).not.toBeInTheDocument();
+    view.rerender(<TurnContent turn={{ ...turn, eventKind: 'agent_auto_save_result' }} />);
+    expect(screen.getByText('教学记录已保存')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '查看学生' })).toHaveAttribute('href', '#/students/s1');
+    expect(screen.queryByRole('button', { name: '确认' })).not.toBeInTheDocument();
+    view.rerender(<TurnContent turn={{ ...turn, eventKind: 'agent_auto_save_result', status: 'failed' }} />);
+    expect(screen.queryByText('教学记录已保存')).not.toBeInTheDocument();
+  });
   it('leaves message timestamps to the conversation group', () => {
     const createdAt = '2026-10-07T09:00:00Z';
     const { container } = render(<>

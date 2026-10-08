@@ -33,6 +33,8 @@ export interface ConfirmableActionExecutionResult {
 export interface ConfirmableActionExecutorInput {
   /** Stable identity of the claimed confirmation; write executors use it for idempotency. */
   pendingActionId: string;
+  /** Trusted runtime metadata, never a model argument. */
+  executionSource?: 'agent-autosave';
   teacherId: string;
   target: {
     type: PendingActionTargetType;

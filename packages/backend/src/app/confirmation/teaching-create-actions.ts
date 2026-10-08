@@ -108,7 +108,7 @@ export function createTeachingCreateExecutors(tx: Prisma.TransactionClient, ciph
         if (value.recurrence === 'weekly') referenceType = 'RecurrenceRule';
       } else if (value.kind === 'memo') {
         const saved = await createMemoService({ prisma: tx, cipher }).createMemo({ teacherId: input.teacherId,
-          title: value.title, content: value.content, dueAt: value.dueAt ? new Date(value.dueAt) : undefined, source: 'agent-confirmed' });
+          title: value.title, content: value.content, dueAt: value.dueAt ? new Date(value.dueAt) : undefined, source: input.executionSource ?? 'agent-confirmed' });
         if (!saved.ok) return saved;
         id = saved.value.id;
       } else {
@@ -120,7 +120,7 @@ export function createTeachingCreateExecutors(tx: Prisma.TransactionClient, ciph
       }
       const audit = await createChangelogService(tx, cipher).recordChange({ teacherId: input.teacherId,
         module: value.kind === 'schedule' ? 'scheduling' : value.kind === 'memo' ? 'memos' : 'students', action: 'create', targetType: value.kind === 'student' ? 'Student' : referenceType,
-        targetId: id, before: null, after: { ...value }, source: 'agent-confirmed' });
+        targetId: id, before: null, after: { ...value }, source: input.executionSource ?? 'agent-confirmed' });
       if (!audit.ok) return audit;
       return ok({ summary: value.kind === 'schedule' ? value.recurrence === 'weekly' ? '每周重复课程已保存到课表，未扣课时' : '课程已保存到课表，未扣课时'
         : value.kind === 'memo' ? '备忘已保存到待办' : `学生 ${value.name} 已保存`, references: [{ type: value.kind === 'student' ? 'Student' : referenceType, id }] });

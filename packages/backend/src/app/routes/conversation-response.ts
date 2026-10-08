@@ -79,7 +79,7 @@ interface ToolTurnDto extends BaseTurnDto {
   status: 'success' | 'failed';
   inputSummary: Record<string, string | number | boolean | null>;
   resultSummary: string | null;
-  references: Array<{ type: 'Student' | 'Schedule' | 'Lesson' | 'Payment' | 'Memo' | 'ParentFeedback'; id: string; label: string; route: string }>;
+  references: Array<{ type: 'Student' | 'Schedule' | 'Lesson' | 'Payment' | 'Memo' | 'ParentFeedback' | 'StudentRecord'; id: string; label: string; route: string }>;
   error: CommonError | null;
 }
 
@@ -115,6 +115,7 @@ const CONFIRMATION_REFERENCE_ROUTES = {
   Lesson: { label: '打开课程安排', route: () => 'schedules' },
   Payment: { label: '打开缴费记录', route: () => 'finance' },
   Memo: { label: '打开今日工作台', route: () => 'today' },
+  StudentRecord: { label: '查看教学记录', route: () => 'students' },
   ParentFeedback: { label: '查看家长反馈草稿', route: () => 'feedback' },
 } as const;
 
@@ -213,7 +214,8 @@ function toToolTurnDto(
     && typeof data.savedStudent.id === 'string' && typeof data.savedStudent.name === 'string' ? data.savedStudent : null;
   const savedFeedback = data.toolName === 'feedback.draft.create' && isRecord(data.savedFeedback)
     && typeof data.savedFeedback.id === 'string' ? data.savedFeedback : null;
-  const toolName = call?.name ?? (savedStudent ? 'students.create' : savedFeedback ? 'feedback.draft.create' : 'unknown');
+  const autoSaved = isRecord(data.autoSaved) && data.autoSaved.saved === true ? data.autoSaved : null;
+  const toolName = call?.name ?? (autoSaved && typeof data.toolName === 'string' ? data.toolName : savedStudent ? 'students.create' : savedFeedback ? 'feedback.draft.create' : 'unknown');
   const presentation = getToolPresentation(toolName);
   const storedError = isRecord(turn.toolResults) && isRecord(turn.toolResults.error)
     ? turn.toolResults.error
@@ -225,17 +227,17 @@ function toToolTurnDto(
     taskId: turn.taskId ?? null,
     executionId: turn.executionId ?? null,
     seq: turn.seq ?? null,
-    eventKind: turn.eventKind ?? null,
+    eventKind: autoSaved ? 'agent_auto_save_result' : turn.eventKind ?? null,
     kind: 'tool',
     createdAt: turn.createdAt.toISOString(),
     toolCallId,
     toolName,
     displayName: presentation.displayName,
-    sideEffect: presentation.sideEffect,
+    sideEffect: autoSaved ? (/update|candidates\.(?:edit|defer|reject|archive)/u.test(toolName) ? 'update' : 'create') : presentation.sideEffect,
     status: failed ? 'failed' : 'success',
     inputSummary: summarizeArgs(call?.args ?? {}),
     resultSummary: failed ? null : truncate(turn.content, PREVIEW_MAX_LENGTH),
-    references: !failed && savedStudent ? [{ type: 'Student', id: savedStudent.id as string,
+    references: !failed && autoSaved ? confirmationResultReferences(autoSaved.references) : !failed && savedStudent ? [{ type: 'Student', id: savedStudent.id as string,
       label: `查看学生 ${savedStudent.name}`, route: `students/${encodeURIComponent(savedStudent.id as string)}` }]
       : !failed && savedFeedback ? [{ type: 'ParentFeedback', id: savedFeedback.id as string,
         label: '查看家长反馈草稿', route: 'feedback' }] : [],
@@ -282,7 +284,7 @@ export function toAgentTurnDtos(
     pendingActions.map((action) => [action.pendingAction.toolCallId, action]),
   );
 
-  return turns.map((turn) => {
+  return turns.filter(turn => turn.eventKind !== 'agent_auto_save_receipt').map((turn) => {
     const base = {
       id: turn.id,
       conversationId: turn.conversationId,

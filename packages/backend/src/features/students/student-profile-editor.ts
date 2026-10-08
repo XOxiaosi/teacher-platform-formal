@@ -1,3 +1,4 @@
+import { validUnitPrice } from './unit-price.js';
 import type { Prisma, PrismaClient, Student } from '@prisma/client';
 import {
   err,
@@ -15,7 +16,7 @@ import type {
   UpdateStudentProfileOwnerInput,
 } from './types.js';
 
-const PROFILE_FIELDS = new Set(['name', 'grade', 'source', 'stageGoal']);
+const PROFILE_FIELDS = new Set(['name', 'grade', 'source', 'stageGoal', 'unitPriceCents']);
 
 type StudentProfilePrismaClient = PrismaClient | Prisma.TransactionClient;
 
@@ -59,6 +60,7 @@ function validateStructure(input: UpdateStudentProfileOwnerInput) {
 }
 
 function validateFields(changes: StudentProfileChanges) {
+  if (hasOwn(changes, 'unitPriceCents') && !validUnitPrice(changes.unitPriceCents)) return err(validationError('单价必须是非负整数分', 'unitPriceCents'));
   if (hasOwn(changes, 'name') && (typeof changes.name !== 'string' || changes.name.trim() === '')) {
     return err(validationError('学生姓名不能为空', 'name'));
   }
@@ -76,7 +78,8 @@ function validateFields(changes: StudentProfileChanges) {
 
 function isNoOp(before: Student, changes: StudentProfileChanges): boolean {
   return (
-    (!hasOwn(changes, 'name') || changes.name === before.name)
+    (!hasOwn(changes, 'unitPriceCents') || changes.unitPriceCents === before.unitPriceCents)
+    && (!hasOwn(changes, 'name') || changes.name === before.name)
     && (!hasOwn(changes, 'grade') || changes.grade === before.grade)
     && (!hasOwn(changes, 'source') || changes.source === before.source)
     && (!hasOwn(changes, 'stageGoal') || changes.stageGoal === before.stageGoal)
@@ -88,6 +91,7 @@ function buildUpdateData(
   updatedAt: Date,
 ): Prisma.StudentUpdateManyMutationInput {
   const data: Prisma.StudentUpdateManyMutationInput = { updatedAtTs: updatedAt };
+  if (hasOwn(changes, 'unitPriceCents')) data.unitPriceCents = changes.unitPriceCents;
   if (hasOwn(changes, 'name')) data.name = changes.name;
   if (hasOwn(changes, 'grade')) data.grade = changes.grade;
   if (hasOwn(changes, 'source')) data.source = changes.source;
@@ -104,6 +108,7 @@ function toStudentData(record: Student): StudentData {
     source: record.source,
     currentStatus: record.currentStatus,
     stageGoal: record.stageGoal,
+    unitPriceCents: record.unitPriceCents ?? null,
     createdAt: record.createdAtTs,
     updatedAt: record.updatedAtTs,
   };

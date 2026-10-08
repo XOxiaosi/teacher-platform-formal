@@ -123,18 +123,19 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
   const saved = !cannotVerifyTestOnlyResult && status === 'consumed' && isConfirmableAction;
   const cancelled = !cannotVerifyTestOnlyResult && status === 'cancelled' && isConfirmableAction;
   const intake = turn.actionName === 'students.intake';
+  const batch = turn.actionName === 'assistant.batch';
   const destination = confirmationDestination(turn);
   const beforeSummary = intake ? intakeBeforeDisplay(turn.beforeSummary) : turn.beforeSummary;
   const description = cannotVerifyTestOnlyResult ? '当前教学 AI 未启用正式服务，无法核实此项变更是否已保存。请在课表或相关资料中确认实际状态。' : demoMode ? '演示确认仅改变本页状态，不写入正式资料。' : null;
   return <Card className="assistant-confirmation"><CardContent>
-    <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : intake ? '确认本次完整安排' : '确认变更' : saved ? demoMode ? '演示已确认' : '变更已保存' : '变更记录'}</h3>{description && <p>{description}</p>}</div></div>
+    <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : intake ? '确认本次完整安排' : batch ? '确认以下安排' : '确认变更' : saved ? demoMode ? '演示已确认' : '变更已保存' : '变更记录'}</h3>{description && <p>{description}</p>}</div></div>
     {beforeSummary && <p className="assistant-change-before">原有内容：{beforeSummary}</p>}
-    {intake ? <div className="assistant-intake-details" aria-label="完整安排明细"><MarkdownContent content={intakeSummaryDisplay(turn.afterSummary)} collapseDuplicates={false} /></div>
+    {intake || batch ? <div className="assistant-intake-details" aria-label={batch ? "本次安排明细" : "完整安排明细"}><MarkdownContent content={intake ? intakeSummaryDisplay(turn.afterSummary) : turn.afterSummary} collapseDuplicates={false} /></div>
       : <p className="assistant-change-after"><span>拟调整为</span>{turn.afterSummary}</p>}
     {eligible && <div className="assistant-confirmation-actions">
       {demoMode && <p>这是演示数据，不会写入资料。</p>}
       {action?.error && <p role="alert">{action.error}</p>}
-      <div><Button type="button" disabled={action?.busy} onClick={action?.onConfirm}><CheckCircle2 size={16} />{action?.busy && !action?.cancelling && !action?.modifying ? demoMode ? '正在演示确认…' : '正在保存…' : demoMode ? '演示确认' : intake ? '确认全部保存' : '确认'}</Button>
+      <div><Button type="button" disabled={action?.busy} onClick={action?.onConfirm}><CheckCircle2 size={16} />{action?.busy && !action?.cancelling && !action?.modifying ? demoMode ? '正在演示确认…' : '正在保存…' : demoMode ? '演示确认' : intake || batch ? '确认全部保存' : '确认'}</Button>
       <Button type="button" variant="ghost" disabled={action?.busy || action?.modifying} onClick={action?.onModify}><Pencil size={16} />{action?.busy && action?.modifying ? '正在修改…' : '修改'}</Button>
       {action?.onCancel && <Button type="button" variant="ghost" disabled={action.busy || action.modifying} onClick={action.onCancel}>{action.cancelling ? '正在取消…' : '取消'}</Button>}</div>
     </div>}
@@ -145,8 +146,8 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
 }
 
 export function TurnContent({ turn, confirmation, testOnlyMode = false, demoMode = false }: { turn: AgentTurnDto; confirmation?: ConfirmationActionProps; testOnlyMode?: boolean; demoMode?: boolean }) {
-  if (turn.kind === 'tool' && (turn.status !== 'success' || turn.eventKind === 'task_state' || turn.toolName.endsWith('.prepare')
-    || (!['create', 'update', 'delete'].includes(turn.sideEffect) && turn.eventKind !== 'pending_action_confirmation_result'))) return null;
+  if (turn.kind === 'tool' && (turn.status !== 'success' || turn.eventKind === 'task_state' || (turn.toolName.endsWith('.prepare') && turn.eventKind !== 'agent_auto_save_result')
+    || (!['create', 'update', 'delete'].includes(turn.sideEffect) && !['pending_action_confirmation_result', 'agent_auto_save_result'].includes(turn.eventKind ?? '')))) return null;
   const resultSummary = turn.kind === 'tool' ? (turn.eventKind === 'pending_action_confirmation_result' ? intakeReceiptDisplay(turn.resultSummary?.trim() ?? '') : turn.resultSummary?.trim()) : null;
   const resultIsInternal = resultSummary && /^(?:\{|\[\s*[\[{"\d\]]|```|工具(?:返回|调用)|tool[_ .-]?(?:result|call)\b)/i.test(resultSummary);
   const presentation = turn.kind === 'assistant' ? turn.presentation : undefined;

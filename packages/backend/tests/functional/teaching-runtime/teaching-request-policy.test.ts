@@ -83,7 +83,7 @@ describe('BUG-001 current request scope', () => {
     expect(assessTeachingRequest(message, old).writes).toEqual([]);
   });
   it('does not reject a supported query because an unsupported action was explicitly negated', () => {
-    expect(assessTeachingRequest('不要写PPT，只查余额', old)).toEqual({ reply: null, writes: [] });
+    expect(assessTeachingRequest('不要写PPT，只查余额', old)).toEqual({ reply: null, writes: [], explicitWrites: [] });
   });
   it.each(['小明周六的课程时间改为10点', '为小明调一下上课时间'])('discovers rescheduling instead of a new course for an existing time change: %s', message => {
     expect(assessTeachingRequest(message, []).writes).toEqual(['scheduling.reschedule.prepare']);
@@ -98,7 +98,7 @@ describe('BUG-001 current request scope', () => {
   it('uses the teacher-provided grade to finish a direct student request awaiting that detail', () => {
     const policy = assessTeachingRequest('高一', [{ role: 'user', content: '新增学生小明' },
       { role: 'assistant', content: '请补充学生年级' }]);
-    expect(policy.writes).toEqual(['students.create']);
+    expect(policy.writes).toEqual(['students.create.prepare']);
     expect(policy.studentCreateAuthorization).toEqual({ name: '小明', grade: '高一' });
   });
   it.each([
@@ -106,12 +106,12 @@ describe('BUG-001 current request scope', () => {
     '请帮我新建学生姓名：合成新生，初二',
     '添加一个新学生合成新生，年级是高一',
     '我想新增学生合成新生，年级初二',
-  ])('routes an explicit new-student request through the narrow direct capability: %s', message => {
+  ])('routes an explicit new-student request through the confirmed student proposal: %s', message => {
     const policy = assessTeachingRequest(message);
-    expect(policy.writes).toEqual(['students.create']);
+    expect(policy.writes).toEqual(['students.create.prepare']);
     expect(policy.studentCreateAuthorization).toBeDefined();
     expect(scopedTeachingTools(['students.list', 'students.create', 'students.create.prepare'], policy))
-      .toEqual(['students.list', 'students.create']);
+      .toEqual(['students.list', 'students.create.prepare']);
   });
   it.each([
     '新增学生小明并加课，年级高一',

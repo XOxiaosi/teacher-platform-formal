@@ -29,7 +29,7 @@ export function createMemoStatusActionExecutor(tx: Prisma.TransactionClient): Co
     if (changed.count !== 1) return err(versionConflict());
     const audit = await createChangelogService(tx).recordChange({ teacherId: input.teacherId,
       module: 'memos', action: 'update', targetType: 'Memo', targetId: existing.id,
-      before: { status: existing.status }, after: { status: args.status }, source: 'agent-confirmed' });
+      before: { status: existing.status }, after: { status: args.status }, source: input.executionSource ?? 'agent-confirmed' });
     if (!audit.ok) return err(internalError('备忘状态变更记录写入失败'));
     return ok({ summary: '备忘状态已更新', references: [{ type: 'Memo', id: existing.id }] });
   } };

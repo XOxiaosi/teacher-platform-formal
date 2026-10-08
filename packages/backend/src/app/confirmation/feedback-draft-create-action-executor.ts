@@ -36,9 +36,9 @@ export function createFeedbackDraftCreateActionExecutor(
       title: value.title.trim(), content: value.content.trim(),
       evidence: context.evidence as Parameters<ReturnType<typeof createFeedbackService>['createFeedback']>[0]['evidence'],
       windowStart: context.windowStart, windowEnd: context.windowEnd,
-      clientRequestId: `agent-confirmed:${input.pendingActionId}`,
+      clientRequestId: `${input.executionSource ?? 'agent-confirmed'}:${input.pendingActionId}`,
     });
     if (!saved.ok) return saved;
-    return ok({ summary: '家长反馈草稿已保存，待教师核对，未发送', references: [{ type: 'ParentFeedback', id: saved.value.id }] });
+    return ok({ summary: '家长反馈草稿已保存', references: [{ type: 'ParentFeedback', id: saved.value.id }] });
   } };
 }
