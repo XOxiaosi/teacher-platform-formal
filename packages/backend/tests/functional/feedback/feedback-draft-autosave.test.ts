@@ -1,0 +1,137 @@
+import { err, internalError, ok } from '@teacher-platform/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { createFeedbackDraftTaskService } from '../../../src/features/feedback/feedback-draft-task-service.js';
+import { createFeedbackWriter } from '../../../src/features/feedback/create-feedback.js';
+import { feedbackRecordInclude, projectFeedbackEvidence } from '../../../src/features/feedback/feedback-evidence-resolver.js';
+import type { FeedbackDraftEvidence, FeedbackDraftGeneratorExecutor } from '../../../src/features/feedback/types.js';
+import { cipher, createStudentFixture, prisma, seedAuthoritativeEvidence, TEACHER_A, TEACHER_B } from './feedback-service.fixtures.js';
+
+function setup(evidence: FeedbackDraftEvidence[] = [], failSave = false) {
+  const context = { execute: vi.fn(async ({ studentId }: { studentId: string }) => ok({ studentId, lessonIds: [], evidence,
+    windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' })) };
+  const generator = { execute: vi.fn<FeedbackDraftGeneratorExecutor['execute']>(async ({ studentId }) => ok({ studentId, lessonIds: [], evidence,
+    title: '自动草稿', content: '课堂主动验算', rationale: '真实课堂事实', source: 'ai' as const,
+    windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' })) };
+  // Fail only the formal text write, after encrypted generation is durable.
+  let rejectSave = failSave;
+  const taskCipher = { ...cipher, encrypt(value: string) {
+    if (rejectSave && value === '自动草稿') throw new Error('SYNTHETIC_SAVE_FAILURE');
+    return cipher.encrypt(value);
+  } };
+  return { context, generator, tasks: createFeedbackDraftTaskService({ prisma, cipher: taskCipher, context, generator }),
+    allowSave() { rejectSave = false; } };
+}
+
+describe('teacher feedback generation saves a draft automatically', () => {
+  it('saves one encrypted draft and evidence snapshot, never reviewed or sent; repeated creation returns the same receipt', async () => {
+    const student = await createStudentFixture(TEACHER_A, '自动保存合成学生');
+    await seedAuthoritativeEvidence(student.id, TEACHER_A, [{ id: 'autosave-record', type: 'record', occurredAt: '2026-09-01T00:00:00.000Z', category: 'lesson_observation', summary: '课堂主动验算' }]);
+    const record = await prisma.studentRecord.findUniqueOrThrow({ where: { id: 'autosave-record' }, include: feedbackRecordInclude });
+    const { tasks, generator } = setup([projectFeedbackEvidence(record, cipher)]);
+    const input = { teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'autosave-one', autoSave: true };
+    const result = await tasks.create(input);
+    expect(result.ok).toBe(true); if (!result.ok) return;
+    expect(result.value.task).toMatchObject({ status: 'saved', retryable: false, savedFeedbackId: expect.any(String), draft: { title: '', content: '' }, generation: null });
+    const saved = await prisma.parentFeedback.findUniqueOrThrow({ where: { id: result.value.task.savedFeedbackId! } });
+    expect(saved).toMatchObject({ studentId: student.id, status: 'draft', sentAtTs: null });
+    expect(saved.title).toMatch(/^enc:v1:/);
+    expect(cipher.decrypt(saved.content)).toBe('课堂主动验算');
+    const snapshot = await prisma.feedbackContextSnapshot.findUniqueOrThrow({ where: { feedbackId: saved.id } });
+    expect(await prisma.feedbackEvidence.count({ where: { snapshotId: snapshot.id, recordId: record.id } })).toBe(1);
+    expect(await tasks.create(input)).toMatchObject({ ok: true, value: { replayed: true, task: { savedFeedbackId: saved.id } } });
+    expect(await tasks.list({ teacherId: TEACHER_A })).toMatchObject({ ok: true, value: { items: [] } });
+    expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(1);
+    expect(generator.execute).toHaveBeenCalledTimes(1);
+    const readback = await tasks.get({ teacherId: TEACHER_A, taskId: result.value.task.id });
+    expect(readback).toMatchObject({ ok: true, value: { status: 'saved', draft: { title: '', content: '' }, generation: null, request: { autoSave: true, studentId: student.id } } });
+    expect(JSON.stringify(readback)).not.toContain('课堂主动验算');
+    expect(JSON.stringify(readback)).not.toContain(record.id);
+    expect(await tasks.get({ teacherId: TEACHER_B, taskId: result.value.task.id })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+  });
+
+  it('retains generated text after save failure and concurrent retries only save once without another generation', async () => {
+    const student = await createStudentFixture(TEACHER_A, '保存重试学生');
+    const { tasks, generator, allowSave } = setup([], true);
+    const result = await tasks.create({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'autosave-fail', autoSave: true });
+    expect(result).toMatchObject({ ok: true, value: { task: { status: 'succeeded', retryable: true, savedFeedbackId: null,
+      draft: { title: '自动草稿', content: '课堂主动验算' }, error: { code: 'AUTOSAVE_FAILED' } } } });
+    if (!result.ok) return;
+    expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(0);
+    const edited = await tasks.updateDraft({ teacherId: TEACHER_A, taskId: result.value.task.id, expectedVersion: result.value.task.version, title: '教师修改标题', content: '教师保留的正文' });
+    expect(edited.ok).toBe(true); if (!edited.ok) return;
+    allowSave();
+    const input = { teacherId: TEACHER_A, taskId: edited.value.id, expectedVersion: edited.value.version, clientRequestId: 'save-only-retry' };
+    const retried = await Promise.all([tasks.retry(input), tasks.retry(input)]);
+    for (const item of retried) expect(item).toMatchObject({ ok: true, value: { task: { status: 'saved' } } });
+    const saved = await prisma.parentFeedback.findFirstOrThrow({ where: { teacherId: TEACHER_A } });
+    expect(cipher.decrypt(saved.content)).toBe('教师保留的正文');
+    expect(saved.status).toBe('draft'); expect(saved.sentAtTs).toBeNull();
+    expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(1);
+    expect(await prisma.feedbackDraftAttempt.count({ where: { taskId: edited.value.id } })).toBe(1);
+    expect(generator.execute).toHaveBeenCalledTimes(1);
+    expect(await tasks.retry(input)).toMatchObject({ ok: true, value: { replayed: true, task: { savedFeedbackId: saved.id } } });
+  });
+
+  it('recovers a process gap after generation with succeeded/retryable=false by save-only retry', async () => {
+    const student = await createStudentFixture(TEACHER_A, '完成窗口恢复学生');
+    const { tasks, generator } = setup();
+    const task = await prisma.feedbackDraftTask.create({ data: {
+      teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'autosave-crash-gap', requestFingerprint: 'synthetic',
+      status: 'succeeded', retryable: false, attemptCount: 1,
+      requestCiphertext: cipher.encryptJson({ studentId: student.id, autoSave: true }),
+      draftCiphertext: cipher.encryptJson({ title: '已生成标题', content: '已生成正文' }),
+      generationCiphertext: cipher.encryptJson({ evidence: [], lessonIds: [], rationale: '依据', windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' }),
+    } });
+    expect(await tasks.retry({ teacherId: TEACHER_A, taskId: task.id, clientRequestId: 'resume-save-gap', expectedVersion: task.version }))
+      .toMatchObject({ ok: true, value: { task: { status: 'saved' } } });
+    expect(generator.execute).not.toHaveBeenCalled();
+    expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A, status: 'draft', sentAtTs: null } })).toBe(1);
+  });
+
+  it('generation failure never creates a feedback and a later generation retry auto-saves', async () => {
+    const student = await createStudentFixture(TEACHER_A, '生成失败学生');
+    const { tasks, generator } = setup();
+    generator.execute.mockResolvedValueOnce(err(internalError('合成模型失败')));
+    const result = await tasks.create({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'autosave-generation-fail', autoSave: true });
+    expect(result).toMatchObject({ ok: true, value: { task: { status: 'failed', retryable: true } } });
+    if (!result.ok) return;
+    expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(0);
+    expect(await tasks.retry({ teacherId: TEACHER_A, taskId: result.value.task.id, clientRequestId: 'retry-model', expectedVersion: result.value.task.version }))
+      .toMatchObject({ ok: true, value: { task: { status: 'saved' } } });
+    expect(generator.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('stale draft version rolls back the formal write and leaves the newer draft intact', async () => {
+    const student = await createStudentFixture(TEACHER_A, '版本保护学生');
+    const { tasks, allowSave } = setup([], true);
+    const result = await tasks.create({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'autosave-cas', autoSave: true });
+    expect(result.ok).toBe(true); if (!result.ok) return;
+    const previous = result.value.task;
+    await tasks.updateDraft({ teacherId: TEACHER_A, taskId: previous.id, expectedVersion: previous.version, title: '新版本标题', content: '不可覆盖的新正文' });
+    allowSave();
+    const stale = await createFeedbackWriter({ prisma, cipher })({ teacherId: TEACHER_A, studentId: student.id,
+      generationTaskId: previous.id, generationTaskVersion: previous.version, title: previous.draft.title, content: previous.draft.content,
+      clientRequestId: `feedback-draft:${previous.id}` });
+    expect(stale.ok).toBe(false);
+    expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(0);
+    expect(await tasks.get({ teacherId: TEACHER_A, taskId: previous.id })).toMatchObject({ ok: true, value: { draft: { content: '不可覆盖的新正文' } } });
+  });
+
+  it('does not claim a saved draft when its source changes after generation', async () => {
+    const student = await createStudentFixture(TEACHER_A, '依据变化学生');
+    await seedAuthoritativeEvidence(student.id, TEACHER_A, [{ id: 'autosave-changed-record', type: 'record', occurredAt: '2026-09-01T00:00:00.000Z', category: 'lesson_observation', summary: '原始课堂事实' }]);
+    const record = await prisma.studentRecord.findUniqueOrThrow({ where: { id: 'autosave-changed-record' }, include: feedbackRecordInclude });
+    const evidence = [projectFeedbackEvidence(record, cipher)];
+    const { tasks, generator } = setup(evidence);
+    generator.execute.mockImplementationOnce(async ({ studentId }) => {
+      await prisma.studentRecord.update({ where: { id: record.id }, data: { summary: cipher.encrypt('已修正课堂事实'), updatedAtTs: new Date(record.updatedAtTs.getTime() + 1000) } });
+      return ok({ studentId, lessonIds: [], evidence, title: '自动草稿', content: '生成但未保存的正文', rationale: '课堂事实', source: 'ai',
+        windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' });
+    });
+    const result = await tasks.create({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'autosave-evidence-changed', autoSave: true });
+    expect(result).toMatchObject({ ok: true, value: { task: { status: 'succeeded', savedFeedbackId: null,
+      draft: { content: '生成但未保存的正文' }, error: { code: 'AUTOSAVE_FAILED' } } } });
+    expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(0);
+    expect(generator.execute).toHaveBeenCalledTimes(1);
+  });
+});

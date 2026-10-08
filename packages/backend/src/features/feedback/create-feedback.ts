@@ -280,7 +280,8 @@ export function createFeedbackWriter(options: CreateFeedbackServiceOptions): Fee
           };
           const feedback = await tx.parentFeedback.create({ data: feedbackData });
           if (taskToSave) {
-            const linked = await tx.feedbackDraftTask.updateMany({ where: { id: taskToSave, teacherId: input.teacherId, status: 'succeeded', savedFeedbackId: null },
+            const linked = await tx.feedbackDraftTask.updateMany({ where: { id: taskToSave, teacherId: input.teacherId, status: 'succeeded', savedFeedbackId: null,
+              ...(input.generationTaskVersion !== undefined ? { version: input.generationTaskVersion } : {}) },
               data: { savedFeedbackId: feedback.id, status: 'saved', retryable: false, version: { increment: 1 }, updatedAtTs: now.value } });
             if (linked.count !== 1) throw new ParentFeedbackCreateTransactionRollback();
           }

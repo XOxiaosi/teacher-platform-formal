@@ -1,4 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createDemoData, type DemoData } from './data';
@@ -17,9 +20,30 @@ function setup(overrides: Partial<DemoData> = {}) {
 }
 
 describe('schedule entry business flows', () => {
-  it.each([0, 1, 34, 67])('clicking anywhere in the hour cell (offset %s) keeps its start time without saving', (offset) => {
+  it('past weekly dates show the existing restriction instead of promising a deduction', () => {
+    const { actions } = setup();
+    render(<NewScheduleForm actions={actions} initialDay="2026-10-02" initialStudentId="s1" />);
+    expect(screen.getByRole('note')).toHaveTextContent('保存即确认完课');
+    fireEvent.click(screen.getByRole('radio', { name: '每周重复' }));
+    expect(screen.getByRole('note')).toHaveTextContent('每周重复请使用尚未开始的时间');
+    expect(screen.getByRole('note')).not.toHaveTextContent('保存即确认完课');
+    expect(actions.saveRule).not.toHaveBeenCalled();
+    expect(actions.saveCompletedSchedule).not.toHaveBeenCalled();
+  });
+  it('keeps the calendar CSS fallback at the same 34 px hourly scale as the rendered hit targets', () => {
+    const scheduleStyles = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'schedule.css'), 'utf8');
+    expect(scheduleStyles).toMatch(/--schedule-hour-height:\s*34px;/);
+    const { actions } = setup();
+    const { container } = render(<SchedulesPage actions={actions} />);
+    expect(container.querySelector('.week-frame')).toHaveStyle('--schedule-hour-height: 34px');
+    expect(container.querySelector('.week-column')).toHaveStyle({ height: '442px' });
+  });
+
+  it.each([0, 1, 17, 33])('clicking anywhere in the hour cell (offset %s) keeps its start time without saving', (offset) => {
     const { actions, dialog } = setup(); render(<SchedulesPage actions={actions} />);
     const slot = screen.getByRole('button', { name: '在 2026-10-02 10:00 至 11:00 新增排期' });
+    expect(slot).toHaveStyle({ top: '68px', height: '34px' });
+    expect(slot.closest('.week-frame')?.getAttribute('style')).toContain('--schedule-hour-height: 34px');
     vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect);
     fireEvent.click(slot, { clientY: 100 + offset, detail: 1 }); dialog();
     expect(screen.getByLabelText('日期')).toHaveValue('2026-10-02');

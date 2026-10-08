@@ -58,6 +58,7 @@ export type PreviewActions = {
   saveMemo?: (text: string) => Promise<void>;
   toggleMemo?: (id: string, done: boolean) => Promise<void>;
   createFeedbackDraftTask?: (input: CreateFeedbackDraftTaskBody) => Promise<FeedbackDraftTaskReceipt>;
+  refreshFeedbacks?: () => Promise<void>;
   listFeedbackDraftTasks?: () => Promise<FeedbackDraftTask[]>;
   getFeedbackDraftTask?: (taskId: string) => Promise<FeedbackDraftTask>;
   retryFeedbackDraftTask?: (taskId: string, input: RetryFeedbackDraftTaskBody) => Promise<FeedbackDraftTaskReceipt>;

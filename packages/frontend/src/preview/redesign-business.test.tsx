@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PreviewApp } from './PreviewApp';
 
@@ -12,7 +12,7 @@ describe('教师业务页重设计组件边界', () => {
   it.each([
     ['today', 'button', 'card'],
     ['students', 'input', 'card'],
-    ['schedules', 'button', 'card'],
+    ['schedules', 'button', 'badge'],
     ['finance', 'button', 'card'],
     ['feedback', 'button', 'card'],
     ['settings', 'button', 'card'],
@@ -22,5 +22,13 @@ describe('教师业务页重设计组件边界', () => {
     const page = container.querySelector('main')!;
     expect(page.querySelector(`[data-slot="${firstSlot}"]`)).toBeInTheDocument();
     expect(page.querySelector(`[data-slot="${secondSlot}"]`)).toBeInTheDocument();
+  });
+
+  it('移入学生详情的重复规则仍使用 shadcn card 与 button', () => {
+    route('students/s2');
+    render(<PreviewApp />);
+    const rules = screen.getByRole('heading', { name: '重复规则' }).closest('section')!;
+    expect(rules.querySelector('[data-slot="card"]')).toBeInTheDocument();
+    expect(rules.querySelector('[data-slot="button"]')).toBeInTheDocument();
   });
 });

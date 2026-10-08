@@ -11,16 +11,19 @@ const mocks = vi.hoisted(() => ({
   updateDisplayName: vi.fn(),
   listSupportFeedback: vi.fn(),
   submitSupportFeedback: vi.fn(),
+  createDraft: vi.fn(),
+  createFeedback: vi.fn(),
+  changeFeedbackStatus: vi.fn(),
 }));
 
 vi.mock('../api/auth', () => ({ me: mocks.me, logout: vi.fn(), updateDisplayName: mocks.updateDisplayName }));
 vi.mock('../api/support-feedback', () => ({ listSupportFeedback: mocks.listSupportFeedback, submitSupportFeedback: mocks.submitSupportFeedback }));
 vi.mock('../api/teaching-tasks', () => ({ getTeachingRuntimeAvailability: mocks.availability }));
 vi.mock('../api/feedback', () => ({
-  createFeedback: vi.fn(),
-  changeFeedbackStatus: vi.fn(),
+  createFeedback: mocks.createFeedback,
+  changeFeedbackStatus: mocks.changeFeedbackStatus,
   getFeedbackHistory: vi.fn(),
-  createFeedbackDraftTask: vi.fn(),
+  createFeedbackDraftTask: mocks.createDraft,
   getFeedbackDraftTask: vi.fn(),
   getFeedbackSnapshot: vi.fn(),
   listFeedbackDraftTasks: vi.fn(async () => ({ items: [] })),
@@ -55,6 +58,29 @@ function renderFormalWorkspace(hash: string) {
 }
 
 describe('formal account profile and page feedback entry', () => {
+  it('reads the automatically saved draft into the formal list even after the generation dialog is closed', async () => {
+    let resolve!: (value: unknown) => void;
+    let saved = false;
+    const data = { ...createDemoData(), feedbacks: [] };
+    mocks.load.mockImplementation(async () => ({ data: saved ? { ...data, feedbacks: [{ id: 'auto-saved', studentId: 's2', title: '服务端自动保存结果', content: '保留的反馈正文', status: '草稿', updatedAt: '2026-10-08' }] } : data,
+      studentVersions: {}, feedbackVersions: {}, memoVersions: {}, preferenceVersion: null }));
+    mocks.createDraft.mockImplementation(() => new Promise(done => { resolve = done; }));
+    renderFormalWorkspace('#/feedback');
+    fireEvent.click((await screen.findAllByRole('button', { name: '新建反馈' }))[0]);
+    fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
+    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    await act(async () => {
+      saved = true;
+      resolve({ task: { id: 'auto-task', studentId: 's2', status: 'saved', savedFeedbackId: 'auto-saved' }, replayed: false });
+    });
+    expect(await screen.findByText('服务端自动保存结果')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mocks.createDraft).toHaveBeenCalledWith('teacher-a', expect.objectContaining({ studentId: 's2', autoSave: true }));
+    expect(mocks.createFeedback).not.toHaveBeenCalled();
+    expect(mocks.changeFeedbackStatus).not.toHaveBeenCalled();
+  });
+
   it('saves the profile through the settings route and synchronizes only the matching shell display name', async () => {
     renderFormalWorkspace('#/settings/account');
     const input = await screen.findByLabelText('显示姓名');

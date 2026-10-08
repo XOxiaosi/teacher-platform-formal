@@ -1,21 +1,21 @@
-import { useMemo, useRef, useState, type DragEvent } from 'react';
-import type { RecurrenceRule, Schedule } from './data';
+import { useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
+import type { Schedule } from './data';
 import { today as fallbackToday } from './data';
 import type { PreviewActions } from './PreviewApp';
-import { dateAdd, recurrenceConflict, scheduleConflict, scheduleObjectLabel, schedulesInRange } from './recurrence';
+import { dateAdd, scheduleConflict, scheduleObjectLabel, schedulesInRange } from './recurrence';
 import { openScheduleDetails, openScheduleRescheduleProposal } from './ScheduleDetails';
-import { NewScheduleForm, RuleEditor } from './ScheduleForm';
+import { NewScheduleForm } from './ScheduleForm';
 import { usePreviewState } from './ui-state';
 import './schedule.css';
 import './redesign-business.css';
-import { commitAction } from './action-result';
 import { formatDate } from '../shared/date-format';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 
 type StatusFilter = '全部' | Schedule['status'];
 type ScheduleView = 'week' | 'list';
+
+export const SCHEDULE_HOUR_HEIGHT = 34;
 
 function mondayFor(value: string, offset: number) {
   return dateAdd(value, -((new Date(`${value}T12:00:00Z`).getUTCDay() + 6) % 7) + offset * 7);
@@ -38,7 +38,7 @@ function minutesClock(value: number) {
 export function scheduleDropProposal(item: Schedule, day: string, pointerY: number, columnTop: number, baseStart: number): Schedule | null {
   const duration = clockMinutes(item.end) - clockMinutes(item.start);
   if (!Number.isFinite(pointerY) || !Number.isFinite(columnTop) || !Number.isFinite(duration)) return null;
-  const snapped = Math.round(((pointerY - columnTop) * 60 / 68) / 15) * 15 + baseStart * 60;
+  const snapped = Math.round(((pointerY - columnTop) * 60 / SCHEDULE_HOUR_HEIGHT) / 15) * 15 + baseStart * 60;
   if (snapped < 0 || snapped + duration > 24 * 60) return null;
   return { ...item, day, start: minutesClock(snapped), end: minutesClock(snapped + duration) };
 }
@@ -56,13 +56,13 @@ export function weekTimeRange(schedules: Schedule[]) {
   const latest = schedules.length ? Math.max(...schedules.map((item) => clockMinutes(item.end))) : 21 * 60;
   const firstHour = Math.max(0, Math.min(8, Math.floor(earliest / 60)));
   const lastHour = Math.min(24, Math.max(21, Math.ceil(latest / 60)));
-  return { firstHour, lastHour, height: (lastHour - firstHour) * 68 };
+  return { firstHour, lastHour, height: (lastHour - firstHour) * SCHEDULE_HOUR_HEIGHT };
 }
 
 export function scheduleGeometry(start: string, end: string, baseStart = 8) {
   const fromStart = clockMinutes(start) - baseStart * 60;
   const duration = clockMinutes(end) - clockMinutes(start);
-  return { top: Math.max(0, fromStart) * 68 / 60, height: Math.max(2, duration * 68 / 60 - 3), compact: duration <= 30 };
+  return { top: Math.max(0, fromStart) * SCHEDULE_HOUR_HEIGHT / 60, height: Math.max(2, duration * SCHEDULE_HOUR_HEIGHT / 60 - 3), compact: duration <= 60 };
 }
 
 function statusLabel(status: Schedule['status']) {
@@ -85,7 +85,7 @@ function WeekItem({ item, actions, baseStart, onDragStart, onDragEnd, onItemClic
   const object = scheduleObjectLabel(actions.data, item);
   const location = item.location || '待补充地点';
   const draggable = item.status !== '已取消';
-  return <Button type="button" variant="outline" className={`week-item ${geometry.compact ? 'compact' : ''} status-${statusClass(item.status)}`} style={{ top: geometry.top, height: geometry.height }} onClick={() => onItemClick(item)} draggable={draggable} onDragStart={(event) => onDragStart(event, item)} onDragEnd={onDragEnd} aria-describedby={draggable ? 'schedule-drag-help' : undefined} aria-label={`查看 ${item.start} 至 ${item.end} ${object} ${location} ${statusLabel(item.status)} 排期详情${draggable ? '；可拖动调整，或打开详情修改时间' : '；已取消课程不可拖动'}`}><b>{item.start}–{item.end}</b>{!geometry.compact && <><span className="week-object">{object}</span><span>{location}</span></>}<Badge variant="secondary" className="schedule-status">{statusLabel(item.status)}</Badge></Button>;
+  return <Button type="button" variant="outline" className={`week-item ${geometry.compact ? 'compact' : ''} status-${statusClass(item.status)}`} style={{ top: geometry.top, height: geometry.height }} onClick={() => onItemClick(item)} draggable={draggable} onDragStart={(event) => onDragStart(event, item)} onDragEnd={onDragEnd} aria-describedby={draggable ? 'schedule-drag-help' : undefined} aria-label={`查看 ${item.start} 至 ${item.end} ${object} ${location} ${statusLabel(item.status)} 排期详情${draggable ? '；可拖动调整，或打开详情修改时间' : '；已取消课程不可拖动'}`}><span className="week-item-heading"><b>{item.start}–{item.end}</b><Badge variant="secondary" className="schedule-status">{statusLabel(item.status)}</Badge></span>{!geometry.compact && <><span className="week-object">{object}</span><span>{location}</span></>}</Button>;
 }
 
 function WeekCalendar({ actions, days, schedules, allSchedules }: { actions: PreviewActions; days: string[]; schedules: Schedule[]; allSchedules: Schedule[] }) {
@@ -132,7 +132,7 @@ function WeekCalendar({ actions, days, schedules, allSchedules }: { actions: Pre
     if (suppressClickAfterDrop.current || dragged) return;
     actions.open('新增排期', <NewScheduleForm actions={actions} initialDay={day} initialStart={minutesClock(hour * 60)} initialEnd={minutesClock(Math.min((hour + 2) * 60, 23 * 60 + 59))} />);
   };
-  return <><p id="schedule-drag-help" className="schedule-drag-help">点击空白时段，从该小时起点新增排期；拖动课程时按 15 分钟对齐，原时长保持不变。也可打开详情，用日期和时间输入框调整。</p><div className="week-scroll"><div className="week-frame"><div className="week-head"><div className="week-corner">时间</div>{days.map((day) => <div className={day === today ? 'week-day is-today' : 'week-day'} key={day}>{weekday(day)}<strong>{Number(day.slice(8))}</strong>{day === today && <small>今天</small>}</div>)}</div><div className="week-body"><div className="week-times" style={{ height: range.height }}>{Array.from({ length: range.lastHour - range.firstHour + 1 }, (_, index) => <span key={index} style={{ top: `${index * 68}px` }}>{String(range.firstHour + index).padStart(2, '0')}:00</span>)}</div>{days.map((day) => <div className={`${day === today ? 'week-column is-today' : 'week-column'}${dropTarget?.day === day ? dropTarget.valid ? ' is-drop-target' : ' is-drop-forbidden' : ''}`} style={{ height: range.height }} key={day} onDragOver={(event) => dragOver(day, event)} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current?.day === day ? null : current); }} onDrop={(event) => drop(day, event)}>{Array.from({ length: range.lastHour - range.firstHour }, (_, index) => { const hour = range.firstHour + index; return <button key={hour} type="button" className="week-new-slot" style={{ top: index * 68, height: 68 }} aria-label={`在 ${day} ${minutesClock(hour * 60)} 至 ${minutesClock((hour + 1) * 60)} 新增排期`} onClick={() => newSlot(day, hour)} />; })}{schedules.filter((item) => item.day === day).map((item) => <WeekItem key={item.id} item={item} actions={actions} baseStart={range.firstHour} onDragStart={startDrag} onDragEnd={endDrag} onItemClick={itemClick} />)}</div>)}</div></div></div></>;
+  return <><p id="schedule-drag-help" className="schedule-drag-help">点击空白时段，从该小时起点新增排期；拖动课程时按 15 分钟对齐，原时长保持不变。也可打开详情，用日期和时间输入框调整。</p><div className="week-scroll"><div className="week-frame" style={{ '--schedule-hour-height': `${SCHEDULE_HOUR_HEIGHT}px` } as CSSProperties}><div className="week-head"><div className="week-corner">时间</div>{days.map((day) => <div className={day === today ? 'week-day is-today' : 'week-day'} key={day}>{weekday(day)}<strong>{Number(day.slice(8))}</strong>{day === today && <small>今天</small>}</div>)}</div><div className="week-body"><div className="week-times" style={{ height: range.height }}>{Array.from({ length: range.lastHour - range.firstHour + 1 }, (_, index) => <span key={index} style={{ top: `${index * SCHEDULE_HOUR_HEIGHT}px` }}>{String(range.firstHour + index).padStart(2, '0')}:00</span>)}</div>{days.map((day) => <div className={`${day === today ? 'week-column is-today' : 'week-column'}${dropTarget?.day === day ? dropTarget.valid ? ' is-drop-target' : ' is-drop-forbidden' : ''}`} style={{ height: range.height }} key={day} onDragOver={(event) => dragOver(day, event)} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current?.day === day ? null : current); }} onDrop={(event) => drop(day, event)}>{Array.from({ length: range.lastHour - range.firstHour }, (_, index) => { const hour = range.firstHour + index; return <button key={hour} type="button" className="week-new-slot" style={{ top: index * SCHEDULE_HOUR_HEIGHT, height: SCHEDULE_HOUR_HEIGHT }} aria-label={`在 ${day} ${minutesClock(hour * 60)} 至 ${minutesClock((hour + 1) * 60)} 新增排期`} onClick={() => newSlot(day, hour)} />; })}{schedules.filter((item) => item.day === day).map((item) => <WeekItem key={item.id} item={item} actions={actions} baseStart={range.firstHour} onDragStart={startDrag} onDragEnd={endDrag} onItemClick={itemClick} />)}</div>)}</div></div></div></>;
 }
 
 function ShortScheduleList({ actions, schedules }: { actions: PreviewActions; schedules: Schedule[] }) {
@@ -144,50 +144,6 @@ function ShortScheduleList({ actions, schedules }: { actions: PreviewActions; sc
 function ScheduleList({ actions, schedules }: { actions: PreviewActions; schedules: Schedule[] }) {
   if (!schedules.length) return <p className="empty schedule-empty">这个范围没有符合筛选条件的课程。</p>;
   return <div className="schedule-list">{schedules.map((item) => <Button variant="outline" className={`schedule-list-card status-${statusClass(item.status)}`} key={item.id} onClick={() => openScheduleDetails(actions, item)} aria-label={`查看 ${formatDate(item.day)} ${item.start} 至 ${item.end} ${scheduleObjectLabel(actions.data, item)} ${item.location || '待补充地点'} ${statusLabel(item.status)} 排期详情`}><dl><div><dt>时间</dt><dd>{formatDate(item.day)}<br /><time>{item.start}–{item.end}</time></dd></div><div><dt>地点</dt><dd>{item.location || '待补充'}</dd></div><div><dt>对象</dt><dd>{scheduleObjectLabel(actions.data, item)}</dd></div></dl><Badge variant="secondary" className="schedule-status">{statusLabel(item.status)}</Badge><span className="schedule-list-action" aria-hidden="true">查看详情 ›</span></Button>)}</div>;
-}
-
-function ruleObject(actions: PreviewActions, rule: RecurrenceRule) {
-  if (rule.format === '小班') return `小班 · ${rule.participants.length} 人`;
-  return actions.data.students.find((student) => student.id === rule.participants[0])?.name || '待补充参与人';
-}
-
-function ruleDays(rule: RecurrenceRule) {
-  return rule.weekdays.map((day) => ['一', '二', '三', '四', '五', '六', '日'][day - 1]).join('、');
-}
-
-function openRuleEditor(actions: PreviewActions, rule: RecurrenceRule) {
-  actions.open('编辑重复规则', <RuleEditor actions={actions} rule={rule} />);
-}
-
-function RuleDetails({ actions, rule }: { actions: PreviewActions; rule: RecurrenceRule }) {
-  const today = actions.data.businessDate || fallbackToday;
-  const ended = Boolean(rule.endDate && rule.endDate < today);
-  const setEnabled = () => {
-    if (!rule.enabled && recurrenceConflict(actions.data, { ...rule, enabled: true }, rule.id)) {
-      actions.toast('启用会与未来排期冲突，规则仍保持暂停。', 'warn');
-      return;
-    }
-    commitAction(actions, () => actions.setRuleEnabled(rule.id, !rule.enabled), () => { actions.close(); actions.toast(rule.enabled ? '已暂停自动排期；单次调整及历史记录保留。' : '已启用自动排期'); });
-  };
-  const people = rule.participants.map((id) => actions.data.students.find((student) => student.id === id)?.name || '待补充').join('、');
-  return <><dl className="schedule-detail"><div><dt>状态</dt><dd>{ended ? '已结束' : rule.enabled ? '已启用' : '已暂停'}</dd></div><div><dt>重复日期</dt><dd>每周 {ruleDays(rule)}</dd></div><div><dt>开始与结束</dt><dd>{formatDate(rule.startDate)} 起{rule.endDate ? `，至 ${formatDate(rule.endDate)}` : '，无结束日期'}</dd></div><div><dt>时间</dt><dd>{rule.start}–{rule.end}</dd></div><div><dt>地点</dt><dd>{rule.location || '待补充'}</dd></div><div><dt>{rule.format === '小班' ? '名单' : '参与人'}</dt><dd>{people}</dd></div><div><dt>形式</dt><dd>{rule.format}</dd></div><div><dt>备注</dt><dd>{rule.note || '暂无备注'}</dd></div></dl>{ended ? <p className="dialog-copy">该规则已结束，仅保留查看，不会修改历史排期。</p> : <div className="dialog-actions"><button className="button secondary" onClick={() => openRuleEditor(actions, rule)}>编辑规则</button><button className="button primary" onClick={setEnabled}>{rule.enabled ? '暂停自动排期' : '启用自动排期'}</button></div>}</>;
-}
-
-function RuleList({ actions }: { actions: PreviewActions }) {
-  const today = actions.data.businessDate || fallbackToday;
-  if (!actions.data.recurrenceRules.length) return null;
-  const openDetails = (rule: RecurrenceRule) => actions.open('重复规则详情', <RuleDetails actions={actions} rule={rule} />);
-  const toggle = (rule: RecurrenceRule) => {
-    if (!rule.enabled && recurrenceConflict(actions.data, { ...rule, enabled: true }, rule.id)) {
-      actions.toast('启用会与未来排期冲突，规则仍保持暂停。', 'warn');
-      return;
-    }
-    commitAction(actions, () => actions.setRuleEnabled(rule.id, !rule.enabled), () => actions.toast(rule.enabled ? '已暂停自动排期；单次调整及历史记录保留。' : '已启用自动排期'));
-  };
-  return <section className="recurrence-rules"><h2>重复规则</h2>{actions.data.recurrenceRules.map((rule) => {
-    const ended = Boolean(rule.endDate && rule.endDate < today);
-    return <Card className="white-card" key={rule.id}><Button variant="ghost" className="rule-summary" onClick={() => openDetails(rule)}><b>{ended ? '已结束' : rule.enabled ? '已启用' : '已暂停'} · 每周 {ruleDays(rule)}</b><span>{rule.start}–{rule.end} · {ruleObject(actions, rule)} · {rule.location || '待补充'}</span><small>{formatDate(rule.startDate)} 起{rule.endDate ? `，至 ${formatDate(rule.endDate)}` : '，无结束日期'}</small></Button><div className="rule-actions"><Button variant="outline" size="sm" onClick={() => openDetails(rule)}>详情</Button><Button variant="outline" size="sm" disabled={ended} onClick={() => toggle(rule)}>{ended ? '规则已结束' : rule.enabled ? '暂停规则' : '启用规则'}</Button></div></Card>;
-  })}</section>;
 }
 
 function initialView(): ScheduleView {
@@ -211,6 +167,5 @@ export function SchedulesPage({ actions }: { actions: PreviewActions }) {
       <div className="calendar-view-options"><div className="status-filter" aria-label="排期状态">{statusOptions.map((option) => <Button variant="ghost" size="sm" key={option} className={status === option ? 'active' : ''} aria-pressed={status === option} onClick={() => setStatus(option)}>{option === '已排期' ? '待上课' : option}</Button>)}</div><div className="view-toggle" aria-label="排期视图"><Button variant="ghost" size="sm" className={view === 'week' ? 'active' : ''} aria-pressed={view === 'week'} onClick={() => setView('week')}>周历</Button><Button variant="ghost" size="sm" className={view === 'list' ? 'active' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>列表</Button></div></div>
     </div>
     {view === 'week' ? <><ShortScheduleList actions={actions} schedules={visibleSchedules} /><WeekCalendar actions={actions} days={days} schedules={visibleSchedules} allSchedules={schedules} /></> : <ScheduleList actions={actions} schedules={visibleSchedules} />}
-    <RuleList actions={actions} />
   </section>;
 }

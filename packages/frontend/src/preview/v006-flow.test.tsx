@@ -19,13 +19,18 @@ describe('V006 前端完整操作', () => {
     fireEvent.change(screen.getByLabelText('参与人'), { target: { value: 's2' } });
     fireEvent.click(screen.getByRole('button', { name: '查看修改确认' }));
     fireEvent.click(screen.getByRole('button', { name: '确认保存' }));
-    fireEvent.click(screen.getByRole('button', { name: /查看 12:00 至 13:00 王浩然 工作室 C/ }));
-    const details = screen.getByRole('dialog');
-    expect(within(details).getByText('王浩然')).toBeInTheDocument();
-    expect(within(details).getByText('李雨桐：7 → 6 课时')).toBeInTheDocument();
-    expect(within(details).getByText('修订记录')).toBeInTheDocument();
-    expect(within(details).queryByRole('button', { name: '完成并确认' })).not.toBeInTheDocument();
-    fireEvent.click(within(details).getByRole('button', { name: '关闭' }));
+    for (const name of [
+      '查看 12:00 至 13:00 王浩然 工作室 C 已完成 排期详情；可拖动调整，或打开详情修改时间',
+      '查看 12:00 至 13:00 王浩然 工作室 C 已完成 排期详情',
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      const details = screen.getByRole('dialog');
+      expect(within(details).getByText('王浩然')).toBeInTheDocument();
+      expect(within(details).getByText('李雨桐：7 → 6 课时')).toBeInTheDocument();
+      expect(within(details).getByText('修订记录')).toBeInTheDocument();
+      expect(within(details).queryByRole('button', { name: '完成并确认' })).not.toBeInTheDocument();
+      fireEvent.click(within(details).getByRole('button', { name: '关闭' }));
+    }
     fireEvent.click(screen.getByRole('link', { name: '我的学生' }));
     expect(await screen.findByRole('link', { name: /李雨桐.*6 课时/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /王浩然.*2 课时/ })).toBeInTheDocument();

@@ -7,6 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuItem,
 import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from '@/components/ui/sheet';
 import { Dialog as BaseDialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useInputModality } from '../design-system/use-input-modality';
+import { useScrollVisibility } from '../design-system/use-scroll-visibility';
 
 export const icons = { today: LayoutDashboard, ai: MessageSquare, students: Users, schedule: CalendarDays, finance: Wallet, feedback: BookOpen, settings: Settings } satisfies Record<string, LucideIcon>;
 const nav = [
@@ -58,6 +59,7 @@ export function Shell({
   previewNotice?: boolean;
 }) {
   useInputModality();
+  useScrollVisibility();
   const [compact, setCompact] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const title = nav.find(item => item.key === page)?.label ?? (page === 'captures' ? '待核对材料' : '工作空间');

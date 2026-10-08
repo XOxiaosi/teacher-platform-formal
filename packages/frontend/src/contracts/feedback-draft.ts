@@ -27,6 +27,7 @@ export type FeedbackDraftTaskStatus = 'running' | 'succeeded' | 'failed' | 'evid
 
 export interface FeedbackDraftTaskRequest extends GenerateFeedbackDraftRequest {
   clientRequestId?: string;
+  autoSave?: boolean;
   title?: string;
   content?: string;
 }
@@ -60,6 +61,7 @@ export interface FeedbackDraftTask {
 
 export interface CreateFeedbackDraftTaskBody extends GenerateFeedbackDraftRequest {
   clientRequestId: string;
+  autoSave?: boolean;
   title?: string;
   content?: string;
 }

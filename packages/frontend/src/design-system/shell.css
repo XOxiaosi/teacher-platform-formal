@@ -41,6 +41,17 @@ html[data-input-modality="keyboard"] .studio-sidebar, html[data-input-modality="
 .studio-account-actions > .button:hover { background: var(--accent); }
 .studio-main { width: 100%; min-height: 0; flex: 1; overflow: auto; overflow-x: hidden; }
 .studio-main-assistant { display: flex; flex-direction: column; overflow: hidden; }
+/* Transparent native gutters preserve the page width when the scroll thumb appears. */
+:is(.studio-main, .studio-sidebar, .week-scroll, [data-slot="dialog-content"], [data-slot="sheet-content"]) { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+:is(.studio-main, .studio-sidebar, .week-scroll, [data-slot="dialog-content"], [data-slot="sheet-content"])[data-scroll-active] { scrollbar-color: rgb(111 106 99 / 42%) transparent; }
+:is(.studio-main, .studio-sidebar, .week-scroll, [data-slot="dialog-content"], [data-slot="sheet-content"])::-webkit-scrollbar { width: 6px; height: 6px; }
+:is(.studio-main, .studio-sidebar, .week-scroll, [data-slot="dialog-content"], [data-slot="sheet-content"])::-webkit-scrollbar-track { margin-block: 14px; background: transparent; }
+:is(.studio-main, .studio-sidebar, .week-scroll, [data-slot="dialog-content"], [data-slot="sheet-content"])::-webkit-scrollbar-thumb { border-radius: 999px; background: transparent; }
+:is(.studio-main, .studio-sidebar, .week-scroll, [data-slot="dialog-content"], [data-slot="sheet-content"])[data-scroll-active]::-webkit-scrollbar-thumb { background: rgb(111 106 99 / 42%); }
+@supports selector(::-webkit-scrollbar) {
+  :is(.studio-main, .studio-sidebar, .week-scroll, [data-slot="dialog-content"], [data-slot="sheet-content"]),
+  :is(.studio-main, .studio-sidebar, .week-scroll, [data-slot="dialog-content"], [data-slot="sheet-content"])[data-scroll-active] { scrollbar-width: auto; scrollbar-color: auto; }
+}
 .studio-compact .studio-sidebar { width: 66px; flex-basis: 66px; padding-inline: 8px; }
 .studio-compact .studio-brand-copy, .studio-compact .studio-nav-label, .studio-compact .studio-ai-tag, .studio-compact .studio-identity > span + span, .studio-compact .studio-collapse span { display: none; }
 .studio-compact .studio-nav-caption { height: 16px; margin: 20px 0 10px; font-size: 0; }

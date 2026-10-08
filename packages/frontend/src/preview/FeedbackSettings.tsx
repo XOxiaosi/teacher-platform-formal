@@ -27,22 +27,31 @@ export function FeedbackPage({ actions }: { actions: PreviewActions }) {
   const context = readFeedbackContext();
   const create = () => actions.open('新建反馈草稿', <FeedbackForm actions={actions} initialStudentId={context.studentId} sourceRecordId={context.recordId} />);
   const [tasks, setTasks] = useState<FeedbackDraftTask[]>([]);
+  const actionsRef = useRef(actions); actionsRef.current = actions;
+  const taskIds = useRef<string[]>([]);
   const [status, setStatus] = useState('全部');
   const feedbacks = actions.data.feedbacks.filter(item => (status === '全部' || (item.status || '草稿') === status) && (!context.studentId || item.studentId === context.studentId));
   const [taskError, setTaskError] = useState('');
   const [loadingTasks, setLoadingTasks] = useState(Boolean(actions.listFeedbackDraftTasks));
-  const loadTasks = async () => {
-    if (!actions.listFeedbackDraftTasks) return;
-    setLoadingTasks(true);
+  const loadTasks = async (quiet = false) => {
+    if (!actionsRef.current.listFeedbackDraftTasks) return;
+    if (!quiet) setLoadingTasks(true);
     try {
-      const items = await actions.listFeedbackDraftTasks();
+      const items = await actionsRef.current.listFeedbackDraftTasks();
+      if (taskIds.current.some(id => !items.some(item => item.id === id))) await actionsRef.current.refreshFeedbacks?.();
+      taskIds.current = items.filter(item => item.request.autoSave).map(item => item.id);
       setTasks(items.filter((item) => item.status !== 'saved'));
       setTaskError('');
     } catch (failure) {
       setTaskError(messageOf(failure, '未保存草稿加载失败，请刷新后重试。'));
     } finally { setLoadingTasks(false); }
   };
-  useEffect(() => { void loadTasks(); }, [actions.listFeedbackDraftTasks]);
+  useEffect(() => {
+    void loadTasks();
+    void actionsRef.current.refreshFeedbacks?.();
+    const timer = window.setInterval(() => { void loadTasks(true); }, 3500);
+    return () => window.clearInterval(timer);
+  }, [Boolean(actions.listFeedbackDraftTasks)]);
   const edit = (feedback: Feedback) => actions.open('编辑反馈草稿', <FeedbackForm feedback={feedback} actions={actions} />);
   const continueTask = (task: FeedbackDraftTask) => actions.open('继续未保存草稿', <FeedbackForm actions={actions} initialTask={task} />);
   const copy = async (feedback: Feedback) => {
@@ -58,7 +67,7 @@ export function FeedbackPage({ actions }: { actions: PreviewActions }) {
     if (!actions.viewFeedbackSnapshot) return;
     actions.open('反馈依据', <FeedbackEvidencePanel feedback={feedback} loadSnapshot={() => actions.viewFeedbackSnapshot!(feedback.id)} />);
   };
-  return <section className="page preview-page"><header className="page-header"><div><h1>家长反馈</h1><p>整理、核对并复制反馈，保留发送记录与历史版本。</p></div><Button onClick={create}>新建反馈</Button></header>
+  return <section className="page preview-page"><header className="page-header"><div><h1>家长反馈</h1><p>生成后自动保存为草稿，是否发给家长由你决定。</p></div><Button onClick={create}>新建反馈</Button></header>
     {actions.listFeedbackDraftTasks && (tasks.length > 0 || taskError) && <section className="feedback-draft-tasks" aria-label="未保存反馈草稿"><div className="feedback-draft-tasks-heading"><div><h2>继续未保存草稿</h2></div><Button type="button" variant="outline" size="sm" onClick={() => void loadTasks()} disabled={loadingTasks}>{loadingTasks ? '正在刷新…' : '刷新草稿'}</Button></div>{taskError && <p className="form-error" role="alert">{taskError}</p>}{!loadingTasks && !taskError && (tasks.length > 0 && <div className="feedback-draft-task-list">{tasks.map((task) => <Card key={task.id} className="white-card feedback-draft-task"><CardContent><div><strong>{studentName(actions.data, task.studentId)}</strong><p>{taskDraft(task).title || '未命名反馈草稿'} · {taskLabel(task.status)}</p>{task.error && <small>{task.error.message}</small>}</div><Button type="button" variant="outline" onClick={() => continueTask(task)}>继续编辑</Button></CardContent></Card>)}</div>)}</section>}
     <label>反馈状态 <select aria-label="反馈状态" value={status} onChange={event => setStatus(event.target.value)}>{['全部', '草稿', '已核对', '已发送', '已归档'].map(value => <option key={value}>{value}</option>)}</select></label>
     <div className="feedback-list">{feedbacks.length ? feedbacks.map((feedback) => <Card className="white-card" key={feedback.id}><CardContent><div className="feedback-meta"><div><h2>{feedback.title}</h2><p>{studentName(actions.data, feedback.studentId)} · {feedback.status || '草稿'} · <time dateTime={feedback.updatedAt}>{formatDate(feedback.updatedAt)}</time></p></div><Badge variant="secondary">{feedback.status || '草稿'}</Badge></div><p className="feedback-body">{feedback.content}</p><div className="button-row">{actions.viewFeedbackSnapshot && <Button variant="outline" size="sm" onClick={() => viewEvidence(feedback)}>查看依据</Button>}{feedback.status !== '已发送' && feedback.status !== '已归档' && <Button variant="outline" size="sm" onClick={() => edit(feedback)}>编辑草稿</Button>}<Button variant="outline" size="sm" onClick={() => copy(feedback)}>复制草稿</Button><FeedbackLifecycle actions={actions} feedback={feedback} /></div></CardContent></Card>) : <Card className="white-card feedback-empty"><CardContent><h2>还没有反馈草稿</h2><p>选择一名学生，开始整理一份反馈。</p><Button onClick={create}>新建反馈</Button></CardContent></Card>}</div></section>;
@@ -90,22 +99,36 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
   const initial: FeedbackDraft = { studentId: initialTask?.studentId || feedback?.studentId || initialStudentId || '', title: initialTaskDraft?.title || feedback?.title || '', content: initialTaskDraft?.content || feedback?.content || '' };
   const [draft, setDraft] = usePreviewState(actions, draftKey, initial);
   const [task, setTask] = useState<FeedbackDraftTask | null>(initialTask || null);
+  const taskRef = useRef(task);
   const [generating, setGenerating] = useState(initialTask?.status === 'running');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState(initialTask?.error?.message || '');
   const dirtyRef = useRef(false);
-  const createRequestId = useRef<string | undefined>(undefined);
+  const [pendingRequest, setPendingRequest] = usePreviewState<{ intent: string; id: string } | null>(actions, `${draftKey}.request`, null);
+  const createRequest = useRef(pendingRequest);
   const retryRequestId = useRef<string | undefined>(undefined);
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const hydrateTask = (next: FeedbackDraftTask, preserveLocalDraft = false) => {
+    if (!mounted.current) return;
+    if (next.status === 'saved' && next.savedFeedbackId) {
+      setDraft({ studentId: '', title: '', content: '' });
+      setPendingRequest(null); createRequest.current = null;
+      void actions.refreshFeedbacks?.();
+      actions.close(); actions.toast('反馈已自动保存为草稿，尚未发送。');
+      return;
+    }
     const nextDraft = taskDraft(next);
+    taskRef.current = next;
     setTask(next);
     if (!preserveLocalDraft) {
       setDraft({ studentId: next.studentId, title: nextDraft.title, content: nextDraft.content });
       dirtyRef.current = false; setDirty(false);
     }
-    setGenerating(next.status === 'running'); setError(next.error?.message || '');
+    setGenerating(next.status === 'running' || inFlight.current); setError(next.error?.message || '');
   };
   useEffect(() => {
     // 即使当前浏览器残留 session UI，恢复任务时仍以服务端任务为准。
@@ -138,30 +161,36 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
     }
   };
   const prepare = async () => {
+    if (inFlight.current) return;
     const studentId = draft.studentId.trim();
     if (!studentId) { setError('请先选择学生，再生成反馈。'); return; }
     if (task?.status === 'evidence_changed') { setError('生成依据已经变化，请重新新建并核对材料，不能沿用旧依据。'); return; }
-    setGenerating(true); setError('');
+    inFlight.current = true; setGenerating(true); setError('');
     try {
       if (!actions.createFeedbackDraftTask) return setError('反馈生成服务尚未连接，请手工编写。');
-      createRequestId.current ||= crypto.randomUUID();
-      const receipt = await actions.createFeedbackDraftTask({ clientRequestId: createRequestId.current, studentId, ...(sourceRecordId ? { recordIds: [sourceRecordId] } : {}), title: draft.title, content: draft.content });
+      const input = { studentId, ...(sourceRecordId ? { recordIds: [sourceRecordId] } : {}), title: draft.title, content: draft.content, autoSave: true };
+      const intent = JSON.stringify(input);
+      if (createRequest.current?.intent !== intent) {
+        createRequest.current = { intent, id: crypto.randomUUID() }; setPendingRequest(createRequest.current);
+      }
+      const receipt = await actions.createFeedbackDraftTask({ ...input, clientRequestId: createRequest.current.id });
       hydrateTask(receipt.task);
       retryRequestId.current = undefined;
-    } catch (failure) { setError(messageOf(failure, '反馈生成未完成，请稍后重试。')); }
-    finally { setGenerating(false); }
+    } catch (failure) { if (mounted.current) setError(messageOf(failure, '反馈生成未完成，请稍后重试。')); }
+    finally { inFlight.current = false; if (mounted.current) setGenerating(taskRef.current?.status === 'running'); }
   };
   const retryGeneration = async () => {
-    if (!task || !actions.retryFeedbackDraftTask) return;
-    setGenerating(true); setError('');
+    if (!task || !actions.retryFeedbackDraftTask || inFlight.current) return;
+    inFlight.current = true; setGenerating(true); setError('');
     try {
       retryRequestId.current ||= crypto.randomUUID();
-      const receipt = await actions.retryFeedbackDraftTask(task.id, { clientRequestId: retryRequestId.current, expectedVersion: task.version });
+      const current = task.status === 'succeeded' ? await persist() : task;
+      const receipt = await actions.retryFeedbackDraftTask(task.id, { clientRequestId: retryRequestId.current, expectedVersion: current!.version });
       hydrateTask(receipt.task, dirtyRef.current);
       // 收到权威回执后本次幂等请求已经结束；即使仍失败，下次点击也必须是一次新尝试。
       retryRequestId.current = undefined;
-    } catch (failure) { setError(messageOf(failure, '重试生成未完成，请稍后重试。')); }
-    finally { setGenerating(false); }
+    } catch (failure) { if (mounted.current) setError(messageOf(failure, '重试未完成，请稍后重试。')); }
+    finally { inFlight.current = false; if (mounted.current) setGenerating(taskRef.current?.status === 'running'); }
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -169,6 +198,7 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
     if (!studentId || !title || !content) return setError('学生、标题和正文不能为空。');
     if (!actions.data.students.some((student) => student.id === studentId)) return setError('请选择一名有效学生。');
     if (task && task.status !== 'succeeded') return setError(task.status === 'evidence_changed' ? '生成依据已经变化，请重新新建并核对材料，不能保存为沿用旧依据的反馈。' : '这份生成任务尚未成功完成。请等待处理完成或重试生成；你也可以关闭后新建纯手工反馈。');
+    if (task?.request.autoSave) { await retryGeneration(); return; }
     setSaving(true);
     try {
       const persistedTask = await persist();
@@ -183,7 +213,10 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
     finally { setSaving(false); }
   };
   const taskBlocksSave = Boolean(task && task.status !== 'succeeded');
-  const taskAllowsRetry = Boolean(task && task.retryable && task.status !== 'evidence_changed' && actions.retryFeedbackDraftTask);
+  const taskAllowsRetry = Boolean(task && task.retryable && task.status !== 'succeeded' && task.status !== 'evidence_changed' && actions.retryFeedbackDraftTask);
+  const inputsLocked = saving || (generating && (!task || task.request.autoSave === true))
+    || Boolean(task?.request.autoSave && task.status === 'running')
+    || Boolean(task?.request.autoSave && task.status === 'succeeded' && !task.retryable);
   const copyDraft = async () => {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
@@ -192,21 +225,21 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
     } catch { actions.toast('未能复制，请选中正文手动复制。', 'warn'); }
   };
   return <form className="feedback-editor" onSubmit={(event) => void save(event)}>
-    {!feedback && <><label>学生<select aria-label="选择学生" value={draft.studentId} disabled={Boolean(task)} onChange={(event) => set({ studentId: event.target.value, title: '', content: '' })}><option value="">请选择学生</option>{actions.data.students.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label><p className="form-hint">切换学生会清空本次初稿，请先保存或复制需要保留的内容。</p></>}
+    {!feedback && <><label>学生<select aria-label="选择学生" value={draft.studentId} disabled={Boolean(task) || generating} onChange={(event) => set({ studentId: event.target.value, title: '', content: '' })}><option value="">请选择学生</option>{actions.data.students.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label><p className="form-hint">切换学生会清空本次初稿，请先保存或复制需要保留的内容。</p></>}
     {task && <p className="form-hint">此草稿已关联 {studentName(actions.data, task.studentId)}。为保证依据一致，如需换学生请关闭后新建反馈。</p>}
-    {!feedback && actions.createFeedbackDraftTask && <div className="button-row"><Button type="button" variant="outline" onClick={() => void prepare()} disabled={generating || Boolean(task) || !draft.studentId}>{generating ? '正在生成…' : '根据教学记录生成反馈'}</Button><span className="form-hint">生成结果只会填入待核对表单，保存仍需你明确确认。</span></div>}
+    {!feedback && actions.createFeedbackDraftTask && <div className="button-row"><Button type="button" variant="outline" onClick={() => void prepare()} disabled={generating || Boolean(task) || !draft.studentId}>{generating ? '正在处理…' : '根据教学记录生成反馈'}</Button><span className="form-hint">生成后自动保存为草稿，不会发送给家长。</span></div>}
     {!feedback && sourceRecordId && <p className="form-hint">已带入刚刚核对的正式记录，生成时只使用这条记录作为依据。</p>}
     {task?.status === 'running' && <p role="status" className="form-hint">正在由服务端生成反馈。关闭后也可以从“继续未保存草稿”回来查看结果。</p>}
     {(task?.status === 'failed' || task?.status === 'uncertain') && <p className="form-hint">当前任务会保留，方便核对或重试。若要完全手工写一份反馈，请关闭后新建反馈，避免丢失这次生成任务的状态。</p>}
     {task?.status === 'evidence_changed' && <p className="form-error" role="alert">生成依据已经变化。请重新新建反馈并核对材料，当前草稿不能继续冒充旧依据。</p>}
     {task?.status === 'uncertain' && <p className="form-error" role="alert">生成结果状态不确定，请重试生成，收到成功结果并重新核对后再保存。</p>}
-    {draft.studentId && <FeedbackTags key={draft.studentId} name={studentName(actions.data, draft.studentId)} content={draft.content} disabled={saving || generating || taskBlocksSave}
+    {draft.studentId && <FeedbackTags key={draft.studentId} name={studentName(actions.data, draft.studentId)} content={draft.content} disabled={inputsLocked || generating || taskBlocksSave}
       onDraft={content => set({ content, ...(!draft.title.trim() && content ? { title: `${studentName(actions.data, draft.studentId)}课后反馈` } : {}) })} />}
-    <label>标题<Input value={draft.title} onChange={(event) => set({ title: event.target.value })} required /></label><label>正文<Textarea value={draft.content} onChange={(event) => set({ content: event.target.value })} required /></label>
+    <label>标题<Input value={draft.title} disabled={inputsLocked} onChange={(event) => set({ title: event.target.value })} required /></label><label>正文<Textarea value={draft.content} disabled={inputsLocked} onChange={(event) => set({ content: event.target.value })} required /></label>
     {task?.generation && <FeedbackGenerationContext generation={task.generation} />}
     <Button type="button" variant="outline" onClick={() => void copyDraft()} disabled={!draft.content.trim() || taskBlocksSave}>复制当前初稿</Button>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="dialog-actions">{task && dirty && actions.updateFeedbackDraftTask && <Button type="button" variant="outline" onClick={() => void persist()} disabled={saving || generating}>暂存修改</Button>}{taskAllowsRetry && <Button type="button" variant="outline" onClick={() => void retryGeneration()} disabled={generating || saving}>{generating ? '正在重试…' : '重试生成'}</Button>}<Button type="button" variant="outline" onClick={actions.close} disabled={saving}>取消</Button><Button disabled={generating || saving || taskBlocksSave}>{saving ? '正在保存…' : '保存草稿'}</Button></div>
+    <div className="dialog-actions">{task && dirty && actions.updateFeedbackDraftTask && <Button type="button" variant="outline" onClick={() => void persist()} disabled={saving || generating}>暂存修改</Button>}{taskAllowsRetry && <Button type="button" variant="outline" onClick={() => void retryGeneration()} disabled={generating || saving}>{generating ? '正在重试…' : '重试生成'}</Button>}<Button type="button" variant="outline" onClick={actions.close} disabled={saving}>取消</Button><Button disabled={generating || saving || taskBlocksSave}>{saving ? '正在保存…' : task?.request.autoSave && task.status === 'succeeded' ? '重试保存草稿' : '保存草稿'}</Button></div>
   </form>;
 }
 

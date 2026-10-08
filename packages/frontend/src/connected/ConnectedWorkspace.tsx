@@ -4,6 +4,7 @@ import { useAuth } from '../app/teacher-context';
 import { createPayment } from '../api/payments';
 import { confirmLessonStatusCorrection, prepareLessonStatusCorrection } from '../api/lesson-status-corrections';
 import { updateStudentProfile } from '../api/students';
+import type { FeedbackDraftTask } from '../contracts/feedback-draft';
 import {
   createFeedback,
   changeFeedbackStatus,
@@ -96,6 +97,7 @@ export function ConnectedWorkspace() {
     [teachingRuntimeAvailability],
   );
   const alive = useRef(true); const keys = useRef(new Map<string, string>());
+  const teacherIdRef = useRef(auth.teacherId); teacherIdRef.current = auth.teacherId;
   const generation = useRef(0);
   const needsRefresh = useRef(false);
   const toast = (text: string, kind: 'warn' | 'ok' = 'ok') => { if (alive.current) setNotice({ text, kind }); };
@@ -162,6 +164,15 @@ export function ConnectedWorkspace() {
     });
   }
   const retry = () => { if (!busyRef.current) void transaction(reload, false, true).catch((e: unknown) => setError(e instanceof Error ? e.message : '资料加载失败')); };
+  async function refreshFeedbacks() {
+    if (!alive.current || teacherIdRef.current !== auth.teacherId) return;
+    try { await reload(); }
+    catch { if (alive.current && teacherIdRef.current === auth.teacherId) setError('反馈最新资料加载失败，请刷新资料核对已保存草稿。'); }
+  }
+  async function draftOperation<T extends FeedbackDraftTask | { task: FeedbackDraftTask }>(work: () => Promise<T>): Promise<T> {
+    try { return await work(); }
+    finally { await refreshFeedbacks(); }
+  }
   if (!snapshot) return <main className="connected-load"><h1>教师工作室</h1>{error ? <><p role="alert">{error}</p><button className="button primary" onClick={retry} disabled={busy}>重新加载</button><button className="button secondary" onClick={() => void auth.logout()}>退出登录</button></> : <p role="status">正在加载你的工作资料…</p>}</main>;
   const actions: PreviewActions = {
     connected: true, data: snapshot.data, ui, setUi, open, close, toast,
@@ -174,10 +185,11 @@ export function ConnectedWorkspace() {
     saveStudentPrice: (id, unitPriceCents) => transaction(() => updateStudentProfile(auth.teacherId!, id, { expectedUpdatedAt: snapshotRef.current!.studentVersions[id], changes: { unitPriceCents } })).then(() => undefined),
     saveMemo: (text) => command('memos', { text }),
     toggleMemo: (id, done) => command('memo-status', { id, done, expectedUpdatedAt: snapshotRef.current!.memoVersions[id] }),
-    ...(typeof createFeedbackDraftTask === 'function' && { createFeedbackDraftTask: (input: Parameters<typeof createFeedbackDraftTask>[1]) => createFeedbackDraftTask(auth.teacherId!, input) }),
+    refreshFeedbacks,
+    ...(typeof createFeedbackDraftTask === 'function' && { createFeedbackDraftTask: (input: Parameters<typeof createFeedbackDraftTask>[1]) => draftOperation(() => createFeedbackDraftTask(auth.teacherId!, input)) }),
     ...(typeof listFeedbackDraftTasks === 'function' && { listFeedbackDraftTasks: async () => (await listFeedbackDraftTasks(auth.teacherId!)).items }),
     ...(typeof getFeedbackDraftTask === 'function' && { getFeedbackDraftTask: (taskId: string) => getFeedbackDraftTask(auth.teacherId!, taskId) }),
-    ...(typeof retryFeedbackDraftTask === 'function' && { retryFeedbackDraftTask: (taskId: string, input: Parameters<typeof retryFeedbackDraftTask>[2]) => retryFeedbackDraftTask(auth.teacherId!, taskId, input) }),
+    ...(typeof retryFeedbackDraftTask === 'function' && { retryFeedbackDraftTask: (taskId: string, input: Parameters<typeof retryFeedbackDraftTask>[2]) => draftOperation(() => retryFeedbackDraftTask(auth.teacherId!, taskId, input)) }),
     ...(typeof updateFeedbackDraftTask === 'function' && { updateFeedbackDraftTask: (taskId: string, input: Parameters<typeof updateFeedbackDraftTask>[2]) => updateFeedbackDraftTask(auth.teacherId!, taskId, input) }),
     viewFeedbackSnapshot: (feedbackId) => getFeedbackSnapshot(auth.teacherId!, feedbackId),
     viewFeedbackHistory: (feedbackId, page) => getFeedbackHistory(auth.teacherId!, feedbackId, page),

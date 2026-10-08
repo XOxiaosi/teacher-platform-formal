@@ -88,6 +88,8 @@ export interface CreateFeedbackInput {
   clientRequestId?: string;
   /** Durable generation task authority. When present, evidence is taken from the task. */
   generationTaskId?: string;
+  /** Internal CAS when persisting a generated draft; not a public form field. */
+  generationTaskVersion?: number;
 }
 
 export type FeedbackDraftTaskStatus = 'running' | 'succeeded' | 'failed' | 'evidence_changed' | 'uncertain' | 'saved';
@@ -165,6 +167,8 @@ export interface FeedbackDraftTaskData {
 export interface CreateFeedbackDraftTaskInput {
   teacherId: string;
   clientRequestId: string;
+  /** New teacher UI saves on completion; omitted for legacy two-stage tasks. */
+  autoSave?: boolean;
   studentId: string;
   lessonIds?: string[];
   recordIds?: string[];

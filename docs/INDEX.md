@@ -16,6 +16,17 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A16 六条界面反馈与草稿自动保存
+
+| 需求 | 实现入口 | 验收入口 |
+|---|---|---|
+| 助手圆角、半透明自动隐藏滚动条 | `connected/assistant/assistant.css`、`design-system/shell.css`；新增`use-scroll-visibility.ts`统一页面/侧栏/弹层滚动可见性，避免各页面重复计时 | `use-scroll-visibility.test.tsx`、Chrome/助手布局回归及实际滚动 |
+| 半高周历与紧凑排期表单 | `preview/SchedulePage.tsx`、`ScheduleForm.tsx`、`schedule.css` | schedule-entry/interactions及周历几何测试、浏览器字段可达性 |
+| 学生横向资料与关联重复规则 | `preview/Students.tsx`、`students-edit.css`；新增`RecurrenceRules.tsx`承接原日历规则组件 | `student-recurrence.test.tsx`、`students-ui-repair.test.tsx`、规则编辑/暂停回归 |
+| 生成后自动保存草稿、失败恢复 | `feedback-draft-task-service.ts`、`create-feedback.ts`、反馈路由与契约；`preview/FeedbackSettings.tsx`及ConnectedWorkspace反馈actions | 反馈任务幂等/隐私/保存失败回归、前端关闭与列表回读、既有状态流 |
+
+以上路径省略`packages/frontend/src/`或`packages/backend/src/features/feedback/`，精确变更与实际检查结果见唯一账本。
+
 ## A15-WARM 暖砂磨砂玻璃教师端
 
 | 范围 | 实现入口 | 验收入口 |

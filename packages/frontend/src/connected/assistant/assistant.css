@@ -220,7 +220,7 @@ html[data-input-modality="keyboard"] .assistant-task-detail summary > svg { tran
 .assistant-dashboard-students li a { color: var(--foreground); }
 .assistant-dashboard-students li span { font-size: 12px; }
 
-.studio-main-assistant > .assistant-workspace { width: 100%; min-height: 0; flex: 1; margin-top: 12px; overflow: hidden; }
+.studio-main-assistant > .assistant-workspace { width: calc(100% - 28px); min-height: 0; flex: 1; margin: 12px 14px 14px; overflow: hidden; border: 1px solid var(--glass-edge); border-radius: var(--radius-card); background: var(--card); box-shadow: var(--shadow-card); }
 @keyframes assistant-spin { to { transform: rotate(360deg); } }
 
 @supports (backdrop-filter: blur(1px)) {
@@ -228,6 +228,7 @@ html[data-input-modality="keyboard"] .assistant-task-detail summary > svg { tran
 }
 
 @media (max-width: 760px) {
+  .studio-main-assistant > .assistant-workspace { width: calc(100% - 16px); margin: 8px; }
   .assistant-topbar { min-height: 44px; flex-basis: 44px; padding-inline: 12px; }
   .assistant-topbar-actions button { padding-inline: 7px; }
   .assistant-conversation-heading { padding-inline: 14px; }

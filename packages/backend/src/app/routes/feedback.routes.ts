@@ -227,12 +227,15 @@ function parseCreateFeedbackBody(body: unknown): Result<
 }
 
 function parseDraftTaskBody(body: unknown, requireRequestId: boolean): Result<{
-  clientRequestId: string; studentId: string; lessonIds?: string[]; recordIds?: string[];
+  clientRequestId: string; studentId: string; lessonIds?: string[]; recordIds?: string[]; autoSave?: boolean;
   tone?: FeedbackDraftTone; classSize?: FeedbackClassSize; parentType?: FeedbackParentType; focus?: FeedbackFocus; title?: string; content?: string;
 }, CommonError> {
   const parsed = parseBody(body, { requireLessonIds: true }); if (!parsed.ok) return parsed;
   const record = isPlainObject(body) ? body : {};
   const clientRequestId = record.clientRequestId;
+  if (record.autoSave !== undefined && typeof record.autoSave !== 'boolean') {
+    return { ok: false, error: validationError('autoSave 必须是布尔值', 'autoSave') };
+  }
   if (requireRequestId && (typeof clientRequestId !== 'string' || !clientRequestId.trim() || clientRequestId.length > 128)) {
     return { ok: false, error: validationError('clientRequestId 必填且不超过 128 个字符', 'clientRequestId') };
   }
@@ -240,6 +243,7 @@ function parseDraftTaskBody(body: unknown, requireRequestId: boolean): Result<{
     return { ok: false, error: validationError(`${key} 必须是字符串`, key) };
   }
   return { ok: true, value: { ...parsed.value, clientRequestId: typeof clientRequestId === 'string' ? clientRequestId.trim() : '',
+    ...(typeof record.autoSave === 'boolean' ? { autoSave: record.autoSave } : {}),
     title: typeof record.title === 'string' ? record.title : undefined, content: typeof record.content === 'string' ? record.content : undefined } };
 }
 

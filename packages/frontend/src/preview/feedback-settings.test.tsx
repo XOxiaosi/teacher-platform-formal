@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +27,92 @@ function EvidenceHarness({ loadSnapshot }: { loadSnapshot: () => Promise<unknown
 }
 
 describe('feedback settings', () => {
+  it('requests automatic saving and closes on the saved receipt without another save or status change', async () => {
+    const saved = { ...generatedTask(), status: 'saved' as const, savedFeedbackId: 'feedback-saved', request: { studentId: 's2', autoSave: true }, draft: null, generation: null };
+    const create = vi.fn().mockResolvedValue({ task: saved, replayed: false });
+    const save = vi.fn(); const status = vi.fn(); const toast = vi.fn();
+    render(<Harness taskActions={{ createFeedbackDraftTask: create, saveFeedback: save, changeFeedbackStatus: status, toast }} />);
+    fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
+    fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
+    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', autoSave: true }));
+    expect(toast).toHaveBeenCalledWith('反馈已自动保存为草稿，尚未发送。');
+    expect(save).not.toHaveBeenCalled(); expect(status).not.toHaveBeenCalled();
+  });
+
+  it('locks the student while generating and an old completion cannot overwrite or close a newly opened form', async () => {
+    let complete!: (value: unknown) => void;
+    const create = vi.fn().mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+    render(<Harness taskActions={{ createFeedbackDraftTask: create }} />);
+    fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
+    fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
+    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    expect(screen.getByLabelText('选择学生')).toBeDisabled();
+    expect(screen.getByLabelText('正文')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
+    fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's1' } });
+    fireEvent.change(screen.getByLabelText('正文'), { target: { value: '另一名学生的手写正文' } });
+    await act(async () => complete({ task: { ...generatedTask(), status: 'saved', savedFeedbackId: 'saved-s2' }, replayed: false }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText('选择学生')).toHaveValue('s1');
+    expect(screen.getByLabelText('正文')).toHaveValue('另一名学生的手写正文');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('retries only persistence for an automatic generated task, including a process gap (retryable=%s)', async retryable => {
+    const task = { ...generatedTask(), retryable, request: { studentId: 's2', autoSave: true }, error: retryable ? { code: 'AUTOSAVE_FAILED', message: '保存失败，正文已保留' } : null };
+    const retry = vi.fn().mockResolvedValue({ task: { ...task, status: 'saved', savedFeedbackId: 'saved' }, replayed: false });
+    const create = vi.fn(); const save = vi.fn();
+    render(<Harness taskActions={{ listFeedbackDraftTasks: vi.fn().mockResolvedValue([task]), retryFeedbackDraftTask: retry, createFeedbackDraftTask: create, saveFeedback: save }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
+    expect(screen.getByLabelText('正文')).toHaveValue(task.draft!.content);
+    fireEvent.click(screen.getByRole('button', { name: '重试保存草稿' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(retry).toHaveBeenCalledWith(task.id, expect.objectContaining({ expectedVersion: task.version }));
+    expect(create).not.toHaveBeenCalled(); expect(save).not.toHaveBeenCalled();
+  });
+
+  it('reuses the generation request after a lost response instead of creating another model task', async () => {
+    const create = vi.fn().mockRejectedValueOnce(new Error('网络回执中断')).mockResolvedValueOnce({ task: generatedTask(), replayed: true });
+    render(<Harness taskActions={{ createFeedbackDraftTask: create }} />);
+    fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
+    fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
+    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    await screen.findByText('网络回执中断');
+    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create.mock.calls[0][0]).toEqual(create.mock.calls[1][0]);
+  });
+
+  it('keeps generated text locked while an edited draft is being retried for save', async () => {
+    const task = { ...generatedTask(), retryable: true, request: { studentId: 's2', autoSave: true } };
+    const update = vi.fn().mockResolvedValue({ ...task, version: 3 });
+    let finish!: (value: unknown) => void;
+    const retry = vi.fn().mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    render(<Harness taskActions={{ listFeedbackDraftTasks: vi.fn().mockResolvedValue([task]), updateFeedbackDraftTask: update, retryFeedbackDraftTask: retry }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
+    fireEvent.change(screen.getByLabelText('正文'), { target: { value: '教师的修改' } });
+    fireEvent.click(screen.getByRole('button', { name: '重试保存草稿' }));
+    await waitFor(() => expect(retry).toHaveBeenCalled());
+    expect(screen.getByLabelText('正文')).toBeDisabled();
+    expect(screen.getByLabelText('标题')).toBeDisabled();
+    await act(async () => finish({ task: { ...task, status: 'saved', savedFeedbackId: 'saved' }, replayed: false }));
+  });
+
+  it('keeps an automatic task locked when a replay returns the still-running receipt', async () => {
+    const running = { ...generatedTask(), status: 'running', request: { studentId: 's2', autoSave: true } };
+    render(<Harness taskActions={{ createFeedbackDraftTask: vi.fn().mockResolvedValue({ task: running, replayed: true }) }} />);
+    fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
+    fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
+    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    await screen.findByRole('status');
+    expect(screen.getByLabelText('正文')).toBeDisabled();
+    expect(screen.getByLabelText('标题')).toBeDisabled();
+    expect(screen.getByLabelText('选择学生')).toBeDisabled();
+  });
+
   it('hides the recovery panel when no unfinished task exists', async () => {
     const list = vi.fn().mockResolvedValue([]);
     render(<Harness taskActions={{ listFeedbackDraftTasks: list }} />);

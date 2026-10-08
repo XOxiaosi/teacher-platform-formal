@@ -10,7 +10,7 @@ describe('课程摘要信息密度', () => {
   it('短课程保持原有高度，不因摘要增加而挤压下节课', () => {
     const short = scheduleGeometry('14:00', '14:30');
     const next = scheduleGeometry('14:30', '15:00');
-    expect(short).toMatchObject({ compact: true, height: 31 });
+    expect(short).toMatchObject({ compact: true, height: 14 });
     expect(short.top + short.height).toBeLessThanOrEqual(next.top);
   });
 

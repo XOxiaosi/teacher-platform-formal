@@ -48,10 +48,10 @@ describe('isolated preview behaviors', () => {
     const short = scheduleGeometry('14:00', '14:30');
     const next = scheduleGeometry('14:30', '15:00');
     const late = scheduleGeometry('19:00', '20:30');
-    expect(short).toMatchObject({ top: 408, height: 31, compact: true });
-    expect(next.top).toBe(442);
+    expect(short).toMatchObject({ top: 204, height: 14, compact: true });
+    expect(next.top).toBe(221);
     expect(short.top + short.height).toBeLessThanOrEqual(next.top);
-    expect(late).toMatchObject({ top: 748, height: 99, compact: false });
+    expect(late).toMatchObject({ top: 374, height: 48, compact: false });
   });
 
   it('expands the visible clock for valid schedules outside the default day range', () => {
@@ -59,9 +59,9 @@ describe('isolated preview behaviors', () => {
       { id: 'early', day: '2026-09-08', start: '07:00', end: '07:30', location: 'A', participants: ['s1'], format: '一对一', note: '', status: '已排期' },
       { id: 'late', day: '2026-09-08', start: '21:00', end: '22:00', location: 'B', participants: ['s2'], format: '一对一', note: '', status: '已排期' },
     ]);
-    expect(range).toEqual({ firstHour: 7, lastHour: 22, height: 1020 });
+    expect(range).toEqual({ firstHour: 7, lastHour: 22, height: 510 });
     expect(scheduleGeometry('07:00', '07:30', range.firstHour)).toMatchObject({ top: 0, compact: true });
-    expect(scheduleGeometry('21:00', '22:00', range.firstHour)).toMatchObject({ top: 952, height: 65 });
+    expect(scheduleGeometry('21:00', '22:00', range.firstHour)).toMatchObject({ top: 476, height: 31 });
   });
 
   it('keeps feedback local and provides copy rather than sending', () => {

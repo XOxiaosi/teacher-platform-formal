@@ -7,6 +7,7 @@ import { dateAdd, scheduleConflict } from './recurrence';
 import { dateRangeLabel, scheduleDropProposal, SchedulesPage } from './SchedulePage';
 import { openScheduleRescheduleProposal, ScheduleDetails } from './ScheduleDetails';
 import { EditScheduleForm, NewScheduleForm } from './ScheduleForm';
+import { StudentRecurrenceRules } from './RecurrenceRules';
 
 function setup(data: DemoData = createDemoData()) {
   let opened: ReactNode = null;
@@ -30,13 +31,28 @@ function dispatchDrag(node: Element, type: 'dragstart' | 'dragover' | 'drop' | '
 }
 
 describe('日程交互修复', () => {
+  it.each([
+    [0, '08:00', '09:30'],
+    [8.5, '08:15', '09:45'],
+    [17, '08:30', '10:00'],
+    [25.5, '08:45', '10:15'],
+    [34, '09:00', '10:30'],
+    [76.5, '10:15', '11:45'],
+  ])('紧凑周历的偏移 %s 像素按 15 分钟对齐，并排除列的屏幕偏移', (offset, start, end) => {
+    const item = { ...createDemoData().schedules[1], start: '14:00', end: '15:30' };
+    expect(scheduleDropProposal(item, '2026-09-25', 120 + offset, 120, 8)).toEqual(expect.objectContaining({
+      day: '2026-09-25', start, end,
+    }));
+    expect(item).toMatchObject({ start: '14:00', end: '15:30' });
+  });
+
   it('周历拖动按 15 分钟生成跨日提案并保持原时长，禁止跨午夜', () => {
     const data = createDemoData();
     const item = { ...data.schedules[1], start: '09:00', end: '10:30' };
-    expect(scheduleDropProposal(item, '2026-09-25', 153, 0, 8)).toEqual(expect.objectContaining({
+    expect(scheduleDropProposal(item, '2026-09-25', 76.5, 0, 8)).toEqual(expect.objectContaining({
       day: '2026-09-25', start: '10:15', end: '11:45',
     }));
-    expect(scheduleDropProposal({ ...item, start: '23:00', end: '24:00' }, '2026-09-25', 1054, 0, 8)).toBeNull();
+    expect(scheduleDropProposal({ ...item, start: '23:00', end: '24:00' }, '2026-09-25', 527, 0, 8)).toBeNull();
   });
 
   it('真实周历拖放只打开本地提案，不改原数据；随后 click 不会覆盖提案', () => {
@@ -51,9 +67,9 @@ describe('日程交互修复', () => {
     for (const column of container.querySelectorAll<HTMLElement>('.week-column')) Object.defineProperty(column, 'getBoundingClientRect', { configurable: true, value: () => ({ top: 0 }) });
     const transfer = dragTransfer();
     dispatchDrag(source, 'dragstart', transfer);
-    dispatchDrag(target, 'dragover', transfer, 153);
+    dispatchDrag(target, 'dragover', transfer, 76.5);
     expect(target).toHaveClass('is-drop-target');
-    dispatchDrag(target, 'drop', transfer, 153);
+    dispatchDrag(target, 'drop', transfer, 76.5);
     dispatchDrag(source, 'dragend', transfer);
     expect(actions.open).toHaveBeenCalledTimes(1);
     expect(actions.open).toHaveBeenCalledWith('调整本次排期', expect.anything());
@@ -76,8 +92,8 @@ describe('日程交互修复', () => {
     for (const column of columns) Object.defineProperty(column, 'getBoundingClientRect', { configurable: true, value: () => ({ top: 0 }) });
     const transfer = dragTransfer();
     dispatchDrag(source, 'dragstart', transfer);
-    dispatchDrag(columns[2], 'dragover', transfer, 153);
-    dispatchDrag(columns[2], 'drop', transfer, 153);
+    dispatchDrag(columns[2], 'dragover', transfer, 76.5);
+    dispatchDrag(columns[2], 'drop', transfer, 76.5);
     expect(actions.open).not.toHaveBeenCalled();
     expect(actions.toast).toHaveBeenCalledWith('目标时段与现有排期冲突，原安排未改变。', 'warn');
     dispatchDrag(source, 'dragstart', transfer);
@@ -265,9 +281,25 @@ describe('日程交互修复', () => {
     expect(item).not.toHaveTextContent('不应显示');
   });
 
+  it('压缩后的一小时课程保留紧凑周历块及完整短课摘要，日历不再列出重复规则', () => {
+    const data = createDemoData();
+    const item: Schedule = { ...data.schedules[0], id: 'one-hour', start: '08:00', end: '09:00', participants: ['s1'], location: '一小时教室', status: '已排期' };
+    const { actions } = setup({ ...data, businessDate: item.day, schedules: [item], recurrenceRules: [] });
+    actions.ui = { 'schedule.view': 'week' };
+    const { container } = render(<SchedulesPage actions={actions} />);
+    const block = container.querySelector('.week-item');
+    expect(block).toHaveStyle({ top: '0px', height: '31px' });
+    expect(block).toHaveClass('compact');
+    expect(block).toHaveTextContent('08:00–09:00');
+    expect(block).toHaveTextContent('待上课');
+    expect(container.querySelector('.short-schedule-card')).toHaveTextContent('一小时教室');
+    expect(container.querySelector('.short-schedule-card')).toHaveTextContent('李雨桐');
+    expect(screen.queryByRole('heading', { name: '重复规则' })).not.toBeInTheDocument();
+  });
+
   it('重复规则摘要显示对象，详情允许查看名单和编辑', () => {
     const { actions, dialog } = setup();
-    render(<SchedulesPage actions={actions} />);
+    render(<StudentRecurrenceRules actions={actions} studentId="s2" />);
     const summary = screen.getByRole('button', { name: /每周 一、三.*小班 · 2 人.*工作室 B/ });
     expect(summary).not.toHaveTextContent('王浩然');
     fireEvent.click(summary);
@@ -283,7 +315,7 @@ describe('日程交互修复', () => {
     const data = createDemoData();
     const paused = { ...data.recurrenceRules[0], id: 'rr-paused', enabled: false };
     const { actions } = setup({ ...data, recurrenceRules: [...data.recurrenceRules, paused] });
-    render(<SchedulesPage actions={actions} />);
+    render(<StudentRecurrenceRules actions={actions} studentId="s2" />);
     fireEvent.click(screen.getByRole('button', { name: '启用规则' }));
     expect(actions.toast).toHaveBeenCalledWith('启用会与未来排期冲突，规则仍保持暂停。', 'warn');
     expect(actions.setRuleEnabled).not.toHaveBeenCalled();

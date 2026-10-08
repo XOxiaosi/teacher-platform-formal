@@ -28,6 +28,16 @@ const task = { id: 'task-1', studentId: 'student-1', status: 'succeeded', versio
   request: {}, draft: { title: '标题', content: '正文' }, generation: null, error: null, savedFeedbackId: null, createdAt: new Date(), updatedAt: new Date() };
 
 describe('feedback draft task HTTP routes', () => {
+  it('forwards the explicit automatic draft save choice and rejects non-boolean values', async () => {
+    const deps = dependencies();
+    (deps.feedbackDraftTasks.create as ReturnType<typeof vi.fn>).mockResolvedValue(ok({ task, replayed: false }));
+    const body = { clientRequestId: 'auto-route', studentId: 'student-1', autoSave: true };
+    expect((await invoke(deps, '/feedback/draft-tasks', 'post', { teacherId: 'teacher-a', body })).statusCode).toBe(201);
+    expect(deps.feedbackDraftTasks.create).toHaveBeenCalledWith(expect.objectContaining({ teacherId: 'teacher-a', autoSave: true }));
+    expect((await invoke(deps, '/feedback/draft-tasks', 'post', { teacherId: 'teacher-a', body: { ...body, autoSave: 'true' } })).statusCode).toBe(400);
+    expect(deps.feedbackDraftTasks.create).toHaveBeenCalledTimes(1);
+  });
+
   it('旧同步生成入口已退出，不会绕过持久化草稿任务', async () => {
     const deps = dependencies();
     const app = express();
