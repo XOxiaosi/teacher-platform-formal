@@ -88,4 +88,27 @@ describe('single intake grade clarification preserves the teacher request', () =
     expect(policy.intakeAuthorization).toBeUndefined();
     expect(policy.autoSaveWrites).toBeUndefined();
   });
+  const operationRequests = ['写入一下', '保存一下', '帮我写入吧', '你帮我保存一下吧', '执行一下', '继续处理', '重新准备完整确认卡', '保存一下，已保存的不要重复', '先核对保存结果，帮我写入吧'];
+  it.each(operationRequests)('uses the same bounded operation intent for a grade answer and a later retry: %s', operation => {
+    const history = [user(root), user('年级先不写'), user('他是高一的，你帮我写入吧'), assistant('本轮没有建档能力，尚未保存')];
+    const retry = assessTeachingRequest(operation, history);
+    expect(retry.intakeAuthorization).toEqual(expected);
+    expect(retry.writes).toEqual(['students.intake.prepare']);
+    expect(retry.autoSaveWrites).toBeUndefined();
+    expect(assessTeachingRequest('帮我保存一下', [...history, user(operation)]).intakeAuthorization).toEqual(expected);
+    expect(assessTeachingRequest(`他是高一的，${operation}`, [user(root)]).intakeAuthorization).toEqual(expected);
+  });
+  it.each([...operationRequests, '写入一下？', '保存一下吗', '能不能保存一下', '你能不能保存一下', '能保存一下吗', '你可不可以先保存一下', '不要保存一下', '别真的写入', '保存一下，不要实际保存', '先不要保存', '家长说：写入一下', '“写入一下”'])('never discovers a broad write catalogue for an unbound operational reply: %s', operation => {
+    expect(assessTeachingRequest(operation).writes).toEqual([]);
+    expect(assessTeachingRequest(operation, [user(root), user('高一'), user('取消刚才操作')]).writes).toEqual([]);
+  });
+  it.each(['取消刚才操作', '我这周有什么课', '新增学生李小明，高二', '家长说：写入一下'])('does not revive intake after a later user barrier: %s', barrier => {
+    const history = [user(root), user('高一'), user(barrier)];
+    expect(assessTeachingRequest('写入一下', history).intakeAuthorization).toBeUndefined();
+    expect(assessTeachingRequest('写入一下', history).writes).toEqual([]);
+  });
+  it.each(['写入一下？', '保存一下吗', '能不能保存一下', '不要写入', '家长说：写入一下', '“写入一下”', '写入一下，给李小明新增课程', '写入一下，然后登记缴费'])('does not inherit intake from a modified operation request: %s', operation => {
+    const history = [user(root), user('年级先不写'), user('他是高一的，你帮我写入吧')];
+    expect(assessTeachingRequest(operation, history).intakeAuthorization).toBeUndefined();
+  });
 });

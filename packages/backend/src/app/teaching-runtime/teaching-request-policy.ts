@@ -1,7 +1,7 @@
 import { permitsImmediateSave } from './teaching-auto-save-intent.js';
 /** Current-turn scope. History supplies facts, never permission to revive old writes. */
 import { isTeachingProposal, teachingProposalNames, type TeachingCapabilityDomain } from './teaching-capabilities.js';
-import { assessCompositeStudentIntake, deferredSingleIntakeGrade, isIntakeExplanationQuestion, missingSingleIntakeGrade, unresolvedSingleIntakeGradeReply, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
+import { assessCompositeStudentIntake, deferredSingleIntakeGrade, isIntakeExplanationQuestion, isIntakeOperationReply, missingSingleIntakeGrade, unresolvedSingleIntakeGradeReply, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 export interface ExplicitStudentCreateDetails { name: string; grade: string }
@@ -159,6 +159,9 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   }
   if (composite) return { reply: null, writes: ['students.intake.prepare'],
     intakeAuthorization: { students: composite.students, writes: composite.writes } };
+  // A subject-free save/retry cannot discover unrelated business writes when
+  // there is no uninterrupted user-authored intake to bind it to.
+  if (isIntakeOperationReply(current)) return { reply: null, writes: [] };
   if (unresolvedSingleIntakeGradeReply(current, history)) return { reply: null, writes: [] };
   // An unbound, subject-free intake retry cannot degrade into a scheduling-only
   // catalogue after a cancelled, unrelated or untrusted historical request.

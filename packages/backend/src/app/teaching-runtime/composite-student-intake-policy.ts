@@ -30,9 +30,35 @@ const SAME_INTAKE_RETRY = /^(?:(?:请|麻烦|帮我)\s*)?(?:(?:把)?(?:前面|�
 const SAME_INTAKE_RESTART = /^(?:(?:请|麻烦|帮我)\s*)?(?:继续|重新)?建档(?:并|和|、|然后)?排课$/u;
 const SAVED_REPEAT_GUARD = /^(?:请)?已(?:经)?(?:保存|完成|确认|处理|登记|写入)的(?:请)?(?:不要|不用|无需|别)重复(?:保存|写入|执行|处理|登记|扣课)?$/u;
 const VERIFY_SAVED = /^(?:(?:请|先|帮我)\s*){0,2}(?:查询|查看|核对|读取)(?:一下)?(?:正式|实际|当前|已保存的|已完成的)?(?:结果|保存结果|确认结果|记录|课时余额)$/u;
+// One grammar for an operational clause, whether it accompanies a missing
+// fact or arrives as a later message. This only renews proposal preparation.
+const INTAKE_OPERATION = /^(?:(?:你|请|麻烦|现在|直接|就|帮我|替我|给我|继续|重新|再)\s*){0,6}(?:写入|保存|执行|处理|办理|(?:生成|准备|整理)(?:完整)?确认卡|建档(?:并|和|然后)?排课)(?:一下|一次|一遍)?(?:吧)?$/u;
 
 function continuationClauses(message: string): string[] {
   return message.split(/[，,。；;！!\n]/u).map(value => value.trim()).filter(Boolean);
+}
+
+function operationClauses(message: string): string[] {
+  const clauses = continuationClauses(message).filter(value => !SAVED_REPEAT_GUARD.test(value));
+  return clauses.some(value => INTAKE_OPERATION.test(value)) ? clauses.filter(value => !VERIFY_SAVED.test(value)) : clauses;
+}
+
+export function isIntakeOperationRequest(message: string): boolean {
+  if (QUESTION.test(message) || SOURCE.test(message) || message.match(QUOTED)) return false;
+  const clauses = operationClauses(message);
+  return clauses.length > 0 && clauses.every(value => INTAKE_OPERATION.test(value));
+}
+
+/** Recognize the same subject-free reply even when it is quoted, questioned or
+ * denied. Normalization here can ONLY close discovery, never supply authority. */
+export function isIntakeOperationReply(message: string): boolean {
+  if (isIntakeOperationRequest(message)) return true;
+  const unquoted = message.replace(QUOTED, value => value.startsWith('>') ? value.slice(1).trim() : value.slice(1, -1));
+  const normalized = continuationClauses(unquoted).map(value => value
+    .replace(/^(?:家长|学生|老师|同事|朋友|对方|别人)(?:说|要求|建议|让我|叫我)\s*[:：]?\s*/u, '')
+    .replace(/^(?:(?:你|请|麻烦|能不能|可不可以|是否可以|是不是可以|能否|可否|是否|可以|能|不要|不用|无需|别|先不要|暂时不要|先不|暂不|不许|不准|不|先|暂时|实际|真的)\s*){1,6}/u, '')
+    .replace(/(?:吗|么)?[？?]*$/u, '').trim()).join('，');
+  return isIntakeOperationRequest(normalized);
 }
 
 const ORDINAL = /(?:第)?(10|[1-9]|十|九|八|七|六|五|四|三|二|两|一)(?:个|名|位|人|学生)/gu;
@@ -225,10 +251,9 @@ function completeSingleIntakeGrade(message: string, history: readonly Turn[]): {
   if (!student || QUESTION.test(message) || SOURCE.test(message) || message.match(QUOTED)) return null;
   // Names admitted above contain only Han/letters/middle-dot, never regex syntax.
   const gradeClause = new RegExp(`^(?:(?:${student.name}|他|她)(?:的年级)?|年级)?\\s*(?:是|读|为)?\\s*(${SINGLE_GRADE.source})\\s*(?:的)?$`, 'u');
-  const requestClause = /^(?:(?:你|请|麻烦|现在|直接|就|帮我|替我|给我)\s*){0,4}(?:写入|保存|(?:生成|准备)(?:完整)?确认卡|建档(?:并|和|然后)?排课)(?:吧|一下)?$/u;
-  const clauses = continuationClauses(message);
+  const clauses = operationClauses(message);
   const answers = clauses.map(clause => gradeClause.exec(clause)).filter(answer => answer !== null);
-  if (answers.length !== 1 || !clauses.every(clause => gradeClause.test(clause) || requestClause.test(clause))) return null;
+  if (answers.length !== 1 || !clauses.every(clause => gradeClause.test(clause) || INTAKE_OPERATION.test(clause))) return null;
   // Deferral is not an operation grant; only the original root and the explicit
   // grade answer reach scope(). A request to save still prepares a review card.
   return { students: [{ name: student.name, grade: answers[0]![1]! }], messages: [student.message, message] };
@@ -274,6 +299,7 @@ function parseStudents(message: string): CompositeStudentIntakePolicy['students'
 }
 
 function followup(message: string, students: CompositeStudentIntakePolicy['students']): boolean {
+  if (isIntakeOperationRequest(message)) return true;
   const text = followupText(message);
   if (!text) return false;
   if (CONTINUE.test(text) || continuationClauses(text).some(value => SAME_INTAKE_CONTINUE.test(value) || SAME_INTAKE_RETRY.test(value) || SAME_INTAKE_RESTART.test(value))) return true;
@@ -334,7 +360,8 @@ export function assessCompositeStudentIntake(message: string, history: readonly 
   const completed = completeSingleIntakeGrade(message, prior);
   if (completed) return scope(completed.students, completed.messages, 'continuation');
   const intervening: string[] = [];
-  const explicitRestart = continuationClauses(message).some(value => SAME_INTAKE_RETRY.test(value) || SAME_INTAKE_RESTART.test(value) || SAME_INTAKE_CONTINUE.test(value));
+  const explicitRestart = isIntakeOperationRequest(message)
+    || continuationClauses(message).some(value => SAME_INTAKE_RETRY.test(value) || SAME_INTAKE_RESTART.test(value) || SAME_INTAKE_CONTINUE.test(value));
   const userTurns = prior.filter(turn => turn.role === 'user');
   for (let index = userTurns.length - 1; index >= 0; index -= 1) {
     const turn = userTurns[index]!;
