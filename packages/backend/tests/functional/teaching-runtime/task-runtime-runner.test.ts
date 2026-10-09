@@ -55,6 +55,23 @@ async function continueTask(
 }
 
 describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
+  it('asks for a missing student grade locally and leaves the task waiting for input', async () => {
+    const value = await received('添加一个学生名字叫陈知行，每周天早上8点到10点上课');
+    const driver = createSyntheticTeachingRuntime({ actions: [{ type: 'reply', content: '不得调用模型' }] });
+    const run = vi.spyOn(driver, 'run');
+    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver });
+    expect(await runner.run({ teacherId: TEACHER, taskId: value.taskId })).toMatchObject({ ok: true, value: { status: 'waiting_input' } });
+    expect(run).not.toHaveBeenCalled();
+    const task = await prisma.taskRuntime.findUniqueOrThrow({ where: { id: value.taskId } });
+    expect(task.status).toBe('waiting_input');
+    const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: value.executionId } });
+    expect(cipher.tryDecrypt(execution.reply!)).toContain('陈知行的年级');
+    expect(await prisma.conversationTurn.count({ where: { taskId: value.taskId, role: 'assistant' } })).toBe(1);
+    expect(await prisma.stepReceipt.count({ where: { executionId: value.executionId } })).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId: TEACHER } })).toBe(0);
+    expect(await prisma.student.count({ where: { teacherId: TEACHER } })).toBe(0);
+    expect(await prisma.recurrenceRule.count({ where: { teacherId: TEACHER } })).toBe(0);
+  });
   it('answers a new unsupported request locally despite prior teaching work, with no model or tools', async () => {
     const value = await received('补录合成学生之前两次课');
     const old = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver: createSyntheticTeachingRuntime({ actions: [{ type: 'pause' }] }) });

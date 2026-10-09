@@ -398,9 +398,10 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           }
           await monitor.stop();
           if (monitor.lost) return err(internalError('教学任务租约已丢失'));
+          const status = policy.replyStatus ?? 'succeeded';
           const finished = await options.tasks.finish({ ...claimed.lease, executionId: claimed.executionId,
-            status: 'succeeded', reply: policy.reply });
-          return finished.ok ? ok({ status: 'succeeded', executionId: claimed.executionId }) : err(finished.error);
+            status, reply: policy.reply });
+          return finished.ok ? ok({ status, executionId: claimed.executionId }) : err(finished.error);
         }
         const teacherServiceQueries = options.teacherServiceQueries?.();
         const registry = createTeachingRegistry(getClient,

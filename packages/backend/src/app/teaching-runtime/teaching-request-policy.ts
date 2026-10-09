@@ -1,13 +1,14 @@
 import { permitsImmediateSave } from './teaching-auto-save-intent.js';
 /** Current-turn scope. History supplies facts, never permission to revive old writes. */
 import { isTeachingProposal, teachingProposalNames, type TeachingCapabilityDomain } from './teaching-capabilities.js';
-import { assessCompositeStudentIntake, isIntakeExplanationQuestion, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
+import { assessCompositeStudentIntake, isIntakeExplanationQuestion, missingSingleIntakeGrade, unresolvedSingleIntakeGradeReply, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 export interface ExplicitStudentCreateDetails { name: string; grade: string }
 export interface TeachingRequestPolicy {
   explicitWrites?: readonly string[];
   reply: string | null;
+  replyStatus?: 'waiting_input';
   writes: readonly string[];
   /** Explicit positive write intent only; catalogue discovery never authorizes a save. */
   autoSaveWrites?: readonly string[];
@@ -73,7 +74,7 @@ export function extractExplicitStudentCreateDetails(message: string): ExplicitSt
     .replace(/[，,、；;。:：\s]*年级\s*(?:是)?\s*[:：]?\s*$/u, '')
     .replace(/^[，,、；;。:：\s]+|[，,、；;。:：\s]+$/gu, '')
     .trim();
-  const rawName = /^(?:(?:学生|同学|新生)\s*)?(?:(?:姓名|名字)\s*(?:是)?\s*[:：]?\s*|叫\s*[:：]?\s*)?([\p{Script=Han}·]{2,8})$/u.exec(nameText)?.[1];
+  const rawName = /^(?:(?:学生|同学|新生)\s*)?(?:(?:姓名|名字)\s*(?:是|叫|为)?\s*[:：]?\s*|叫\s*[:：]?\s*)?([\p{Script=Han}·]{2,8})$/u.exec(nameText)?.[1];
   if (!rawName || PLACEHOLDER_STUDENT_NAMES.has(rawName)) return null;
   return { name: rawName, grade: grade[0] };
 }
@@ -133,13 +134,17 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   // catalogue merely because it also contains a student or lesson keyword.
   if (nonExecutingAttendance(current)) return { reply: null, writes: [] };
   if (CANCEL_TASK.test(current)) return { reply: null, writes: [] };
+  const missingGrade = missingSingleIntakeGrade(current);
+  if (missingGrade) return { reply: `还缺${missingGrade}的年级，请补充。已保留这次建档与课程安排要求，尚未新增学生或排课。`,
+    replyStatus: 'waiting_input', writes: [] };
   let composite = assessCompositeStudentIntake(current, history);
   if (composite?.source === 'continuation') {
     const priorMessages = [...history];
     if (priorMessages.at(-1)?.role === 'user' && priorMessages.at(-1)?.content === message) priorMessages.pop();
     const recentUsers = priorMessages.filter(turn => turn.role === 'user');
     let rootIndex = recentUsers.length - 1;
-    while (rootIndex >= 0 && assessCompositeStudentIntake(recentUsers[rootIndex]!.content)?.source !== 'current') rootIndex -= 1;
+    while (rootIndex >= 0 && assessCompositeStudentIntake(recentUsers[rootIndex]!.content)?.source !== 'current'
+      && !missingSingleIntakeGrade(recentUsers[rootIndex]!.content)) rootIndex -= 1;
     const originalIntake = rootIndex < 0 ? null : assessCompositeStudentIntake(recentUsers[rootIndex]!.content);
     // A new attendance goal must not revive creation/scheduling from the old
     // intake. Date answers can still complete an intake that already included
@@ -151,6 +156,7 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   }
   if (composite) return { reply: null, writes: ['students.intake.prepare'],
     intakeAuthorization: { students: composite.students, writes: composite.writes } };
+  if (unresolvedSingleIntakeGradeReply(current, history)) return { reply: null, writes: [] };
   // An unbound, subject-free intake retry cannot degrade into a scheduling-only
   // catalogue after a cancelled, unrelated or untrusted historical request.
   if (/^(?:(?:请|麻烦|帮我)\s*)?(?:继续|重新)?建档(?:并|和|、|然后)?排课(?:吗|么)?[。！!？?\s]*$/u.test(current)) return { reply: null, writes: [] };

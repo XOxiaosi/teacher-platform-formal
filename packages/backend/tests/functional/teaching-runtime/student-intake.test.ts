@@ -63,6 +63,44 @@ async function setup(authorization: StudentIntakeAuthorization | undefined = gra
 }
 
 describe('one atomic student intake confirmation', () => {
+  it('carries a missing-grade reply into one Sunday student-intake card without saving before confirmation', async () => {
+    const original = '添加一个学生名字叫陈知行，每周天早上8点到10点上课';
+    const clarification = assessTeachingRequest(original);
+    expect(clarification.reply).toContain('陈知行的年级');
+    expect(clarification.reply).not.toMatch(/工具|权限|能力|不支持/);
+    expect(clarification.writes).toEqual([]);
+    expect(clarification.intakeAuthorization).toBeUndefined();
+    const history = [{ role: 'user' as const, content: original }, { role: 'assistant' as const, content: clarification.reply! }];
+    const policy = assessTeachingRequest('高一', history);
+    expect(policy.writes).toEqual(['students.intake.prepare']);
+    expect(policy.autoSaveWrites).toBeUndefined();
+    expect(policy.intakeAuthorization).toEqual({ students: [{ name: '陈知行', grade: '高一' }],
+      writes: ['students.create.prepare', 'scheduling.prepare'] });
+    const s = await setup(policy.intakeAuthorization!, true);
+    expect(await s.counts()).toEqual(Array(10).fill(0));
+    const names = scopedTeachingTools(s.registry.list().map(tool => tool.name), policy);
+    expect(names).toContain('students.intake.prepare'); expect(names).not.toContain('scheduling.prepare');
+    const host = parseHostRequest({ sessionId: 'synthetic-grade', executionId: 'synthetic-grade-execution', sessionRoot: process.cwd(), resume: false,
+      message: '高一', history, model: 'synthetic-only', budget: { model: 'synthetic-only', version: 1, maxInputTokens: 50000, maxOutputTokens: 1000 },
+      tools: s.registry.list().filter(tool => names.includes(tool.name)) });
+    expect(host.tools.map(tool => tool.name)).toContain('students.intake.prepare');
+    const proposal = { students: [{ key: 'first', name: '陈知行', grade: '高一' }],
+      weeklySchedule: { weekdays: [7], start: '08:00', end: '10:00', startDate: '2099-09-06', participants: ['first'], format: '一对一' } };
+    const input = await s.preparedInput(proposal);
+    expect(await s.counts()).toEqual(Array(10).fill(0));
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    const pending = await prisma.pendingAction.findUniqueOrThrow({ where: { id: input.pendingActionId } });
+    expect(decryptFieldValue(cipher, pending.afterSummary)).toContain('陈知行');
+    const saved = await s.confirm().confirm(input); expect(saved.ok, JSON.stringify(saved)).toBe(true);
+    const students = await prisma.student.findMany({ where: { teacherId: s.teacherId } });
+    expect(students).toHaveLength(1); expect(students[0]).toMatchObject({ name: '陈知行', grade: '高一' });
+    const rules = await prisma.recurrenceRule.findMany({ where: { teacherId: s.teacherId }, include: { participants: true } });
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatchObject({ weekdays: [7], startTime: '08:00', endTime: '10:00', classFormat: 'one_to_one', enabled: true });
+    expect(rules[0]!.participants.map(row => row.studentId)).toEqual([students[0]!.id]);
+    const counts = await s.counts(); expect(await s.confirm().confirm(input)).toEqual(saved); expect(await s.counts()).toEqual(counts);
+    expect(await s.prepare(proposal)).toMatchObject({ ok: true, value: { status: 'already_saved', saved: true } });
+  });
   it('carries the exact ordinal-student request through explanation, scoped host, atomic card confirmation and replay', async () => {
     const original = '添加第一个学生，测试生，每周日上午十到十二上课，高三学生。';
     const explanation = '刚才为什么没有直接生成确认卡，是平台限制吗';

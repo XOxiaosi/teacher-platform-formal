@@ -161,6 +161,57 @@ function activeText(message: string): string {
     .map(value => value.trim()).filter(value => value && !DENIAL.test(value) && !READ.test(value) && !SOURCE.test(value)).join('，');
 }
 
+function parseSingleStudent(message: string): { name: string; grade?: string } | null {
+  // Do not strip a later revocation and then retain the earlier creation grant.
+  const revoked = /算了|不做了|取消|停止|(?:不要|不用|无需|别|不再|先不|暂时不|不许|不准).{0,8}(?:建档|新增|新建|添加|创建|登记|排课|排期|安排|上课)/u.test(message);
+  if (revoked || QUESTION.test(message) || NON_EXECUTING.test(message) || SOURCE.test(message) || message.match(QUOTED)) return null;
+  const text = activeText(message);
+  const single = SINGLE_COMMAND.exec(text);
+  if (!single || !(PAYMENT.test(text) || SCHEDULE.test(text) || HISTORY.test(text))) return null;
+  const rest = text.slice(single[0].length);
+  const grade = SINGLE_GRADE.exec(rest);
+  if ([...rest.matchAll(new RegExp(SINGLE_GRADE.source, 'gu'))].length > 1) return null;
+  const beforeGrade = (grade ? rest.slice(0, grade.index) : rest).replace(/年级\s*(?:是)?\s*[:：]?\s*$/u, '')
+    .split(/[，,；;\n]/u).map(value => value.trim()).filter(Boolean);
+  if (beforeGrade.slice(1).some(clause => !SCHEDULE.test(clause) || NEW_TOPIC.test(clause))) return null;
+  const name = beforeGrade[0]?.trim()
+    .replace(/[，,、\s]*(?:年级\s*(?:是)?\s*[:：]?)?\s*$/u, '')
+    .replace(/^(?:(?:姓名|名字)\s*(?:是|叫|为)?\s*[:：]?|叫)\s*/u, '').trim() ?? '';
+  if (!/^[\p{Script=Han}A-Za-z·]{1,24}$/u.test(name) || UNCERTAIN_NAME.test(name)) return null;
+  return { name, ...(grade ? { grade: grade[0] } : {}) };
+}
+
+/** Missing facts are clarification, never evidence that the platform lacks tools. */
+export function missingSingleIntakeGrade(message: string): string | null {
+  const student = parseSingleStudent(message);
+  return student && !student.grade ? student.name : null;
+}
+
+/** A rejected answer to a missing-grade prompt cannot fall through to broad
+ * proposal discovery. A new explicit goal still follows its own normal policy. */
+export function unresolvedSingleIntakeGradeReply(message: string, history: readonly Turn[]): boolean {
+  const prior = [...history];
+  if (prior.at(-1)?.role === 'user' && prior.at(-1)?.content === message) prior.pop();
+  const previous = prior.reverse().find(turn => turn.role === 'user');
+  if (!previous || !missingSingleIntakeGrade(previous.content) || !SINGLE_GRADE.test(message)) return false;
+  return !/^(?:(?:请|帮我|麻烦|我想|我要)\s*)?(?:新增|新建|添加|创建|登记|记录|修改|更新|更正|给|为|排课|安排|查询|查看)/u.test(message.trim());
+}
+
+function completeSingleIntakeGrade(message: string, history: readonly Turn[]): {
+  students: CompositeStudentIntakePolicy['students']; messages: string[];
+} | null {
+  // Only the immediately preceding user goal supplies authority. Assistant
+  // suggestions and any intervening cancellation/query/new goal cannot do so.
+  const previous = [...history].reverse().find(turn => turn.role === 'user');
+  if (!previous) return null;
+  const student = parseSingleStudent(previous.content);
+  if (!student || student.grade) return null;
+  // Names admitted above contain only Han/letters/middle-dot, never regex syntax.
+  const answer = new RegExp(`^(?:(?:${student.name}|他|她)(?:的年级)?|年级)?\\s*(?:是|读|为)?\\s*(${SINGLE_GRADE.source})\\s*[。！!]?\\s*$`, 'u').exec(message.trim());
+  if (!answer) return null;
+  return { students: [{ name: student.name, grade: answer[1]! }], messages: [previous.content, message] };
+}
+
 function parseStudents(message: string): CompositeStudentIntakePolicy['students'] | null {
   // A source prefix governs the following clauses too; stripping just that
   // prefix must never promote a forwarded command into teacher authority.
@@ -168,22 +219,8 @@ function parseStudents(message: string): CompositeStudentIntakePolicy['students'
   const text = activeText(message);
   const command = COMMAND.exec(text);
   if (!command) {
-    const single = SINGLE_COMMAND.exec(text);
-    if (!single || !(PAYMENT.test(text) || SCHEDULE.test(text) || HISTORY.test(text))) return null;
-    const rest = text.slice(single[0].length);
-    const grade = SINGLE_GRADE.exec(rest);
-    if (!grade) return null;
-    if ([...rest.matchAll(new RegExp(SINGLE_GRADE.source, 'gu'))].length !== 1) return null;
-    const beforeGrade = rest.slice(0, grade.index).replace(/年级\s*(?:是)?\s*[:：]?\s*$/u, '')
-      .split(/[，,；;\n]/u).map(value => value.trim()).filter(Boolean);
-    if (beforeGrade.slice(1).some(clause => !SCHEDULE.test(clause) || NEW_TOPIC.test(clause))) return null;
-    // A name is the first bounded clause, while grade/timetable may follow in
-    // either order. Never consume timetable prose as part of the student name.
-    const name = beforeGrade[0]?.trim()
-      .replace(/[，,、\s]*(?:年级\s*(?:是)?\s*[:：]?)?\s*$/u, '')
-      .replace(/^(?:叫|姓名\s*[:：]?)\s*/u, '').trim() ?? '';
-    if (!/^[\p{Script=Han}A-Za-z·]{1,24}$/u.test(name) || UNCERTAIN_NAME.test(name)) return null;
-    return [{ name, grade: grade[0] }];
+    const single = parseSingleStudent(message);
+    return single?.grade ? [{ name: single.name, grade: single.grade }] : null;
   }
   const rest = text.slice(command[0].length);
   const count = Number(command[1]) || ({ 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[command[1]!];
@@ -272,18 +309,23 @@ export function assessCompositeStudentIntake(message: string, history: readonly 
   if (current) return scope(current, [message], 'current');
   const prior = [...history];
   if (prior.at(-1)?.role === 'user' && prior.at(-1)?.content === message) prior.pop();
+  const completed = completeSingleIntakeGrade(message, prior);
+  if (completed) return scope(completed.students, completed.messages, 'continuation');
   const intervening: string[] = [];
   const explicitRestart = continuationClauses(message).some(value => SAME_INTAKE_RETRY.test(value) || SAME_INTAKE_RESTART.test(value) || SAME_INTAKE_CONTINUE.test(value));
-  for (const turn of prior.filter(turn => turn.role === 'user').reverse()) {
+  const userTurns = prior.filter(turn => turn.role === 'user');
+  for (let index = userTurns.length - 1; index >= 0; index -= 1) {
+    const turn = userTurns[index]!;
     if (explicitRestart && isIntakeExplanationQuestion(turn.content)) continue;
-    const students = parseStudents(turn.content);
+    const completedRoot = completeSingleIntakeGrade(turn.content, userTurns.slice(0, index));
+    const students = parseStudents(turn.content) ?? completedRoot?.students;
     if (students) {
       const continuation = [...intervening, message];
       if (!continuation.every(value => {
         const exclusion = explicitExclusion(value, students);
         return exclusion.excluded.size ? !exclusion.remaining || followup(exclusion.remaining, students) : followup(value, students);
       })) return null;
-      const scoped = scope(students, [turn.content, ...intervening.reverse(), message], 'continuation');
+      const scoped = scope(students, [...(completedRoot?.messages ?? [turn.content]), ...intervening.reverse(), message], 'continuation');
       return scoped.students.length ? scoped : null;
     }
     // Validate every intervening turn against the original roster below. A
