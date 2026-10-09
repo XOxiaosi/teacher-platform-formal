@@ -15,7 +15,6 @@ import {
   createWechatConversationResolver,
   createWechatOutboundSender,
   createWechatUnboundRecoveryScanner,
-  deriveClientRequestId,
   WECHAT_PLATFORM,
   type ChannelIdentityService,
   type NormalizedInboundMessage,
@@ -93,18 +92,6 @@ function fakeAgentConverse(reply: string | null = '回复内容'): AgentConverse
     })),
   } as unknown as AgentConverseUseCase;
 }
-
-describe('clientRequestId 派生（幂等键）', () => {
-  it('有 botId → wechat:<botId>:<externalMessageId>；无 botId → wechat:<externalMessageId>', () => {
-    expect(deriveClientRequestId('msg-1', 'bot-1')).toBe('wechat:bot-1:msg-1');
-    expect(deriveClientRequestId('msg-1', null)).toBe('wechat:msg-1');
-    expect(deriveClientRequestId('msg-1', undefined)).toBe('wechat:msg-1');
-  });
-
-  it('同一 externalMessageId 派生稳定（agent-converse claim 幂等前提）', () => {
-    expect(deriveClientRequestId('msg-x', 'bot-9')).toBe(deriveClientRequestId('msg-x', 'bot-9'));
-  });
-});
 
 describe('出站发送占位（持久幂等）', () => {
   it('并发重放只能有一个 claimed，完成后返回 sent，载荷变化被拒绝', async () => {

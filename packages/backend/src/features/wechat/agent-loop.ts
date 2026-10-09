@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ok, err, internalError, type CommonError, type Result } from '@teacher-platform/contracts';
 import type { TrustedClock } from '../../shared/trusted-clock/index.js';
 import type { createWechatMediaReceiver } from './ilink-media.js';
@@ -29,7 +30,7 @@ import type {
  *
  * - 会话解析（S5 多会话）：按外部会话（私聊=发送方 wxid；群聊=群 ID）经 ChannelConversation 映射
  *   解析平台 Conversation——查映射复用；无则创建平台 Conversation + 记录映射；touch lastMessageAtTs；
- * - 幂等：clientRequestId = `wechat:<botId>:<externalMessageId>`（无 botId 时 `wechat:<externalMessageId>`），
+ * - 幂等：保留合法的历史 wechat: 键；供应商特殊字符/长编号使用 wechat-v2: 结构化摘要，
  *   agent-converse 内建 AgentExecution claim（unique(teacherId, clientRequestId)）——同消息重放返回既有结果
  *   （replayed=true），不重复执行工具/不追加 turn；
  * - runInTeacherContext：worker 在 HTTP 请求外运行，装配线注入教师库上下文（runWithRequestDb + pool.acquire）；
@@ -37,7 +38,13 @@ import type {
  */
 
 export function deriveClientRequestId(externalMessageId: string, botId?: string | null): string {
-  return botId ? `wechat:${botId}:${externalMessageId}` : `wechat:${externalMessageId}`;
+  const legacy = botId ? `wechat:${botId}:${externalMessageId}` : `wechat:${externalMessageId}`;
+  // Match the teaching-task request boundary without weakening its validation.
+  // Keep accepted historical keys so recovery still finds the same execution.
+  if (/^[A-Za-z0-9._:-]{8,128}$/.test(legacy)) return legacy;
+  const digest = createHash('sha256').update(JSON.stringify([botId ?? '', externalMessageId])).digest('hex');
+  // A distinct prefix cannot overlap any previously emitted wechat: key.
+  return `wechat-v2:${digest}`;
 }
 
 export function createWechatConversationResolver(options: {

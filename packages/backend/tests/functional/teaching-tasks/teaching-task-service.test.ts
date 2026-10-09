@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { createTeachingTaskService } from "../../../src/features/teaching-tasks/index.js";
+import { deriveClientRequestId } from "../../../src/features/wechat/agent-loop.js";
 import {
   createFieldCipher,
   loadEncryptionKey,
@@ -151,6 +152,74 @@ describe("A01 TeachingTaskService PostgreSQL integration", () => {
       ok: false,
       error: { code: "VALIDATION_ERROR" },
     });
+  });
+
+  it("真实微信形状的长消息编号可持久接收，重放不增执行与 turn，不同消息保持隔离", async () => {
+    const tasks = service();
+    const conversation = await tasks.createConversation({ teacherId: TEACHER_A });
+    if (!conversation.ok) throw new Error("fixture conversation creation failed");
+    const externalMessageId = `${"m".repeat(112)}a`;
+    const botId = "sample@im.bot";
+    expect(externalMessageId).toHaveLength(113);
+    const request = {
+      teacherId: TEACHER_A,
+      conversationId: conversation.value.id,
+      clientRequestId: deriveClientRequestId(externalMessageId, botId),
+      message: "合成微信消息，请总结本次教学记录",
+    };
+    const received = await tasks.receiveMessage(request);
+    expect(received).toMatchObject({ ok: true, value: { replayed: false } });
+    if (!received.ok) throw new Error("Expected persisted WeChat message");
+    const counts = async () => ({
+      tasks: await prisma.taskRuntime.count({ where: { teacherId: TEACHER_A } }),
+      executions: await prisma.agentExecution.count({ where: { teacherId: TEACHER_A } }),
+      turns: await prisma.conversationTurn.count({ where: { teacherId: TEACHER_A } }),
+      userTurns: await prisma.conversationTurn.count({ where: { teacherId: TEACHER_A, role: "user" } }),
+    });
+    const firstCounts = await counts();
+    expect(firstCounts).toMatchObject({ tasks: 1, executions: 1, userTurns: 1 });
+    const replay = await service().receiveMessage({
+      ...request, clientRequestId: deriveClientRequestId(externalMessageId, botId),
+    });
+    expect(replay).toMatchObject({
+      ok: true,
+      value: { replayed: true, task: { id: received.value.task.id }, receipt: received.value.receipt },
+    });
+    expect(await counts()).toEqual(firstCounts);
+    expect(await tasks.receiveMessage({ ...request, message: "同一消息编号不能换正文" }))
+      .toMatchObject({ ok: false, error: { code: "VERSION_CONFLICT" } });
+    expect(await counts()).toEqual(firstCounts);
+    const next = await tasks.receiveMessage({
+      ...request, clientRequestId: deriveClientRequestId(`${"m".repeat(112)}b`, botId),
+    });
+    expect(next).toMatchObject({ ok: true, value: { replayed: false } });
+    if (!next.ok) throw new Error("Expected distinct persisted WeChat message");
+    expect(next.value.task.id).not.toBe(received.value.task.id);
+    expect(next.value.receipt.executionId).not.toBe(received.value.receipt.executionId);
+    expect(next.value.receipt.userTurnId).not.toBe(received.value.receipt.userTurnId);
+    expect(await counts()).toEqual({ tasks: 2, executions: 2, turns: firstCounts.turns * 2, userTurns: 2 });
+  });
+
+  it("已保存的合法旧微信请求键在重新派生后仍回读同一执行", async () => {
+    const tasks = service();
+    const conversation = await tasks.createConversation({ teacherId: TEACHER_A });
+    if (!conversation.ok) throw new Error("fixture conversation creation failed");
+    const request = {
+      teacherId: TEACHER_A, conversationId: conversation.value.id,
+      clientRequestId: "wechat:sample-bot:legacy-message-01", message: "兼容已有合成微信消息",
+    };
+    const original = await tasks.receiveMessage(request);
+    if (!original.ok) throw new Error("fixture legacy message creation failed");
+    const replay = await service().receiveMessage({
+      ...request, clientRequestId: deriveClientRequestId("legacy-message-01", "sample-bot"),
+    });
+    expect(replay).toMatchObject({
+      ok: true,
+      value: { replayed: true, task: { id: original.value.task.id }, receipt: original.value.receipt },
+    });
+    expect(await prisma.taskRuntime.count({ where: { teacherId: TEACHER_A } })).toBe(1);
+    expect(await prisma.agentExecution.count({ where: { teacherId: TEACHER_A } })).toBe(1);
+    expect(await prisma.conversationTurn.count({ where: { teacherId: TEACHER_A, role: "user" } })).toBe(1);
   });
 
   it("默认 unavailable 仍保存完整回执，而不同教师不能读取", async () => {
