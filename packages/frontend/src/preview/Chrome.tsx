@@ -9,6 +9,7 @@ import { Dialog as BaseDialog, DialogContent, DialogTitle } from '@/components/u
 import { useInputModality } from '../design-system/use-input-modality';
 import { useScrollVisibility } from '../design-system/use-scroll-visibility';
 import { SiteRegistration } from '../app/SiteRegistration';
+import { useChatViewport } from '../design-system/use-chat-viewport';
 
 export const icons = { today: LayoutDashboard, ai: MessageSquare, students: Users, schedule: CalendarDays, finance: Wallet, feedback: BookOpen, settings: Settings } satisfies Record<string, LucideIcon>;
 const nav = [
@@ -61,11 +62,13 @@ export function Shell({
 }) {
   useInputModality();
   useScrollVisibility();
+  const shellRef = useRef<HTMLDivElement>(null);
+  useChatViewport(shellRef, page === 'agent');
   const [compact, setCompact] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const title = nav.find(item => item.key === page)?.label ?? (page === 'captures' ? '待核对材料' : '工作空间');
   useEffect(() => { setMobileOpen(false); }, [page]);
-  return <TooltipProvider delayDuration={250}><div className={`preview-app studio-shell${compact ? ' studio-compact' : ''}`}>
+  return <TooltipProvider delayDuration={250}><div ref={shellRef} className={`preview-app studio-shell${compact ? ' studio-compact' : ''}`}>
     <aside className="studio-sidebar"><Brand studioName={studioName} /><p className="studio-nav-caption">我的工作空间</p><Navigation page={page} compact={compact} />
       <div className="studio-sidebar-bottom"><Separator /><div className="studio-identity"><span className="studio-avatar">{displayName.slice(0, 1)}</span><span><strong>{displayName}</strong><small>个人教师工作空间</small></span></div>
       <Button className="studio-collapse" variant="ghost" onClick={() => setCompact(value => !value)} aria-label={compact ? '展开导航' : '收起导航'} aria-expanded={!compact}>{compact ? <PanelLeftOpen /> : <><PanelLeftClose /><span>收起侧栏</span></>}</Button>{!compact && <SiteRegistration />}</div>

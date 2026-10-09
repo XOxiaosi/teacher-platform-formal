@@ -78,7 +78,10 @@ html[data-input-modality="keyboard"] .studio-sidebar, html[data-input-modality="
   .studio-topbar { padding-inline: 22px; }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  /* The whole chat shares one visible viewport, including Safari's focus pan.
+     No CSS transition here: resize/scroll events already follow the OS animation. */
+  .studio-shell[data-chat-viewport] { position: fixed; top: 0; right: 0; left: 0; height: var(--chat-viewport-height); transform: translateY(var(--chat-viewport-top)); }
   .studio-sidebar { display: none; }
   .studio-topbar { height: 48px; flex-basis: 48px; margin: 8px 8px 0; padding-inline: 10px; }
   .studio-topbar .studio-mobile-menu { display: inline-flex; }

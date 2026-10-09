@@ -227,7 +227,12 @@ html[data-input-modality="keyboard"] .assistant-task-detail summary > svg { tran
   .assistant-composer-box { backdrop-filter: blur(var(--glass-blur)) saturate(150%); }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .assistant-composer { flex-shrink: 0; }
+  .assistant-composer textarea { font-size: 16px; max-height: min(180px, 28dvh); }
+  [data-chat-viewport] .assistant-composer textarea { max-height: min(180px, calc(var(--chat-viewport-height) * .28)); }
+  [data-chat-keyboard="true"] .assistant-composer { padding-bottom: 8px; }
+  [data-chat-keyboard="true"] .assistant-welcome { justify-content: safe flex-end; padding-top: 12px; overflow-y: auto; }
   .studio-main-assistant > .assistant-workspace { width: calc(100% - 16px); margin: 8px; }
   .assistant-topbar { min-height: 44px; flex-basis: 44px; padding-inline: 12px; }
   .assistant-topbar-actions button { padding-inline: 7px; }
@@ -248,4 +253,10 @@ html[data-input-modality="keyboard"] .assistant-task-detail summary > svg { tran
 @media (prefers-reduced-motion: reduce) {
   .assistant-loading svg, .assistant-spin { animation: none; }
   .assistant-task-detail summary > svg { transform: none !important; }
+}
+
+/* In phone landscape the outer toolbar already names the assistant. */
+@media (pointer: coarse) and (max-height: 500px) {
+  [data-chat-viewport] .assistant-topbar { display: none; }
+  [data-chat-viewport] .assistant-composer textarea { min-height: 32px; }
 }

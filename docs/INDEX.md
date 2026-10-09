@@ -16,6 +16,12 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A18-R2 手机键盘跟随
+
+- 新增`packages/frontend/src/design-system/use-chat-viewport.ts`承担移动助手VisualViewport监听、rAF合帧、缩放保留、键盘开合与消息锚定；已有滚动条hook不管理可见区域尺寸，故分离职责。`preview/Chrome.tsx`仅助手路由接入，`shell.css`和`assistant.css`支持竖屏/触屏横屏、16px输入文字与可见高度限制。
+- 验证：`use-chat-viewport.test.tsx`覆盖开合/高度变化、历史阅读、缩放、横屏关闭、清理与API缺失回退；完整教师端回归及浏览器隔离模拟结果见PROJECT_LOG。未改后端或业务写入链。
+- 调研：Chrome官方[移动键盘视口行为](https://developer.chrome.com/blog/viewport-resize-behavior)、[VisualViewport提案](https://github.com/WICG/visual-viewport)。使用浏览器原生API、自行实现，不新增第三方库；豆包官网与ChatGPT公开资料未提供可复核键盘动画参数，不推定原生App实现。移动动画直接跟随可见视口事件，无第二层CSS弹簧/平滑滚动，减少动态效果路径相同。
+
 ## A18-R1 AI意图确认
 
 - 正式运行器 `task-runtime-runner.ts` 使用 `deferred-intent.ts` 代替句式授权与自动保存；`real-dsh-runtime.ts`保留固定能力目录和账号隔离，不再按姓名/年级/句式剥离提案工具。旧策略模块保留历史兼容测试，不再决定正式助手本轮能力。
