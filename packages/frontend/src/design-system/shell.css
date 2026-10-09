@@ -6,7 +6,9 @@
 .studio-brand strong { display: block; overflow-wrap: anywhere; font-size: 15px; font-weight: 650; letter-spacing: -.3px; }
 .studio-brand small { display: block; margin-top: 2px; color: var(--muted-foreground); font-size: 8px; letter-spacing: 1.2px; }
 .studio-nav-caption { margin: 30px 12px 10px; color: var(--muted-foreground); font-size: 11px; letter-spacing: .04em; }
-.studio-navigation { display: grid; gap: 4px; }
+.studio-navigation { position: relative; display: grid; gap: 4px; }
+/* A small shared marker connects the old and new destination; labels update immediately. */
+.studio-navigation::after { content: ''; position: absolute; z-index: 1; top: 10px; left: 4px; width: 2px; height: 21px; border-radius: 2px; background: var(--primary-foreground); pointer-events: none; opacity: var(--nav-marker-opacity, 0); transform: translateY(var(--nav-active-offset, 0px)); transition: transform var(--motion-dialog) var(--ease-out), opacity var(--motion-hover) ease; }
 .studio-navigation .studio-nav-link { position: relative; display: flex; width: 100%; height: 41px; justify-content: flex-start; gap: 11px; padding: 0 11px; border: 1px solid transparent; border-radius: var(--radius-control); color: var(--muted-foreground); font-size: 13px; font-weight: 500; text-decoration: none; transition: background-color var(--motion-state) var(--ease-state), border-color var(--motion-state) var(--ease-state), color var(--motion-hover) ease, transform var(--motion-press) var(--ease-out); }
 .studio-navigation .studio-nav-link:hover { background: rgb(255 255 255 / 66%); color: var(--foreground); }
 .studio-navigation .studio-nav-link.is-active { border-color: rgb(157 62 19 / 18%); background: linear-gradient(130deg, #bc5220, var(--primary)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 3px 9px rgb(185 79 29 / 19%); color: var(--primary-foreground); font-weight: 650; }
@@ -15,6 +17,7 @@
 .studio-nav-divider { width: calc(100% - 20px); margin: 12px 10px; }
 .studio-ai-tag { margin-left: auto; padding: 0 5px; border: 1px solid rgb(185 79 29 / 20%); border-radius: 5px; color: var(--accent-foreground); font-size: 9px; line-height: 16px; }
 html[data-input-modality="keyboard"] .studio-sidebar, html[data-input-modality="keyboard"] .studio-navigation .studio-nav-link { transition: none; }
+html[data-input-modality="keyboard"] .studio-navigation::after { transition: none; }
 
 .studio-sidebar-bottom { margin-top: auto; padding-top: 18px; }
 .studio-identity { display: flex; align-items: center; gap: 10px; padding: 14px 8px 10px; }

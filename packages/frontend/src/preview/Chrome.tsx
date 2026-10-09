@@ -10,6 +10,7 @@ import { useInputModality } from '../design-system/use-input-modality';
 import { useScrollVisibility } from '../design-system/use-scroll-visibility';
 import { SiteRegistration } from '../app/SiteRegistration';
 import { useChatViewport } from '../design-system/use-chat-viewport';
+import { usePageMotion } from '../design-system/use-page-motion';
 
 export const icons = { today: LayoutDashboard, ai: MessageSquare, students: Users, schedule: CalendarDays, finance: Wallet, feedback: BookOpen, settings: Settings } satisfies Record<string, LucideIcon>;
 const nav = [
@@ -27,7 +28,8 @@ function Brand({ studioName }: { studioName: string }) {
   return <a className="studio-brand" href="#/today" aria-label={`${studioName}首页`}><span className="studio-mark"><GraduationCap size={24} strokeWidth={1.6} /></span><span className="studio-brand-copy"><strong>{studioName}</strong><small>TEACHING WORKSPACE</small></span></a>;
 }
 function Navigation({ page, compact = false, onNavigate }: { page: string; compact?: boolean; onNavigate?: () => void }) {
-  return <nav className="studio-navigation" aria-label="主要导航">{nav.map(({ key, label, icon }, index) => <div key={key}>
+  const activeIndex = nav.findIndex(item => item.key === page);
+  return <nav className="studio-navigation" aria-label="主要导航" style={{ '--nav-active-offset': `${Math.max(activeIndex, 0) * 45 + (activeIndex >= 6 ? 50 : activeIndex >= 2 ? 25 : 0)}px`, '--nav-marker-opacity': activeIndex < 0 ? 0 : 1 } as React.CSSProperties}>{nav.map(({ key, label, icon }, index) => <div key={key}>
     {(index === 2 || index === 6) && <Separator className="studio-nav-divider" />}
     <Tooltip><TooltipTrigger asChild><Button asChild variant="ghost" className={`studio-nav-link${page === key ? ' is-active' : ''}`}>
       <a href={`#/${key}`} aria-label={label} aria-current={page === key ? 'page' : undefined} onClick={onNavigate}><Icon name={icon} /><span className="studio-nav-label">{label}</span>{key === 'agent' && <span className="studio-ai-tag">AI</span>}</a>
@@ -63,7 +65,9 @@ export function Shell({
   useInputModality();
   useScrollVisibility();
   const shellRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLElement>(null);
   useChatViewport(shellRef, page === 'agent');
+  usePageMotion(contentRef, page);
   const [compact, setCompact] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const title = nav.find(item => item.key === page)?.label ?? (page === 'captures' ? '待核对材料' : '工作空间');
@@ -83,7 +87,7 @@ export function Shell({
       <header className="studio-topbar">
       <div className="studio-breadcrumb"><Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetTrigger asChild><Button variant="ghost" size="icon" className="studio-mobile-menu" aria-label="打开导航"><Menu /></Button></SheetTrigger><SheetContent side="left" className="studio-mobile-sheet" aria-describedby="navigation-description"><SheetTitle className="sr-only">工作空间导航</SheetTitle><SheetDescription id="navigation-description" className="sr-only">选择要打开的教师工作页面。</SheetDescription><Brand studioName={studioName} /><Navigation page={page} onNavigate={() => setMobileOpen(false)} /></SheetContent></Sheet><span className="studio-breadcrumb-root">工作空间</span><span className="studio-breadcrumb-slash">/</span><strong>{title}</strong></div>
       <div className="studio-topbar-end">{headerActions}<span className="studio-private-label">个人空间</span>{accountActions ? <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" className="studio-account-button" aria-label="账号菜单"><span className="studio-avatar small">{displayName.slice(0, 1)}</span><span>{displayName}</span><ChevronDown size={14} /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="studio-account-menu"><DropdownMenuLabel>我的账号</DropdownMenuLabel><DropdownMenuSeparator /><div className="studio-account-actions"><AccountActions>{accountActions}</AccountActions></div></DropdownMenuContent></DropdownMenu> : <span className="studio-avatar small" aria-label={displayName}>{displayName.slice(0, 1)}</span>}</div>
-    </header><main className={`preview-main studio-main${page === 'agent' ? ' studio-main-assistant' : ''}`} id="workspace-content">{children}</main></div>
+    </header><main ref={contentRef} className={`preview-main studio-main${page === 'agent' ? ' studio-main-assistant' : ''}`} id="workspace-content">{children}</main></div>
   </div></TooltipProvider>;
 }
 

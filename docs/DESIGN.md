@@ -2,6 +2,18 @@
 
 现行需求见[PRODUCT](../PRODUCT.md)，实现与验证见[唯一账本](../PROJECT_LOG.md)。本文件记录当前交互方案；根目录`design-qa.md`与既有evidence是历史核验，不承担新增注册设计。
 
+## UI-018｜现有页面动效试用
+
+2026-10-10用户要求安装并试用原版 Taste Skill；本轮沿用此前明确的“保留现有页面，只增加动效”，新建首页 demo 的方向已撤销。本轮保留暖砂橙色、字号、页面密度、七个导航、字段及业务确认流程。
+
+- 安装 [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) 的 `design-taste-frontend` v2，固定 SHA `18dfc928b135629e0eddfdd445a06400d04ed439`，MIT，许可证保存在本机技能目录。该版明确不覆盖密集工作台，本轮仅采用上下文判断、preserve审计和适用动效规范，配合 `qc-motion-design`；不宣称完整套用其营销页面检查表。
+- 现状审计：`#F5F1EA`背景、`#FFFDFA`正文、`#B94F1D`主色，10px控件/18px卡片/22px弹窗，系统中文字体及现有Lucide图标；已有按压、Radix弹层和动态效果回退。初始设计参数为 `DESIGN_VARIANCE: 3 / MOTION_INTENSITY: 3 / VISUAL_DENSITY: 6`；本轮调整为 `3 / 4 / 6`。保留已有浅色主题，营销图像、英雄区重排、双主题和字体替换不属于本轮范围。
+- 用户通过指针切页时，正文在200ms内由轻微淡化及6px位移进入；助手桌面仅淡入，手机助手不叠加运动。连续切换读取当前帧后取消旧动画，不重挂载内容，不清草稿、改变滚动或等待动画完成。键盘输入、减少动态效果偏好变化和进入手机助手尺寸会立即取消相关动画。
+- 导航原选中底色即时更新，新增共享的细高光标记随目的地移动；收起侧栏和手机导航使用同一定位规则。主按钮的悬停高光与既有按压反馈共享短时长，禁用按钮不响应；触屏不遗留悬停运动，焦点环与键盘即时操作保留。
+- 按钮参考已核对的 [Uiverse Galaxy shine示例](https://github.com/uiverse-io/galaxy/blob/adbd2adde0a299a3956ea288fb444ec01891ca41/Buttons/elijahwgummer-poc_honest-falcon-100.html)，作者 `elijahwgummer-poc`，Galaxy MIT、上述固定SHA。使用自行实现的渐变伪元素适配已有主按钮，无额外DOM、动画库、字体或素材请求；未复制其按钮外观、`transition: all`、尺寸或长悬停参数。
+
+复用现有 `design-review.html` 以合成资料检查共享组件，不新增产品demo入口。浏览器检查、完整回归及最终状态见唯一账本；本轮本地试用与公网版本分别记录。
+
 ## A16｜六条反馈的界面调整
 
 - 助手保持现有米白正文，以统一圆角外壳裁切并留出暖砂边距。页面、侧栏、日历及弹窗使用6px半透明滚动条，停止滚动900ms后隐藏；原生滚动、键盘及焦点行为保留。

@@ -16,6 +16,11 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## UI-018 现有工作台动效
+
+- `packages/frontend/src/design-system/use-page-motion.ts`负责路由变化时的可中断正文反馈、键盘/减少动态效果/手机助手回退；该职责不属于视口尺寸或滚动条hook，因此单独实现。`Chrome.tsx`只接入main引用与导航高光位置，`shell.css`负责标记过渡，`theme.css`负责现有主按钮高光。
+- `use-page-motion.test.tsx`覆盖不中断草稿/焦点/滚动、连续切页、卸载、键盘、动态偏好、手机助手和API缺失；沿用Chrome及手机视口回归。设计范围、Taste与Uiverse的来源/许可证/固定版本见`docs/DESIGN.md`，实际结果见PROJECT_LOG。
+
 ## A18-R2 手机键盘跟随
 
 - 新增`packages/frontend/src/design-system/use-chat-viewport.ts`承担移动助手VisualViewport监听、rAF合帧、缩放保留、键盘开合与消息锚定；已有滚动条hook不管理可见区域尺寸，故分离职责。`preview/Chrome.tsx`仅助手路由接入，`shell.css`和`assistant.css`支持竖屏/触屏横屏、16px输入文字与可见高度限制。
