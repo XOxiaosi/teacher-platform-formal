@@ -54,7 +54,7 @@ ensure_source() {
 }
 
 mkdir -p "$SOURCE_ROOT"
-ensure_archive "$LIBHEIF_ZIP" "https://codeload.github.com/strukturag/libheif/zip/v1.23.5" "$LIBHEIF_SHA256"
+ensure_archive "$LIBHEIF_ZIP" "https://codeload.github.com/strukturag/libheif/zip/$LIBHEIF_COMMIT" "$LIBHEIF_SHA256"
 ensure_archive "$VCPKG_ZIP" "https://codeload.github.com/microsoft/vcpkg/zip/$VCPKG_COMMIT" "$VCPKG_SHA256"
 LIBHEIF_SOURCE="$(ensure_source "$LIBHEIF_ZIP" "$LIBHEIF_PARENT" CMakeLists.txt)"
 VCPKG_SOURCE="$(ensure_source "$VCPKG_ZIP" "$VCPKG_PARENT" bootstrap-vcpkg.sh)"

@@ -35,7 +35,7 @@ npm run test:governance
 
 当前使用电脑端，并按2026-10-09 A17恢复本机微信ChatBot连接。双击桌面“教师工作台”，或运行本目录的 `启动教师工作台.cmd`。网页 `7513`、后端 `3001`、数据库 `7435` 组成同一套服务；不需要另开 Vite 或 Docker。启动辅助脚本已收进本项目，不再依赖健康项目的脚本。
 
-远端旧教师容器及教师ClawChat代理已停用，资料保留用于恢复；新的部署由用户另行提出。下方部署/旧Windows恢复命令仅作为历史技术参考，不能替代当前启动入口。管理页面的静态资源仍保留，但当前本机安全模式不启用管理员接口。
+2026-10-09 A18用户已明确恢复自有公网 Docker + Portainer 部署，实际发布与验收状态见 PROJECT_LOG。教师ClawChat仍停用；本机启动入口和本机资料独立保留。管理页面的静态资源仍保留，但当前本机安全模式不启用管理员接口。
 
 2026-10-05 用户要求将最新版运行在这台 Windows 电脑，并暂停远程服务器部署。双击 [启动教师工作台.cmd](启动教师工作台.cmd)，或桌面的“教师工作台”快捷方式，即可打开 `http://127.0.0.1:7513/#/agent`；管理网页在 `/admin/`。启动器复用既有 Node 22、PostgreSQL 17 和独立进程 helper，提供生产构建网页及同源 API。重复启动会核对进程和数据目录，端口冲突明确拒绝。
 
@@ -65,7 +65,29 @@ node clients/wechat-mini-program/scripts/prepare.mjs <真实AppID> <获准HTTPS�
 
 产物在忽略目录 `.local/wechat-mini-program`，由微信开发者工具导入。该命令只准备本地产物，不上传、审核或发布；主体资质、业务域名配置、同机连接与真机微信验收仍须分别完成。API 入口参考微信官方 [miniprogram-demo](https://github.com/wechat-miniprogram/miniprogram-demo/tree/0fe5c7df8e90582dd0b89e283df7fe32e04413f9)（MIT，核对2026-10-02），本实现未复制第三方代码。
 
-### 黑苹果 Docker 部署
+### 自有公网 Docker + Portainer（A18）
+
+公网配置使用 `deploy/compose.public.yaml`（Portainer Standalone 的单文件 Stack）、`deploy/nginx.public.conf`（镜像内网页与API代理）和 `deploy/nginx.edge.conf`（ECS宿主正式HTTPS）。既有 `compose.yaml` 仍供历史自签证书环境使用，不用于本次公网站点。公网服务实际状态、证据与未决项只记在 PROJECT_LOG。
+
+Portainer管理服务单独使用 `deploy/compose.portainer.yaml`：`PORTAINER_IMAGE`指定验证后的官方摘要，`PORTAINER_PASSWORD_FILE`指向服务器私有初始强密码文件，`TARGET_PLATFORM`与ECS一致。持久卷为`teacher-platform-portainer-data`，仅绑定宿主`127.0.0.1:19000`，由正式HTTPS的`/portainer/`代理访问；不开放9000/9443或Docker API公网端口。初始密码参数只在首次建库有效，不用于重置现有管理账号。通过Portainer创建/维护上面的应用Stack，管理服务自身单独维护；Docker socket授予它本机Docker管理权限，必须保管独立强凭据。
+
+先核对目标主机架构。本次ECS为 `linux/amd64`，HEIC原生构建也锁定x64；不能把未验证的arm64标签当兼容。按当前源码构建 `deploy/Dockerfile` 的 `backend-ai` 和 `web-public`，使用明确版本标签，并在本地验证后使用 `docker save` / `docker load` 导入自有服务器，或使用已获授权的私有镜像仓库。导入核对归档SHA、config digest、所有镜像层与架构；Docker可能重写manifest摘要，不能只对显示的image ID。离线版本标签经核对后配合`pull_policy:never`使用，缺镜像即失败。构建参数 `VITE_SITE_ICP_NUMBER=闽ICP备2026038051号-1` 仅控制公开备案链接，默认本地不显示。最终镜像保留运行所需Prisma、tsx与DSH原生锁，不包含Vite、Vitest、HMR或开发服务器。
+
+在服务器源码目录外保管权限0600的生产环境文件，向Portainer Stack提供：`TARGET_PLATFORM`、`POSTGRES_IMAGE`（验证后的摘要）、`BACKEND_IMAGE`、`WEB_IMAGE`、`POSTGRES_PASSWORD`、`DATABASE_URL`、`ACTION_TOKEN_SECRET`、`ENCRYPTION_KEY`、`MEDIA_ENCRYPTION_KEY`、`PROVIDER_KEY_ENCRYPTION_KEY`、`ADMIN_EMAIL`、`ADMIN_PASSWORD_HASH`、`AI_KEY_FILE`。数据库URL必须使用容器服务名 `db:5432` 和专用生产口令，不能复制本地测试库地址。强口令、密钥、账号资料不写入Git或镜像。AI关闭时仍提供一个空的私有AI文件；明确启用时填写已有授权密钥，并设置 `DSH_RUNTIME_ENABLED=true`，保留原额度限制。微信按授权显式设置 `WECHAT_ILINK_ENABLED=true`，真实扫码由教师完成。
+
+保持Stack名 `teacher-platform-public` 和命名卷 `teacher-platform-public-db`、`teacher-platform-public-files`。数据库、媒体、AI会话及运行文件均持久化，服务配置 `unless-stopped` 和日志轮转；更新不得删卷。只有web映射至宿主 `127.0.0.1:18080`；这里的回环地址用于同机反代，不是公网浏览器的本地依赖。DB和backend不发布宿主端口。默认私网 `172.30.18.0/24`，web固定 `172.30.18.3`；如与宿主网络冲突，同时调整 `PRIVATE_SUBNET`、`DB_CONTAINER_IP`（默认.2）、`WEB_CONTAINER_IP`（默认.3）和 `BACKEND_CONTAINER_IP`（默认.4），后端只信任web的 `/32`。宿主Nginx覆盖访客传入的转发头，域名TLS证书由现有Certbot维护。
+
+公网保留已确认的自助注册、邀请和登录能力；AI调用继续受既有教师/平台每日预算与预占机制约束，不因部署放宽额度。`VITE_PUBLIC_DEPLOYMENT=true` 使公网构建剔除本机资料库回退；资料库另行部署时通过 `VITE_RESOURCE_LIBRARY_URL` 配置其正式地址。生产数据库不运行本地合成seed，不将本地弱测试账号直接上线。API和静态资源使用同源地址；`.env`、媒体和私有日志不得放入Nginx公开目录。
+
+更新顺序：记录旧镜像ID/Stack内容 → 暂停本Stack的backend与db → 完成一致备份 → 恢复db → 在Portainer更新同一Stack的镜像标签及必要环境变量 → 迁移/ready通过 → 核对公网HTTPS、匿名权限、登录、页面资源与存储回读。镜像构建、离线测试、真实模型、微信扫码和正式发布分别记录；不得用health接口替代业务验收。
+
+一致备份使用 `deploy/backup-public.sh`，由宿主设置 `BACKUP_ROOT`（卷外私有目录）、`DEPLOY_ENV_FILE`、`AI_KEY_FILE`，可选同一 `STACK_NAME`。脚本要求backend和db已停止，校验其实际挂载卷且无其他运行容器使用这些卷，再归档完整PG集群、files卷及配套密钥/配置，写出SHA256清单。完成后在Portainer先启动db再启动backend并核对ready。脚本不会擅自停止其他容器；同盘备份不等于异机灾备，私有备份还须保存到已授权的另一存储位置。Portainer数据卷及宿主Nginx/证书配置另作宿主运维备份。
+
+恢复先在**新建的隔离卷**校验SHA256、解包两个卷，用备份记录的相同PostgreSQL镜像启动数据库；回读资料计数、文件校验值及配套加密配置后再决定正式切换。禁止直接向现有业务卷解包覆盖。应用回滚可在Portainer恢复旧镜像与原环境，但数据库迁移可能已执行，不能把代码回滚当数据恢复；需数据恢复时使用验证过的完整卷快照。历史ops本地备份/恢复安全守卫不为公网放宽。
+
+实现依据：[Docker多平台构建](https://docs.docker.com/build/building/multi-platform/)、[Portainer单文件Stack](https://docs.portainer.io/user/docker/stacks/add)、[Express可信代理](https://expressjs.com/en/guide/behind-proxies/)。具体镜像摘要、源版本和真实验证在A18账本/忽略证据目录保存。
+
+### 历史黑苹果 Docker 部署
 
 生产容器配置位于 `compose.yaml` 与 `deploy/`。部署前在源码根目录准备权限受限的 `.env`，至少包含 `WEB_PORT`、`POSTGRES_PASSWORD`、`ACTION_TOKEN_SECRET`、`ENCRYPTION_KEY`、`MEDIA_ENCRYPTION_KEY`、`PROVIDER_KEY_ENCRYPTION_KEY`、`ADMIN_EMAIL` 和 `ADMIN_PASSWORD_HASH`；绝不复制本地 `.env`、`.data`、真实教师数据库或平台模型凭据。首次部署在空白 PostgreSQL 上执行已有迁移，不运行合成账号/学生 seed。Nginx 通过 HTTPS 服务教师端 `/` 和管理端 `/admin/`，证书仅由部署主机保管；自签证书首次访问时浏览器会提示信任。数据库只在 Compose 私有网络开放，数据库和媒体文件均保存于持久卷，模型与微信默认关闭。
 

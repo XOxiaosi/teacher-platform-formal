@@ -1,0 +1,23 @@
+# Bootstrap management service. No Docker API or Portainer port is public.
+services:
+  portainer:
+    image: ${PORTAINER_IMAGE:?Set the verified Portainer CE offline tag or digest}
+    pull_policy: never
+    platform: ${TARGET_PLATFORM:?Set the server CPU platform}
+    command: [--http-enabled, --base-url, /portainer, -H, "unix:///var/run/docker.sock", --admin-password-file, /run/secrets/portainer-password]
+    ports:
+      - "127.0.0.1:19000:9000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer-data:/data
+      - type: bind
+        source: ${PORTAINER_PASSWORD_FILE:?Set a private server-side initial password file}
+        target: /run/secrets/portainer-password
+        read_only: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+volumes:
+  portainer-data:
+    name: teacher-platform-portainer-data

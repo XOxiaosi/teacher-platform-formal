@@ -16,6 +16,20 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A18 自有公网部署
+
+| 职责 | 文件/入口 | 验证 |
+|---|---|---|
+| 公网Stack、持久化与私网 | `deploy/compose.public.yaml` | Linux空库迁移、重启回读、端口/IP/卷检查 |
+| 容器网页/同源API及宿主TLS | `deploy/nginx.public.conf`、`deploy/nginx.edge.conf` | 实际Nginx转发头、匿名边界、注册/邀请、HTTPS/DNS/证书续期 |
+| Portainer管理服务启动 | `deploy/compose.portainer.yaml` | 镜像架构、持久管理数据、仅同机端口、经TLS登录及Stack回读 |
+| 精简平台与固定DSH运行闭包 | `deploy/Dockerfile`、`deploy/runtime-manifest.mjs`、`scripts/stage-platform-runtime.mjs`、`scripts/stage-dsh-runtime.mjs` | `scripts/deployment-config.test.mjs`；最终Linux镜像Prisma/HEIC/sharp/DSH import与flock |
+| 生产环境和代理信任 | `app/composition/server-environment.ts`、backend `index.ts` | `tests/functional/server-environment.test.ts`、真实缺DB拒绝启动、容器代理探针 |
+| 公网元数据/本机依赖剔除 | frontend `app/SiteRegistration.tsx`、`connected/ResourceLibraryEntry.tsx`、`app/LoginPage.tsx` | 构建参数、注册/登录回归、产物URL/HMR扫描 |
+| 一致备份与恢复 | `deploy/backup-public.sh`；运行说明在README | 停本Stack后全PG/文件/配置快照、新隔离卷恢复及跨库/文件回读 |
+
+新增文件分别承担原部署配置未覆盖的公网反代、Portainer、依赖裁剪和离线快照职责；运维说明沿用README，真实状态只记PROJECT_LOG。
+
 ## A17 本机微信 ChatBot 连接
 
 - 复用既有`features/wechat`扫码、加密会话和私聊教学任务实现，前端`connected/WechatConnection.tsx`增加过期显示与确认竞争回读；`SettingsConfiguration.tsx`提供当前入口说明。身份隔离、失败重连、解绑和会话恢复继续由原服务承担。

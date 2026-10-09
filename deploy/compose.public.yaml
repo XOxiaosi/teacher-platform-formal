@@ -1,0 +1,104 @@
+# Portainer Standalone stack: prebuilt Linux images, TLS at the host Nginx.
+# Keep the stack name and named volumes unchanged during updates/rollback.
+services:
+  db:
+    image: ${POSTGRES_IMAGE:?Set the verified PostgreSQL offline tag or digest}
+    pull_policy: never
+    platform: ${TARGET_PLATFORM:?Set the verified server CPU platform}
+    environment:
+      POSTGRES_DB: teacher_platform
+      POSTGRES_USER: teacher_platform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a dedicated production password}
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks:
+      private:
+        ipv4_address: ${DB_CONTAINER_IP:-172.30.18.2}
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U teacher_platform -d teacher_platform]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  backend:
+    image: ${BACKEND_IMAGE:?Set the verified backend-ai release image}
+    pull_policy: never
+    platform: ${TARGET_PLATFORM}
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      LISTEN_HOST: 0.0.0.0
+      DATABASE_URL: ${DATABASE_URL:?Set the production database URL using host db}
+      ACTION_TOKEN_SECRET: ${ACTION_TOKEN_SECRET:?Required}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Required}
+      MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:?Required}
+      PROVIDER_KEY_ENCRYPTION_KEY: ${PROVIDER_KEY_ENCRYPTION_KEY:?Required}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Required}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?Required}
+      LOCAL_SAFE_MODE: "false"
+      PLATFORM_SERVICES_ENABLED: "false"
+      WECHAT_ILINK_ENABLED: ${WECHAT_ILINK_ENABLED:-false}
+      DSH_RUNTIME_ENABLED: ${DSH_RUNTIME_ENABLED:-false}
+      DSH_RUNTIME_ROOT: /opt/dsh
+      DSH_SESSION_ROOT: /app/.data/dsh-sessions
+      DEEPSEEK_API_KEY_FILE: /run/secrets/deepseek.env
+      STORAGE_BACKEND: local
+      BACKUP_ROOT: /app/.data/backups
+      TRUSTED_PROXY_CIDRS: ${WEB_CONTAINER_IP:-172.30.18.3}/32
+    command: [sh, -lc, "./node_modules/.bin/prisma migrate deploy --schema=packages/contracts/prisma && node packages/backend/dist/index.js"]
+    volumes:
+      - files:/app/.data
+      - type: bind
+        source: ${AI_KEY_FILE:?Set the server-side private credential file}
+        target: /run/secrets/deepseek.env
+        read_only: true
+    networks:
+      private:
+        ipv4_address: ${BACKEND_CONTAINER_IP:-172.30.18.4}
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    stop_grace_period: 60s
+    restart: unless-stopped
+    logging: *logging
+
+  web:
+    image: ${WEB_IMAGE:?Set the verified web-public release image}
+    pull_policy: never
+    platform: ${TARGET_PLATFORM}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-18080}:8080"
+    networks:
+      private:
+        ipv4_address: ${WEB_CONTAINER_IP:-172.30.18.3}
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 15s
+      timeout: 4s
+      retries: 8
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  private:
+    ipam:
+      config:
+        - subnet: ${PRIVATE_SUBNET:-172.30.18.0/24}
+
+volumes:
+  database:
+    name: teacher-platform-public-db
+  files:
+    name: teacher-platform-public-files

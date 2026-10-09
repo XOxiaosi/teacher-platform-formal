@@ -10,6 +10,7 @@ import type { MediaAssetRetentionWorker } from './features/media/index.js';
 import type { TeachingTaskRuntimeWorker } from './app/teaching-runtime/teaching-task-runtime-worker.js';
 import { createUnavailableWechatConnectionRouter } from './features/wechat/wechat-connection.routes.js';
 import { resolveLocalSafeMode, resolveWechatEnabled } from './app/composition/local-safe-mode.js';
+import { resolveDatabaseUrl, resolveTrustedProxyCidrs } from './app/composition/server-environment.js';
 import {
   createWechatFeature,
   parseWechatIlinkEnv,
@@ -63,6 +64,7 @@ import {
 } from './shared/shutdown/index.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
+const databaseUrl = resolveDatabaseUrl();
 const basePrisma = new PrismaClient();
 const changelogService = createChangelogService(basePrisma);
 const prisma = withChangelog(basePrisma, changelogService) as unknown as PrismaClient;
@@ -75,7 +77,7 @@ const appLogger: Logger = createLogger();
  *  生产启动 / 显式注入时启用。 */
 function createDefaultDbRouter(): { pool: DatabaseClientPool; router: ReturnType<typeof createDatabaseRouter> } {
   const pool: DatabaseClientPool = createDatabaseClientPool({
-    baseUrl: process.env.DATABASE_URL ?? 'postgres://localhost:5432/teacher_platform',
+    baseUrl: databaseUrl,
     ...parseDatabasePoolEnv(),
     // The application drains workers before closing their database clients.
     registerProcessHooks: false,
@@ -168,6 +170,7 @@ function resolveActionTokenSigner(options?: CreateAppOptions): ActionTokenSigner
 }
 
 export function createApp(client: PrismaClient = prisma, options?: CreateAppOptions) {
+  const trustedProxyCidrs = resolveTrustedProxyCidrs();
   const app = express();
   const editRawPrisma = options?.rawPrisma ?? (client === prisma ? basePrisma : undefined);
   const confirmationPrisma = options?.rawPrisma ?? (client === prisma ? basePrisma : client);
@@ -219,9 +222,9 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
     ? undefined
     : (options?.adminAuthService
       ?? createAdminAuthServiceFromEnv(process.env, client));
-  // P1 trust proxy（t38 §1.4）：只信任同机 nginx（loopback），禁 true——外部伪造 X-Forwarded-* 无效。
-  // req.ip 因此取真实客户端 IP（限流 IP 键依赖它）。
-  app.set('trust proxy', 'loopback');
+  // Default remains same-host nginx. Containers must name the exact proxy CIDR;
+  // never enable trust-all or hop-count trust for forwarded IP/HTTPS headers.
+  app.set('trust proxy', trustedProxyCidrs);
   app.use(express.json());
   app.use(createRequestIdMiddleware());
   app.use(createRequestLogMiddleware(logger));
