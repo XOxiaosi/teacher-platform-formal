@@ -16,36 +16,39 @@
 | 项目 | 教师 AI 工作平台（TPF） |
 | 更新时间 | 2026-10-09 |
 | 需求版本 | V025；A18自有阿里云网站Docker+Portainer公网部署 |
-| 当前阶段 | A18：生产配置整改、Linux镜像构建与公网发布准备 |
-| 当前任务 | A18：root整合/服务器/DNS/发布；ui_inventory镜像瘦身与完整检查；design_knowledge Linux构建与隔离容器；warm_ui_review代理配置与独立审阅 |
-| 当前任务状态 | 进行中：ECS架构/安全组/DNS/TLS、完整检查和Linux镜像已通过；镜像已导入，Portainer已启动；正在迁移公网副本，教师应用未启动 |
+| 当前阶段 | A18：已发布，技术验收完成，待用户最终使用验收 |
+| 当前任务 | A18：root整合发布；ui_inventory运行与管理账号验证；design_knowledge迁移/备份校验；warm_ui_review独立审阅均已完成 |
+| 当前任务状态 | 已完成：HTTPS、Docker/Portainer、账号资料迁移、真实AI、持久管理员、备份与重启回读通过；微信等待用户公网扫码 |
 | 长任务目标及结束条件 | 当前最新版经生产硬编码与镜像审计、完整检查及独审后，在已核对ECS以Docker+Portainer运行；DNS/TLS/持久化/重启/备份恢复及公网访问实证通过 |
-| 当前可执行任务 | A18 Linux镜像构建、完整检查、独立审查、域名证书与服务器基础准备 |
-| 被阻塞任务及解除条件 | 无当前授权缺口；应用启动依赖一致数据迁移、旧运行队列隔离和公网副本验证 |
-| 已确认事实 | canonical D:/xiaosi/teacher-platform-formal、main；R4基线86a5277且起始干净；真实最新请求“写入一下”，运行R3产物正确、37条历史完整，当次36工具缺intake，策略未给grant导致未注册 |
+| 当前可执行任务 | 用户使用公网原账号验收；微信设置重新扫码。没有待执行的自动业务写入 |
+| 被阻塞任务及解除条件 | 无部署阻塞；微信实连须用户手机扫码，日常账号使用原密码登录 |
+| 已确认事实 | main生产准备提交b46dcf9；teachercoding.work由自有ECS承载，Portainer Stack 1完整管理；原麻将站保留 |
 | 业务数据基线 | 朱翔已购 15 次、已上 2 次、剩余 13 次；不得重复建课或扣课。后续开发仅用化名隔离数据库 |
 | V009 进度 | 已完成既有规划中的主要业务闭环；BUG-004 暴露的是正式 Agent 工具覆盖差距，按能力切片继续补齐，不用旧百分比冒充当前进度 |
 | 历史进度 | V008 曾使用阶段百分比；仅作历史参考，不代表 V013 状态 |
-| 最近技术验证 | R4旧实现纯94项25失败/69通过、真实driver PG1项失败；最终12文件521项及build/lint通过，独审100项通过，原真实37条历史纯复核通过；复用A17完整check |
+| 最近技术验证 | 完整check/最终差量、最终Linux镜像、真实公网AI单回合、源目标资料解密一致、生产全卷备份/同容器重启/异机副本SHA、管理登录均通过 |
 | 本次工作区变更 | A18生产部署配置、后端环境与代理白名单、精简镜像、公网ICP备案入口、文档和验证；不改教学业务规则 |
-| 交付门禁 | A18进行中，完整检查/最终Linux镜像/备份恢复及公网应用验证未完成；不得宣称已发布 |
+| 交付门禁 | 通过 |
 
 ## 当前交接
 
-### A18 当前交接（2026-10-09，公网部署进行中）
+### A18 当前交接（2026-10-09，已发布、待用户验收）
 
-- 用户最新明确授权将本地最新教师平台部署到自有网站，要求Docker+Portainer、生产硬编码审计、匹配CPU、移除dev/HMR、持久卷/重启、DNS/安全组核对。它覆盖历史远端暂停；用户随后明确允许本次24小时临时SSH，选择迁移账号、教学资料及对应加密密钥和现有AI密钥，微信在公网重新扫码。本次授权对象仅此ECS/网站，不扩大费用额度。
-- 只读核对指定会话“规划网站服务器发布与备案”（01a0a6ff-a796-7bc3-a8ea-d7deba9cf54b），目标自有ECS i-2zebnvckgqj5sd4hfker / 39.107.118.208，teachercoding.work，既有mahjong.teachercoding.work保留。用户本轮已自行完成阿里云登录；Workbench既有免密连接可用。
-- 当前真实服务器：Ubuntu24.04 x86_64，2核2GiB，磁盘约35GiB可用；原无Docker/Portainer/教师DB。经Ubuntu签名软件源安装Docker29.1.3与Compose2.40.3（Docker官方源连接被重置，未绕过TLS校验）。80/443安全组已在2026-09-29开放，本轮只读核对；未新开数据库或管理端口。SSH主机公钥经Workbench与WSL keyscan比对一致，尚未添加部署访问公钥。
-- 代码准备：新增独立公网Compose/容器HTTP Nginx/宿主TLS配置，预构建镜像、db/backend无公网映射、web仅127.0.0.1:18080、固定web私网IP与后端严格TRUSTED_PROXY_CIDRS、命名持久卷、日志轮转及unless-stopped；生产缺DATABASE_URL拒绝启动。镜像改精确生产依赖与固定DSH运行闭包，Prisma移正式依赖保持版本，Node22和DSH pin不变。ICP备案号通过build arg仅公网显示。
-- 独审指出注册后active账号可消费统一平台额度；曾准备临时公网注册拦截，但复核REG-001发现用户明确要求开放注册，已在发布前撤除，保留自助注册、邀请及原教师/平台预算边界。DSH/微信默认false，待相应生产配置授权；不增加原费用额度。代理Host/Proto/XFF由宿主覆盖，web仅信任该入口。生产网页剔除仅供本机的资料库回退，正式资料库地址用构建环境变量配置。
-- 构建在本机WSL Ubuntu-24.04 root/default显式linux/amd64进行（Windows默认Docker context指旧Mac，不使用）；不改健康/麻将/Portainer等既有本地容器。backend环境37项/tsc/lint/真实缺DB入口已通过。HEIC冷构建修复为固定提交ZIP，保留原哈希和版本；两份官方归档785文件逐一一致，经独审确认。Linux HEIC转换、坏输入拒绝、sharp、DSH依赖与协议桥、PG17迁移及真实双层代理验证已通过；完整check与最终公网网页差量仍进行。
-- DNS新增主域A记录39.107.118.208，Google DoH核对一致；正式证书有效至2027-01-07，第二次Certbot续期演练成功（第一次DNS CAA传播导致SERVFAIL，未绕过校验）。宿主当前只返回HTTPS 503维护页，HTTP跳HTTPS；既有麻将站仍200。服务器Docker Hub拉取超时，已在本机取得官方Portainer CE 2.45.2 amd64镜像准备离线导入，未启动公网Portainer。
-- 隔离备份恢复通过：脚本拒绝运行态、错卷及其他容器占用；停止自有合成容器后归档整个PG集群与files、环境/密钥，恢复到新卷，共享库及额外租户库计数、文件SHA和配套配置一致，原合成Stack重启健康。使用deploy/backup-public.sh，不放宽旧ops仅本机守卫；没有备份或迁移真实业务资料。
-- 完整check已通过：后端4382、教师前端734、管理端103、ops213；3项既有平台skip；类型/lint/六包build成功。最终差量部署9项、登录/资料库8项及public build通过；Linux网页7产物与检查产物逐SHA一致；最终HTTP30项、代理、无本地/HMR残留扫描及Portainer隔离登录14项通过。详细证据在.local/debug/A18，不将初候选失败算通过。
-- 4镜像439487917字节离线归档已传输，SHA256=16104b0deaad2c22843888838279eda9feea6e652863cadc945cbaa6c6ae3601；服务器Docker load重写manifest摘要，原config digest、每个层blob及全部rootfs diff IDs逐一相同，架构amd64。使用明确离线tag并设置pull_policy:never；Portainer2.45.2已以独立强凭据/卷启动，仅127.0.0.1:19000，API版本验证通过，尚未创建应用Stack。
-- SSH临时公钥已获用户明确批准，限制restrict并到期2026-10-10 06:54:47 UTC；密钥只存本机，部署完成后移除服务器授权。初始本地key口令格式有误已等权限替换，旧公钥已无授权；主机指纹固定核对，不跳验证。管理凭据和将迁移的私有产物存源码外C:/Users/13424/.codex/local-data/teacher-platform-a18-deploy及ECS私有目录，不入Git或日志。
-- 待完成：Windows PG17逻辑备份与配套一致文件快照，恢复到远端独立卷；仅公网副本强化弱密码/清会话、解除旧微信凭据、冻结未完成队列，保留教学历史/确认/预算；切换后本机AI/微信不与公网同时运行。然后Portainer创建应用Stack、正式域名切换、真实业务/模型与重启持久化验证、最终备份和撤销SSH。当前公网仍HTTPS503维护页，未push或发布教师应用；本机源服务尚未停止。
+- 授权：用户明确要求本地最新版部署到自有ECS，以Docker+Portainer管理，并允许24小时临时SSH、迁移账号/教学资料/原加密密钥与现有AI密钥；微信在公网重新扫码。覆盖历史远端暂停，不扩大费用额度、不替教师确认教学写入。指定参考会话为“规划网站服务器发布与备案”（01a0a6ff-a796-7bc3-a8ea-d7deba9cf54b）。
+- 入口：https://teachercoding.work/；平台管理/admin/；容器管理/portainer/。ECS i-2zebnvckgqj5sd4hfker、39.107.118.208、Ubuntu24.04 amd64。既有mahjong.teachercoding.work保持200。A记录/80和443安全组核对通过；正式TLS有效至2027-01-07，Certbot续期演练通过。第一次CAA传播SERVFAIL后重新通过，未绕过TLS。只读核对安全组，未开放DB/Docker管理端口。
+- 运行：Docker29.1.3、Compose2.40.3、官方Portainer CE2.45.2；应用Stack id1/endpoint1，浏览器Control=Total。db/backend无宿主映射，web仅127.0.0.1:18080，Portainer仅127.0.0.1:19000，由宿主HTTPS转发。此回环用于同机反代，浏览器无本机依赖。三业务容器healthy、unless-stopped，日志轮转；teacher-platform-public-db/files及teacher-platform-portainer-data为命名持久卷，固定私网及可信代理/32。未改其他本机项目或服务器麻将站。
+- 代码：b46dcf9 [xiaosi] A18 prepare verified public Docker deployment（本地提交、未push）。生产缺DB拒绝启动，依赖精简与固定DSH闭包、原Node22/Prisma/DSH版本不变，HEIC固定官方commit归档且SHA与旧内容一致；公网剔除本机资料库回退/dev/HMR，API同源、备案号公网显示。注册依REG-001保持开放，教师/平台预算不放宽。正式资料库另部署时配置VITE_RESOURCE_LIBRARY_URL，未伪造公网资料库。
+- 验证：完整check后端4382、教师734、管理103、ops213通过，3项既有平台skip；类型/lint/六包build通过。最终部署差量9项、登录/资料库8项及public build通过；Linux7个网页产物逐SHA一致，HTTP30项及本地/HMR残留扫描通过。Linux HEIC/sharp/DSH/flock/Prisma与双层代理、隔离备份恢复、Portainer14项通过；独审完成，无剩余部署阻断。原始证据在.local/debug/A18，失败候选不计作通过。
+- 镜像：4个linux/amd64离线镜像归档439487917字节，SHA256=16104b0deaad2c22843888838279eda9feea6e652863cadc945cbaa6c6ae3601。服务器load重写manifest摘要，config digest、全部layer blob与rootfs diff IDs逐一一致；离线tag加pull_policy:never。实际关键环境/加密密钥/AI密钥与私有生产配置逐字核对一致，模型及微信运行开关已启用，旧微信绑定已清。
+- 源迁移：源单一teacher_platform库57表/30教师、全部在途0；dump SHA5d0d38974a921a401eac02dabdae1ef44b1c14678e7911f23dbcb96b993bc0db。源表/密码/密钥未改，原后台已正常暂停，PG7435独立供dump。本机AI/微信文件原字节备份后改名paused-a18，防止两端自动接收；本机原资料和回滚副本保留，不把旧副本当公网最新数据。
+- 目标迁移：空库恢复后仅目标3个已知弱测试密码CAS强化、清62个旧登录SessionStore及1个旧微信绑定；其余54表及教师非密码字段与源一致。无在途，所以未改任务/确认历史；pending/waiting_input和unknown预算均保留，无重放/代确认。DSH154文件/7449事件仅格式感知转换cwd及projectKey目录，事件字节/ID/DBcheckpoint完整，最终Linux严格parser通过；files-linux SHA69bd65f9644234497169c58dbf2e5da79f8aa62605d533b0c023a8c5d4ca739d。媒体原9项deleted/盘0保持。
+- 日常身份：public-login.json只是初始seed验收账号，不能误作日常账号。日常原密码非已知弱密码，保持不变且未代登录。正式FieldCipher只读探针验证其2学生/3排期/2规则/1会话156turn与源hash一致，161个文本及77个JSON可解密；零业务写入。精确邮箱及强管理凭据在源码外私有“公网登录信息.txt”。
+- 真实AI：2026-10-09 07:28 UTC独立合成账号经公网注册/登录，在空工作区提交唯一模型请求，task/execution成功且回复精确匹配；provider1次、reported1、synthetic0、unknown0，5971输入/4输出tokens，无确认卡/教学写入，预算配置不变。07:40重启后仅回读同任务再次通过，newMessageSubmitted=false，没有第二次模型调用。公网匿名权限、secure cookie、seed登录/退出也通过。微信当前未绑定，渠道部署不等于扫码/真实消息往返已验收。
+- 管理初始化漏项已修：第一次备份审计发现activeOwner=0（ADMIN_*仅bootstrap凭据），未停止容器且恢复公网；未削弱门禁。按正式API login/me→bootstrap-owner，使用既定强凭据建立唯一platform_owner和审计，重启后同凭据普通登录/身份列表回读owner=1、bootstrapRequired=false。7项模拟与独审通过；另将备份工具按主库唯一定位，14+12项合成拒绝边界测试通过。无产品源码变动、无教师密码改动。
+- 生产备份：07:39–07:40短维护中冻结本域入口，确认7类在途/租约0及owner1，正常停止精确backend/db，归档全PG/files/密钥配置，再启动原容器原卷。pre-online/pre-offline/post-ready所有57表摘要、156文件、镜像/卷/配置均一致；最终备份/srv/teacher-platform-a18/backups/20261009T073952Z，6文件SHA通过。备份复制到已授权本机私有目录并逐SHA一致，未将真实备份恢复覆盖现卷；独立新卷恢复此前用合成资料通过。
+- 运维副本：management-20261009T073732Z备份Portainer完整数据卷、本域Nginx/证书配置，Portainer正常停止/原容器恢复并重新登录。服务器和本机私有副本2文件SHA一致。非自动定时备份，不承诺后台监控。临时SSH仅本次key移除，其他authorized_keys条目保持，后续新SSH连接Permission denied已核验；本机临时私钥副本也移除。
+- 凭据/私有数据：C:/Users/13424/.codex/local-data/teacher-platform-a18-deploy及服务器/srv/teacher-platform-a18/private，目录私有权限；不入Git、聊天或公开站点。脱敏证据、最终截图与整合结果在.local/debug/A18。已实际发布、未push；用户最终使用验收和公网微信手机扫码待进行。
+- 验收：原邮箱密码登录→查看原学生/日程→助手发送普通查询查看回复→设置/微信连接用手机扫码。涉及建档、付款、排课等确认仍由教师决定，不自动重放历史请求。以后维护沿公网唯一数据源，恢复源端需先明确同步策略，不能自行开启双写。
 
 ### A17-R4 历史交接（2026-10-09，独立“写入一下”仍缺建档工具）
 
@@ -535,7 +538,7 @@ root在无PG进程窗口正常生成binary Prisma Client，包含Student.ledgerR
 | A15 | F01、F03、F04、F13 | A15-WARM暖砂橙UI；实现、独审及完整检查通过，既有业务不变，待用户最终视觉验收 | A13、A14 | 等待确认 |
 | A16 | F03、F04、F13 | 六条界面批注；学生详情规则与生成反馈自动保存草稿，教师自行决定发送 | A15 | 等待确认 |
 | A17 | F05、F06、F16 | 本机微信ChatBot及消息可靠性；R1编号、R2缺年级、R3多轮续答、R4独立操作请求共享续接 | A16 | 等待确认 |
-| A18 | F17、F20 | 自有ECS Docker+Portainer公网发布；硬编码/CPU/持久化/重启/DNS/TLS/安全组及恢复验证 | A17 | 进行中 |
+| A18 | F17、F20 | 自有ECS Docker+Portainer公网发布；硬编码/CPU/持久化/重启/DNS/TLS/安全组及恢复验证 | A17 | 已完成 |
 | A13 | F03、F04、F11、F13 | 自动分类直接保存；安全输入预检、上下文整理与分帧预算边界 | A12 | 进行中 |
 | A12 | F03、F11、F13、F14、F15 | 跨日预算恢复与15项电脑端控件/反馈简化；待用户最终验收 | A11 | 已完成 |
 | A11 | F03、F04、F11、F13 | 自然历史三课补录与欠课时；UI-016紧凑确认卡去冗余，真实模型双轮和电脑端验证通过 | A10 | 已完成 |

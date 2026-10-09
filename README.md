@@ -67,6 +67,8 @@ node clients/wechat-mini-program/scripts/prepare.mjs <真实AppID> <获准HTTPS�
 
 ### 自有公网 Docker + Portainer（A18）
 
+正式教师入口为 https://teachercoding.work/ ，平台管理入口为 `/admin/`，容器管理入口为 `/portainer/`。日常教师沿用原账号密码；公网微信在“设置 → 微信连接”重新扫码。本机原资料保留，迁移后的本机业务后台暂停，AI/微信启用文件保留为 `*.paused-a18`，避免两端同时接收和写入；后续不要将本机旧副本当作公网最新数据。
+
 公网配置使用 `deploy/compose.public.yaml`（Portainer Standalone 的单文件 Stack）、`deploy/nginx.public.conf`（镜像内网页与API代理）和 `deploy/nginx.edge.conf`（ECS宿主正式HTTPS）。既有 `compose.yaml` 仍供历史自签证书环境使用，不用于本次公网站点。公网服务实际状态、证据与未决项只记在 PROJECT_LOG。
 
 Portainer管理服务单独使用 `deploy/compose.portainer.yaml`：`PORTAINER_IMAGE`指定验证后的官方摘要，`PORTAINER_PASSWORD_FILE`指向服务器私有初始强密码文件，`TARGET_PLATFORM`与ECS一致。持久卷为`teacher-platform-portainer-data`，仅绑定宿主`127.0.0.1:19000`，由正式HTTPS的`/portainer/`代理访问；不开放9000/9443或Docker API公网端口。初始密码参数只在首次建库有效，不用于重置现有管理账号。通过Portainer创建/维护上面的应用Stack，管理服务自身单独维护；Docker socket授予它本机Docker管理权限，必须保管独立强凭据。
