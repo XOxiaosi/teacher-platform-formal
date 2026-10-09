@@ -11,6 +11,11 @@ import type { StudentRecordData } from './types.js';
 export type RecordPrismaClient = PrismaClient | Prisma.TransactionClient;
 
 export interface StudentRecordDeletionCallbacks {
+  /** New deferred AI intents retain their source until the linked record is erased. */
+  redactDeferredIntentReceipts?: (
+    tx: Prisma.TransactionClient, teacherId: string, recordIds: ReadonlySet<string>,
+    cipher: FieldCipher | undefined, at: Date,
+  ) => Promise<void>;
   redactCommunicationCreateReceipts: (
     tx: Prisma.TransactionClient,
     teacherId: string,

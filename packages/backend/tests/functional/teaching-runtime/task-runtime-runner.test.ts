@@ -55,40 +55,45 @@ async function continueTask(
 }
 
 describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
-  it('asks for a missing student grade locally and leaves the task waiting for input', async () => {
+  it('passes an incomplete student request to the runtime without a local field gate or business writes', async () => {
     const value = await received('添加一个学生名字叫陈知行，每周天早上8点到10点上课');
-    const driver = createSyntheticTeachingRuntime({ actions: [{ type: 'reply', content: '不得调用模型' }] });
+    const reply = '合成运行器收到建档排课请求，尚未保存。';
+    const driver = createSyntheticTeachingRuntime({ actions: [{ type: 'reply', content: reply }, { type: 'pause' }] });
     const run = vi.spyOn(driver, 'run');
     const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver });
     expect(await runner.run({ teacherId: TEACHER, taskId: value.taskId })).toMatchObject({ ok: true, value: { status: 'waiting_input' } });
-    expect(run).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ message: '添加一个学生名字叫陈知行，每周天早上8点到10点上课' }));
     const task = await prisma.taskRuntime.findUniqueOrThrow({ where: { id: value.taskId } });
     expect(task.status).toBe('waiting_input');
     const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: value.executionId } });
-    expect(cipher.tryDecrypt(execution.reply!)).toContain('陈知行的年级');
+    expect(cipher.tryDecrypt(execution.reply!)).toBe(reply);
     expect(await prisma.conversationTurn.count({ where: { taskId: value.taskId, role: 'assistant' } })).toBe(1);
     expect(await prisma.stepReceipt.count({ where: { executionId: value.executionId } })).toBe(0);
     expect(await prisma.pendingAction.count({ where: { teacherId: TEACHER } })).toBe(0);
     expect(await prisma.student.count({ where: { teacherId: TEACHER } })).toBe(0);
     expect(await prisma.recurrenceRule.count({ where: { teacherId: TEACHER } })).toBe(0);
   });
-  it('answers a new unsupported request locally despite prior teaching work, with no model or tools', async () => {
+  it('passes a new request and prior context to the runtime without a local keyword refusal', async () => {
     const value = await received('补录合成学生之前两次课');
     const old = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver: createSyntheticTeachingRuntime({ actions: [{ type: 'pause' }] }) });
     await old.run({ teacherId: TEACHER, taskId: value.taskId });
     const receipt = await continueTask(value.tasks, value.taskId, '写一个高一物理第一章的教学ppt讲稿', 'scope-ppt-test');
-    const driver = createSyntheticTeachingRuntime({ actions: [{ type: 'reply', content: '不得调用模型' }] });
+    const reply = '这是合成讲稿回复，未执行任何教学写入。';
+    const driver = createSyntheticTeachingRuntime({ actions: [{ type: 'reply', content: reply }] });
     const run = vi.spyOn(driver, 'run');
     const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver });
     expect((await runner.run({ teacherId: TEACHER, taskId: value.taskId })).ok).toBe(true);
-    expect(run).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ message: '写一个高一物理第一章的教学ppt讲稿' }));
     const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: receipt.receipt.executionId } });
-    expect(cipher.tryDecrypt(execution.reply!)).toContain('暂不在范围内');
+    expect(cipher.tryDecrypt(execution.reply!)).toBe(reply);
     expect(await prisma.stepReceipt.count({ where: { executionId: execution.id } })).toBe(0);
     const after = await prisma.taskRuntime.findUniqueOrThrow({ where: { id: value.taskId } });
-    expect(after.dshSessionRef).toBeNull();
-    expect(after.dshCheckpoint).toBeNull();
-    expect(after.contextEpoch).toBe(1);
+    expect(after.dshSessionRef).toBe(`synthetic:${value.taskId}`);
+    expect(typeof after.dshCheckpoint).toBe('string');
+    expect(after.contextEpoch).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId: TEACHER } })).toBe(0);
   });
   it('persists a server session reference and encrypted checkpoint before finish', async () => {
     const value = await received();

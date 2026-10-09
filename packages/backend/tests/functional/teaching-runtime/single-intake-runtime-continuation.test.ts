@@ -74,11 +74,13 @@ async function fixture() {
 }
 
 describe('single student intake through the runner and real DSH tool admission', () => {
-  it('keeps an explicit grade deferral local and waiting for input without model or business writes', async () => {
+  it('lets the model handle missing-grade and deferral messages with their complete history and no business writes', async () => {
     const f = await fixture();
     await f.send(original);
     const second = await f.send(deferred);
-    expect(f.run).not.toHaveBeenCalled();
+    expect(f.run).toHaveBeenCalledTimes(2);
+    expect(f.seen[1]?.history.filter(turn => turn.role === 'user').map(turn => turn.content)).toEqual([original, deferred]);
+    expect(f.seen.every(call => call.names.includes('students.intake.prepare'))).toBe(true);
     expect(await prisma.taskRuntime.findUniqueOrThrow({ where: { id: second.task.id } })).toMatchObject({ status: 'waiting_input' });
     const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: second.receipt.executionId } });
     expect(cipher.tryDecrypt(execution.reply!)).toMatch(/年级/);
@@ -97,18 +99,19 @@ describe('single student intake through the runner and real DSH tool admission',
     expect(new Set([first.task.id, second.task.id, third.task.id]).size).toBe(3);
     const final = f.seen.find(call => call.message === completed)!;
     expect(final).toBeDefined();
-    expect(final.names.filter(name => name.endsWith('.prepare'))).toEqual(['students.intake.prepare']);
+    expect(final.names).toContain('students.intake.prepare');
+    expect(final.names).toContain('students.create.prepare');
     expect(final.names).not.toContain('students.create');
     expect(final.history.filter(turn => turn.role === 'user').map(turn => turn.content)).toEqual([original, deferred, completed]);
     expect(f.prepared).toMatchObject({ status: 'pending_confirmation', saved: false });
     const pending = await prisma.pendingAction.findMany({ where: { teacherId: f.teacherId } });
-    expect(pending).toHaveLength(1); expect(pending[0]).toMatchObject({ actionName: 'students.intake', status: 'pending' });
+    expect(pending).toHaveLength(1); expect(pending[0]).toMatchObject({ actionName: 'assistant.intent', status: 'pending' });
     expect(decryptJsonFieldValue(cipher, pending[0]!.parameters)).toMatchObject({
-      authorization: { students: [{ name: '陈知行', grade: '高三' }], writes: ['scheduling.prepare', 'students.create.prepare'] },
-      request: { students: [{ key: 'first', name: '陈知行', grade: '高三' }],
+      version: 1, toolName: 'students.intake.prepare',
+      args: { students: [{ key: 'first', name: '陈知行', grade: '高三' }],
         weeklySchedule: { weekdays: [7], start: '08:00', end: '10:00', participants: ['first'], format: '一对一' } },
     });
     expect(await f.counts()).toEqual(Array(7).fill(0));
-    expect(f.run).toHaveBeenCalledTimes(1);
+    expect(f.run).toHaveBeenCalledTimes(3);
   });
 });

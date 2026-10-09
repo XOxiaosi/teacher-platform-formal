@@ -27,18 +27,22 @@ function EvidenceHarness({ loadSnapshot }: { loadSnapshot: () => Promise<unknown
 }
 
 describe('feedback settings', () => {
-  it('requests automatic saving and closes on the saved receipt without another save or status change', async () => {
-    const saved = { ...generatedTask(), status: 'saved' as const, savedFeedbackId: 'feedback-saved', request: { studentId: 's2', autoSave: true }, draft: null, generation: null };
-    const create = vi.fn().mockResolvedValue({ task: saved, replayed: false });
+  it('previews generated content and only saves after the teacher explicitly confirms it', async () => {
+    const generated = { ...generatedTask(), request: { studentId: 's2', autoSave: false } };
+    const create = vi.fn().mockResolvedValue({ task: generated, replayed: false });
     const save = vi.fn(); const status = vi.fn(); const toast = vi.fn();
     render(<Harness taskActions={{ createFeedbackDraftTask: create, saveFeedback: save, changeFeedbackStatus: status, toast }} />);
     fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
     fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', autoSave: true }));
-    expect(toast).toHaveBeenCalledWith('反馈已自动保存为草稿，尚未发送。');
+    await screen.findByDisplayValue(generated.draft!.content);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', autoSave: false }));
     expect(save).not.toHaveBeenCalled(); expect(status).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ generationTaskId: generated.id, content: generated.draft!.content }));
+    expect(status).not.toHaveBeenCalled();
   });
 
   it('locks the student while generating and an old completion cannot overwrite or close a newly opened form', async () => {

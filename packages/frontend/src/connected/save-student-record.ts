@@ -1,5 +1,5 @@
 import { apiRequest } from '../api/client';
-import { listConversationTurns } from '../api/conversations';
+import { listConversationTurns, type ConfirmationTurnDto } from '../api/conversations';
 import { getStudentRecordSource, listStudentRecords } from '../api/students';
 import { createTeachingConversation, getTeachingTask, resumeTeachingTask,
   type TeachingTaskDto, type TeachingTaskReceipt } from '../api/teaching-tasks';
@@ -9,6 +9,7 @@ import { readStudentRecordRequest, writeStudentRecordRequest, type StudentRecord
 const message = '保存这名学生的教学记录';
 const unsettled = '尚未核实记录保存结果，内容已保留。再次保存将继续核对本次记录。';
 const running = new Set(['queued', 'running']);
+export type StudentRecordPreparation = StudentRecordItem | { kind: 'confirmation'; turn: ConfirmationTurnDto };
 
 const defaultApi = {
   createConversation: (...args: Parameters<typeof createTeachingConversation>) => createTeachingConversation(...args),
@@ -35,11 +36,11 @@ export function createStudentRecordSaver(options: {
 }) {
   const api = options.api ?? defaultApi;
   const sleep = options.sleep ?? (() => new Promise<void>(resolve => setTimeout(resolve, 1000)));
-  const inflight = new Map<string, Promise<StudentRecordItem>>();
+  const inflight = new Map<string, Promise<StudentRecordPreparation>>();
   const guard = (teacherId: string) => {
     if (!options.isCurrentTeacher(teacherId)) throw new Error('账号已切换，已停止读取此记录。请回到原账号核对。');
   };
-  async function run(teacherId: string, studentId: string, originalText: string, allowResume = true): Promise<StudentRecordItem> {
+  async function run(teacherId: string, studentId: string, originalText: string, allowResume = true): Promise<StudentRecordPreparation> {
     guard(teacherId);
     if (!originalText.trim() || originalText.length > 6000) throw new Error('请输入 1–6000 字的记录内容。');
     const previous = readStudentRecordRequest(teacherId, studentId);
@@ -54,7 +55,7 @@ export function createStudentRecordSaver(options: {
     }
     let task: TeachingTaskDto;
     if (!request.taskId) {
-      options.onProgress?.('正在分类并保存记录…');
+      options.onProgress?.('正在整理记录，等待核对后保存…');
       const received = await api.send(teacherId, request);
       guard(teacherId);
       if (received.receipt?.clientRequestId !== request.clientRequestId || !received.receipt.executionId
@@ -71,7 +72,7 @@ export function createStudentRecordSaver(options: {
     }
     for (let poll = 0; running.has(task.status) && poll < (options.maxPolls ?? 180); poll++) {
       guard(teacherId);
-      options.onProgress?.('正在分类并保存记录…');
+      options.onProgress?.('正在整理记录，等待核对后保存…');
       await sleep();
       guard(teacherId);
       task = (await api.getTask(teacherId, request.taskId!)).task;
@@ -81,12 +82,22 @@ export function createStudentRecordSaver(options: {
     if (running.has(task.status)) throw new Error('记录仍在处理中，内容已保留。稍后再次保存可继续核对。');
     options.onProgress?.('正在核对已保存的记录…');
     const ids = new Set<string>();
+    const proposals = new Map<string, ConfirmationTurnDto>();
+    const receipts = new Map<string, string[]>();
     let before: string | undefined;
     const seen = new Set<string>();
     do {
       const page = await api.turns(teacherId, request.conversationId!, { limit: 50, ...(before ? { before } : {}) });
       guard(teacherId);
       for (const turn of page.items) {
+        if (turn.conversationId !== request.conversationId) throw new Error(unsettled);
+        if (turn.kind === 'confirmation' && turn.actionName === 'assistant.intent'
+          && turn.parameterSummary.toolName === 'students.records.capture.prepare'
+          && turn.parameterSummary.taskId === request.taskId) proposals.set(turn.actionId, turn);
+        if (turn.kind === 'tool' && turn.status === 'success' && turn.eventKind === 'pending_action_confirmation_result'
+          && turn.toolName === 'confirmation.result' && typeof turn.inputSummary.pendingActionId === 'string') {
+          receipts.set(turn.inputSummary.pendingActionId, turn.references.filter(ref => String(ref.type) === 'StudentRecord').map(ref => ref.id));
+        }
         if (turn.taskId !== request.taskId || turn.kind !== 'tool' || turn.status !== 'success'
           || turn.eventKind !== 'agent_auto_save_result' || !turn.executionId
           || turn.toolName !== 'students.records.capture.prepare') continue;
@@ -96,6 +107,14 @@ export function createStudentRecordSaver(options: {
       if (before && seen.has(before)) throw new Error(unsettled);
       if (before) seen.add(before);
     } while (before);
+    const current = request.pendingActionId ? proposals.get(request.pendingActionId)
+      : proposals.size === 1 ? [...proposals.values()][0] : undefined;
+    if (current) {
+      request.pendingActionId = current.actionId;
+      writeStudentRecordRequest(request);
+      if (current.status !== 'consumed') return { kind: 'confirmation', turn: current };
+      for (const id of receipts.get(current.actionId) ?? []) ids.add(id);
+    }
     if (ids.size === 0 && previous?.taskId && allowResume && task.canResume && task.status === 'failed') {
       // A failed execution can already have persisted a record: inspect receipts before resuming.
       const resumed = (await api.resume(teacherId, task)).task;
@@ -123,7 +142,7 @@ export function createStudentRecordSaver(options: {
     writeStudentRecordRequest(request);
     return saved;
   }
-  return async (teacherId: string, studentId: string, originalText: string): Promise<StudentRecordItem> => {
+  return async (teacherId: string, studentId: string, originalText: string): Promise<StudentRecordPreparation> => {
     const key = JSON.stringify([teacherId, studentId, originalText]);
     const existing = inflight.get(key);
     if (existing) return existing;

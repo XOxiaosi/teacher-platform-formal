@@ -1,9 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { createStudentService } from '../../features/students/index.js';
-import {
-  createStudentRecordsService,
-  createStudentSourceRecordService,
-} from '../../features/student-records/index.js';
+import { createStudentRecordsService, createStudentSourceRecordService } from '../../features/student-records/index.js';
 import { createAssessmentService } from '../../features/assessments/index.js';
 import { createStudentTimelineService } from '../../features/student-timeline/index.js';
 import { createScheduleService } from '../../features/scheduling/index.js';
@@ -62,6 +59,7 @@ import { createMediaAssetService } from '../../features/media/index.js';
 import { createMediaAssetRetention, createMediaAssetRetentionWorker } from '../../features/media/index.js';
 import { createCaptureService } from '../../features/capture/index.js';
 import { redactCaptureSources } from '../../features/capture/capture-record-redaction.js';
+import { redactDeferredIntentReceipts } from '../teaching-runtime/deferred-intent-redaction.js';
 import { isSafeAdminDatabaseName } from '../../features/admin/teacher-overview.js';
 import { createTeacherPreferencesService } from '../../features/teacher-preferences/teacher-preferences-service.js';
 import {
@@ -153,7 +151,7 @@ export function createCoreRouteDependencies(
       : undefined);
   const students = createStudentService({ getClient: clientProvider.getClient });
   const studentRecords = createStudentRecordsService({ getClient: clientProvider.getClient,
-    cipher: fieldCipher, deletionCallbacks: { redactCommunicationCreateReceipts, redactCaptureSources } });
+    cipher: fieldCipher, deletionCallbacks: { redactCommunicationCreateReceipts, redactCaptureSources, redactDeferredIntentReceipts } });
   const studentSources = createStudentSourceRecordService({ getClient: clientProvider.getClient, cipher: fieldCipher });
   const assessments = createAssessmentService({ getClient: clientProvider.getClient, cipher: fieldCipher });
   const studentTimeline = createStudentTimelineService({ getClient: clientProvider.getClient, cipher: fieldCipher });

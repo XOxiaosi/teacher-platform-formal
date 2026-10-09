@@ -58,11 +58,10 @@ function renderFormalWorkspace(hash: string) {
 }
 
 describe('formal account profile and page feedback entry', () => {
-  it('reads the automatically saved draft into the formal list even after the generation dialog is closed', async () => {
+  it('keeps a closed generation unsaved until the teacher reviews and saves its draft', async () => {
     let resolve!: (value: unknown) => void;
-    let saved = false;
     const data = { ...createDemoData(), feedbacks: [] };
-    mocks.load.mockImplementation(async () => ({ data: saved ? { ...data, feedbacks: [{ id: 'auto-saved', studentId: 's2', title: '服务端自动保存结果', content: '保留的反馈正文', status: '草稿', updatedAt: '2026-10-08' }] } : data,
+    mocks.load.mockImplementation(async () => ({ data,
       studentVersions: {}, feedbackVersions: {}, memoVersions: {}, preferenceVersion: null }));
     mocks.createDraft.mockImplementation(() => new Promise(done => { resolve = done; }));
     renderFormalWorkspace('#/feedback');
@@ -71,12 +70,12 @@ describe('formal account profile and page feedback entry', () => {
     fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
     await act(async () => {
-      saved = true;
-      resolve({ task: { id: 'auto-task', studentId: 's2', status: 'saved', savedFeedbackId: 'auto-saved' }, replayed: false });
+      resolve({ task: { id: 'preview-task', studentId: 's2', status: 'succeeded', savedFeedbackId: null,
+        request: { studentId: 's2', autoSave: false }, draft: { title: '尚未保存的生成结果', content: '待教师核对的正文' } }, replayed: false });
     });
-    expect(await screen.findByText('服务端自动保存结果')).toBeInTheDocument();
+    expect(screen.queryByText('尚未保存的生成结果')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(mocks.createDraft).toHaveBeenCalledWith('teacher-a', expect.objectContaining({ studentId: 's2', autoSave: true }));
+    expect(mocks.createDraft).toHaveBeenCalledWith('teacher-a', expect.objectContaining({ studentId: 's2', autoSave: false }));
     expect(mocks.createFeedback).not.toHaveBeenCalled();
     expect(mocks.changeFeedbackStatus).not.toHaveBeenCalled();
   });

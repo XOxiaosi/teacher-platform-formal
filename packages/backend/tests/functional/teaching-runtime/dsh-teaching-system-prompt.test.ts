@@ -47,13 +47,13 @@ describe('current-turn teaching system prompt', () => {
     const permitted = safeToolDefinitions({ tools, message, history: [] });
     const expectedQueryNames = TEACHING_CAPABILITIES.filter(capability => capability.kind === 'query')
       .map(capability => capability.name).sort();
-    expect(permitted.map(tool => tool.name).sort()).toEqual(expectedQueryNames);
+    expect(permitted.filter(tool => tool.sideEffect === 'read').map(tool => tool.name).sort()).toEqual(expectedQueryNames);
     const broadQueries = safeToolDefinitions({ tools, message: '帮我看看这个', history: [] });
-    expect(broadQueries.map(tool => tool.name).sort()).toEqual(expectedQueryNames);
+    expect(broadQueries.filter(tool => tool.sideEffect === 'read').map(tool => tool.name).sort()).toEqual(expectedQueryNames);
     expect(Buffer.byteLength(JSON.stringify(permitted), 'utf8'))
       .toBe(Buffer.byteLength(JSON.stringify(broadQueries), 'utf8'));
     const visible = projectTeachingModelToolDefinitions(message, permitted);
-    expect(visible.map(tool => tool.name).sort()).toEqual([
+    expect(visible.filter(tool => tool.sideEffect === 'read').map(tool => tool.name).sort()).toEqual([
       'payments.list', 'students.balance', 'students.get', 'students.ledger', 'students.list',
     ]);
     expect(Buffer.byteLength(JSON.stringify(visible), 'utf8'))

@@ -52,6 +52,7 @@ describe('A01 conversation turn association compatibility', () => {
     expect(dto).toMatchObject({
       kind: 'tool', toolName: 'confirmation.result', displayName: '确认操作结果',
       sideEffect: 'read', status: 'success', resultSummary: '已完成：已登记缴费记录',
+      inputSummary: { pendingActionId: 'private-action-id' },
       references: [
         { type: 'Student', id: 'student/private-id', label: '查看学生', route: 'students/student%2Fprivate-id' },
         { type: 'Schedule', id: 'schedule-private-id', label: '打开课程安排', route: 'schedules' },

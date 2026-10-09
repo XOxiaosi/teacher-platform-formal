@@ -1,0 +1,91 @@
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { randomBytes } from 'node:crypto';
+import { err, internalError, notFound, ok, validationError } from '@teacher-platform/contracts';
+import { createActionTokenSigner } from '../../features/pending-action/index.js';
+import { toPendingActionData } from '../../features/pending-action/pending-action-mapper.js';
+import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
+import { createToolRegistry } from '../../shared/tool-registry/index.js';
+import type { ConfirmableActionExecutor, ConfirmableActionRegistry, ConfirmableActionExecutionResult } from '../confirmation/types.js';
+import { isTeachingProposal } from './teaching-capabilities.js';
+import { registerTeachingProposals } from './teaching-proposals.js';
+import { canonicalIntent, intentHash, INTENT_ACTION, jsonArguments, object } from './deferred-intent-format.js';
+import { legacyIntentAction, type DeferredIntentPlan } from './deferred-intent.js';
+
+const invalid = (message: string) => err(validationError(message, 'intentConfirmation'));
+const VERIFIED_COMPLETION_READBACKS = new Set(['lessons.complete.prepare', 'lessons.backfillComplete.prepare',
+  'lessons.backfillGroupComplete.prepare', 'lessons.backfillMemberZero.prepare']);
+function readPlan(value: unknown): DeferredIntentPlan | null {
+  if (!object(value) || value.version !== 1 || typeof value.toolName !== 'string' || !isTeachingProposal(value.toolName)
+    || !jsonArguments(value.args) || typeof value.intent !== 'string' || typeof value.taskId !== 'string'
+    || typeof value.executionId !== 'string' || typeof value.sourceTurnId !== 'string' || typeof value.sourceHash !== 'string'
+    || !Number.isSafeInteger(value.sourceSeq)
+    || typeof value.referenceTime !== 'string' || !Number.isInteger(value.contextEpoch) || typeof value.planHash !== 'string') return null;
+  const { planHash, ...body } = value;
+  return intentHash(body) === planHash ? value as unknown as DeferredIntentPlan : null;
+}
+
+/** Runs exclusively inside the ordinary confirmation transaction. No model call and no automatic-save path. */
+export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, cipher: FieldCipher | undefined,
+  registry: () => ConfirmableActionRegistry): ConfirmableActionExecutor {
+  return { async execute(input) {
+    if (!cipher) return err(internalError('意图确认所需加密配置不可用'));
+    const plan = readPlan(input.parameters);
+    if (!plan || input.target.type !== 'TeacherPreference' || input.target.id !== input.teacherId) return invalid('意图确认内容无效');
+    const parent = await tx.pendingAction.findFirst({ where: { id: input.pendingActionId, teacherId: input.teacherId,
+      actionName: INTENT_ACTION, status: 'executing' } });
+    if (!parent || canonicalIntent(decryptJsonFieldValue(cipher, parent.parameters)) !== canonicalIntent(plan)) return invalid('确认内容与保存的意图不一致');
+    const conversation = await tx.conversation.findFirst({ where: { id: parent.conversationId, teacherId: input.teacherId, status: 'active' } });
+    const task = await tx.taskRuntime.findFirst({ where: { id: plan.taskId, teacherId: input.teacherId, conversationId: parent.conversationId,
+      currentExecutionId: plan.executionId, contextEpoch: plan.contextEpoch, status: { not: 'cancelled' } } });
+    const execution = await tx.agentExecution.findFirst({ where: { id: plan.executionId, teacherId: input.teacherId, taskId: plan.taskId,
+      conversationId: parent.conversationId, userTurnId: plan.sourceTurnId } });
+    const source = await tx.conversationTurn.findFirst({ where: { id: plan.sourceTurnId, teacherId: input.teacherId, conversationId: parent.conversationId,
+      role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
+    if (!conversation || !task || !execution || !source || source.seq !== plan.sourceSeq || intentHash(decryptFieldValue(cipher, source.content)) !== plan.sourceHash)
+      return err(notFound('原意图已变化或任务已失效，请重新确认'));
+    // The client is the existing transaction, never a new connection. Original
+    // prepare handlers can read current versions and create a child snapshot;
+    // any returned error rolls both that snapshot and business writes back.
+    const proposals = createToolRegistry();
+    registerTeachingProposals(proposals, { getClient: async () => tx as unknown as PrismaClient, teacherId: input.teacherId,
+      conversationId: parent.conversationId, cipher, signer: createActionTokenSigner({ secret: randomBytes(32) }),
+      confirmedIntent: { toolName: plan.toolName, args: plan.args } });
+    const prepared = await proposals.execute(plan.toolName, plan.args, { teacherId: input.teacherId });
+    if (!prepared.ok) return prepared;
+    // These existing handlers independently compare the formal lesson/ledger
+    // state and intentionally return without creating another pending action.
+    if (VERIFIED_COMPLETION_READBACKS.has(plan.toolName) && object(prepared.value) && prepared.value.status === 'already_saved'
+      && prepared.value.saved === true && typeof prepared.value.summary === 'string' && prepared.value.pendingActionId === undefined)
+      return ok({ summary: prepared.value.summary, references: [] });
+    if (!object(prepared.value) || typeof prepared.value.pendingActionId !== 'string') return invalid('该意图未生成可执行的操作');
+    const child = await tx.pendingAction.findFirst({ where: { id: prepared.value.pendingActionId, teacherId: input.teacherId,
+      conversationId: parent.conversationId, actionName: legacyIntentAction(plan.toolName) } });
+    if (!child || child.id === parent.id) return invalid('意图操作归属不一致');
+    if (child.status === 'consumed') {
+      const receiptOwner = child.batchParentId ? await tx.pendingAction.findFirst({ where: { id: child.batchParentId, teacherId: input.teacherId,
+        conversationId: parent.conversationId, actionName: INTENT_ACTION, status: 'consumed' }, select: { id: true } }) : child;
+      if (!receiptOwner) return invalid('相同操作的确认回执不可用，未重复保存');
+      const receipt = await tx.conversationTurn.findFirst({ where: { teacherId: input.teacherId, conversationId: parent.conversationId,
+        eventKey: `pending-action-result:${receiptOwner.id}`, eventKind: 'pending_action_confirmation_result' } });
+      const payload = receipt ? decryptJsonFieldValue(cipher, receipt.toolResults) : null;
+      if (!object(payload) || payload.pendingActionId !== receiptOwner.id || !object(payload.result) || typeof payload.result.summary !== 'string'
+        || !Array.isArray(payload.result.references) || !payload.result.references.every(ref => object(ref) && typeof ref.type === 'string' && typeof ref.id === 'string'))
+        return invalid('相同操作已执行，未重复保存；请查询正式结果');
+      return ok(payload.result as unknown as ConfirmableActionExecutionResult);
+    }
+    if (child.batchParentId && child.batchParentId !== parent.id) return invalid('意图操作属于另一个未完成确认');
+    const [{ now }] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+    const claimed = await tx.pendingAction.updateMany({ where: { id: child.id, teacherId: input.teacherId, status: 'pending',
+      batchTaskId: null, batchParentId: null, expiresAtTs: { gt: now } }, data: { status: 'executing',
+      batchParentId: parent.id, batchTaskId: plan.taskId, batchExecutionId: plan.executionId, updatedAtTs: now } });
+    if (claimed.count !== 1) return invalid('意图操作已失效，未保存任何内容');
+    const action = toPendingActionData(child, cipher);
+    const executor = registry().get(action.actionName);
+    if (!executor.ok) return executor;
+    const result = await executor.value.execute({ pendingActionId: child.id, teacherId: input.teacherId,
+      target: { type: action.targetType, id: action.targetId }, parameters: action.parameters });
+    if (!result.ok) return result;
+    await tx.pendingAction.update({ where: { id: child.id }, data: { status: 'consumed', consumedAtTs: now, updatedAtTs: now } });
+    return result;
+  } };
+}

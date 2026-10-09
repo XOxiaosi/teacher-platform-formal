@@ -28,12 +28,12 @@ const task = { id: 'task-1', studentId: 'student-1', status: 'succeeded', versio
   request: {}, draft: { title: '标题', content: '正文' }, generation: null, error: null, savedFeedbackId: null, createdAt: new Date(), updatedAt: new Date() };
 
 describe('feedback draft task HTTP routes', () => {
-  it('forwards the explicit automatic draft save choice and rejects non-boolean values', async () => {
+  it('requires explicit saving for new AI drafts even from an old client requesting auto-save', async () => {
     const deps = dependencies();
     (deps.feedbackDraftTasks.create as ReturnType<typeof vi.fn>).mockResolvedValue(ok({ task, replayed: false }));
     const body = { clientRequestId: 'auto-route', studentId: 'student-1', autoSave: true };
     expect((await invoke(deps, '/feedback/draft-tasks', 'post', { teacherId: 'teacher-a', body })).statusCode).toBe(201);
-    expect(deps.feedbackDraftTasks.create).toHaveBeenCalledWith(expect.objectContaining({ teacherId: 'teacher-a', autoSave: true }));
+    expect(deps.feedbackDraftTasks.create).toHaveBeenCalledWith(expect.objectContaining({ teacherId: 'teacher-a', autoSave: false }));
     expect((await invoke(deps, '/feedback/draft-tasks', 'post', { teacherId: 'teacher-a', body: { ...body, autoSave: 'true' } })).statusCode).toBe(400);
     expect(deps.feedbackDraftTasks.create).toHaveBeenCalledTimes(1);
   });

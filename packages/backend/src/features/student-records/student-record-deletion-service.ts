@@ -251,6 +251,7 @@ export function createStudentRecordDeletionService(dependencies: {
 
           await invalidateRelatedDraftTasks(tx, input.teacherId, studentIds, recordIds, redactedAt);
           await deletionCallbacks.redactCommunicationCreateReceipts(tx, input.teacherId, new Set(recordIds), cipher);
+          await deletionCallbacks.redactDeferredIntentReceipts?.(tx, input.teacherId, new Set(recordIds), cipher, redactedAt);
 
           const auditTargets = [
             { targetType: 'StudentRecord', targetId: { in: recordIds } },

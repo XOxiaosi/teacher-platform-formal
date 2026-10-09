@@ -13,6 +13,7 @@ import { ArrowDown, CircleAlert, LoaderCircle, Sparkles } from 'lucide-react';
 import { MaterialUpload } from '../captures/MaterialUpload';
 import { isConfirmableActionName } from './confirmation-actions';
 import { conversationTimeLabels } from './conversation-time';
+import { ApiError } from '../../api/client';
 
 interface Props {
   teacherId: string; conversationId: string; transport?: AssistantTransport; messageState?: MessageState;
@@ -169,6 +170,11 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
         const result = transport?.pendingActionApi
           ? await transport.pendingActionApi.confirm({ teacherId, actionId: turn.actionId, actionToken: turn.actionToken! })
           : await confirmPendingAction(teacherId, turn.actionId, turn.actionToken!);
+        const confirmed = result && 'pendingAction' in result ? result.pendingAction : null;
+        if (turn.actionName === 'assistant.intent' && (!confirmed || typeof confirmed !== 'object'
+          || !('id' in confirmed) || confirmed.id !== turn.actionId || !('status' in confirmed) || confirmed.status !== 'consumed')) {
+          throw new Error('Unverified intent execution');
+        }
         const receipt = result && 'result' in result ? result.result?.summary : undefined;
         if (receipt && conversationScope.current === scope) setConfirmationReceipts(current => ({ ...current, [turn.actionId]: receipt }));
       } else if (transport?.pendingActionApi) await transport.pendingActionApi.cancel({ teacherId, actionId: turn.actionId });
@@ -185,7 +191,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
           if (conversationScope.current === scope) setWorkspaceRefreshError('教学资料更新未能同步，请刷新页面核对后再操作。');
         }
       }
-    } catch {
+    } catch (failure) {
       if (operation === 'cancel') {
         try {
           const current = transport?.pendingActionApi
@@ -205,7 +211,10 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
       }
       if (conversationScope.current === scope) setConfirmationError(current => ({
         ...current,
-        [turn.actionId]: operation === 'confirm' ? '暂时无法确认保存，请重试。' : '暂时无法取消变更，请重试。',
+        [turn.actionId]: operation === 'confirm' && turn.actionName === 'assistant.intent'
+          && failure instanceof ApiError && ['VALIDATION_ERROR', 'VERSION_CONFLICT'].includes(failure.error.code)
+          ? `尚未保存：${failure.error.message}。请修改意图后再确认。`
+          : operation === 'confirm' ? '暂时无法确认保存，请重试。' : '暂时无法取消变更，请重试。',
       }));
     } finally {
       pendingConfirmationRequests.current.delete(turn.actionId);

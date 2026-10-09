@@ -101,7 +101,9 @@ export function createFeedbackRouter(dependencies: FeedbackGenerateRouteDependen
   router.post('/feedback/draft-tasks', async (req, res) => {
     const teacher = getTeacherId(req); if (!teacher.ok) return void sendTeacherError(res, teacher.error);
     const parsed = parseDraftTaskBody(req.body, true); if (!parsed.ok) return void sendTeacherError(res, parsed.error);
-    sendResult(res, await dependencies.feedbackDraftTasks.create({ teacherId: teacher.value, ...parsed.value }), 201);
+    // New AI drafts always wait for the teacher's explicit save. Persisted
+    // historical tasks keep their recovery semantics in get/retry.
+    sendResult(res, await dependencies.feedbackDraftTasks.create({ teacherId: teacher.value, ...parsed.value, autoSave: false }), 201);
   });
   router.get('/feedback/draft-tasks', async (req, res) => {
     const teacher = getTeacherId(req); if (!teacher.ok) return void sendTeacherError(res, teacher.error);

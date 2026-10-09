@@ -283,9 +283,9 @@ describe('real DSH teaching runtime configuration gate', () => {
     ];
     const message = '这节课的原定日期是每周六的上午十点到12点，周璐冰同学他9月的第一周就已经来了，朱翔是第二周才来的，你直接加学生、加课、补录';
     expect(safeToolDefinitions({ tools, history, message }).map(tool => tool.name))
-      .toEqual(['students.list', 'lessons.backfillMemberZero.prepare']);
+      .toEqual(['students.list', 'students.create.prepare', 'lessons.backfillMemberZero.prepare']);
   });
-  it('keeps communication history queryable without exposing a write proposal for read requests', () => {
+  it('keeps query and draft capabilities stable without interpreting the user sentence', () => {
     const definitions = [
       { name: 'communications.list', sideEffect: 'read' as const, description: '查询家长沟通记录', parameters: {} },
       { name: 'communications.create.prepare', sideEffect: 'create' as const, description: '记录沟通', parameters: {} },
@@ -294,7 +294,7 @@ describe('real DSH teaching runtime configuration gate', () => {
     for (const message of ['查一下家长沟通记录', '看看家长沟通记录', '查询家长沟通记录']) {
       const names = safeToolDefinitions({ tools, history: [], message }).map(tool => tool.name);
       expect(names).toContain('communications.list');
-      expect(names).not.toContain('communications.create.prepare');
+      expect(names).toContain('communications.create.prepare');
     }
     const writeNames = safeToolDefinitions({ tools, history: [], message: '记录昨晚和家长电话沟通的情况' })
       .map(tool => tool.name);

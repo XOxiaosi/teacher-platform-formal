@@ -59,36 +59,31 @@ describe('single teaching capability catalogue admission', () => {
       history: [], tools: definitions });
     expect(request.tools.find(tool => tool.name === name)).toMatchObject({ sideEffect: 'create' });
     expect(request.tools.some(tool => tool.name === name.replace('.prepare', ''))).toBe(false);
-    expect(request.tools.some(tool => tool.name.startsWith('memos.') && tool.sideEffect !== 'read') && message.includes('家长')).toBe(false);
+    expect(request.tools.filter(tool => tool.name.endsWith('.prepare')).map(tool => tool.name).sort())
+      .toEqual(teachingProposalNames().sort());
+    expect(request.tools.find(tool => tool.name === 'memos.prepare')).toMatchObject({ sideEffect: 'create' });
+    expect(request.tools.filter(tool => tool.sideEffect !== 'read').every(tool => tool.name.endsWith('.prepare'))).toBe(true);
     expect(getClient).not.toHaveBeenCalled();
   });
 
-  it('exposes the ordinary completion proposal for scheduled lessons and keeps backfill scoped to history', () => {
-    const { tools } = registeredTools();
-    const ordinary = safeToolDefinitions({ tools,
-      message: '这节课已经上完了', history: [] }).map(tool => tool.name);
-    expect(ordinary).toContain('lessons.complete.prepare');
-    expect(ordinary).not.toContain('lessons.backfillComplete.prepare');
-
-    const question = safeToolDefinitions({ tools,
-      message: '这节课已经上完了吗？', history: [] }).map(tool => tool.name);
-    expect(question).not.toContain('lessons.complete.prepare');
-
-    const incompleteMember = safeToolDefinitions({ tools,
-      message: '还有个学生小明要建档，加入已有历史小班补录出勤', history: [] }).map(tool => tool.name);
-    expect(incompleteMember).not.toContain('lessons.backfillMemberZero.prepare');
-
-    const deniedCreate = safeToolDefinitions({ tools,
-      message: '不要新增学生小明，年级高一', history: [] }).map(tool => tool.name);
-    expect(deniedCreate).not.toContain('students.create.prepare');
-
-    const historical = safeToolDefinitions({ tools,
-      message: '朱翔之前已经上了两次课，请补录完课并核对扣课', history: [] }).map(tool => tool.name);
-    expect(historical).toContain('lessons.backfillComplete.prepare');
-    expect(historical).not.toContain('lessons.complete.prepare');
+  it('keeps the audited proposal catalogue constant across wording while every direct write remains unavailable', async () => {
+    const { tools, getClient } = registeredTools();
+    const expected = TEACHING_CAPABILITIES.map(capability => capability.name).sort();
+    for (const message of ['这节课已经上完了', '这节课已经上完了吗？',
+      '还有个学生小明要建档，加入已有历史小班补录出勤', '不要新增学生小明，年级高一',
+      '朱翔之前已经上了两次课，请补录完课并核对扣课']) {
+      const definitions = safeToolDefinitions({ tools, message, history: [] });
+      expect(definitions.map(tool => tool.name).sort()).toEqual(expected);
+      expect(definitions.filter(tool => tool.sideEffect !== 'read').every(tool => tool.name.endsWith('.prepare'))).toBe(true);
+      for (const direct of ['students.create', 'lessons.complete', 'lessons.backfillComplete', 'payments.create']) {
+        expect(definitions.map(tool => tool.name)).not.toContain(direct);
+        expect(await tools.execute(direct, {})).toMatchObject({ ok: false });
+      }
+    }
+    expect(getClient).not.toHaveBeenCalled();
   });
 
-  it('exposes explicitly requested student creation as a bound direct write only on an exact request', () => {
+  it('exposes student creation only as a proposal and never as a direct write', () => {
     const { tools } = registeredTools();
     const explicit = safeToolDefinitions({ tools, message: '新增学生合成新生，年级初二', history: [] }).map(tool => tool.name);
     expect(explicit).toContain('students.create.prepare');

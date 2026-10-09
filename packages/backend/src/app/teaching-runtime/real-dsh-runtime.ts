@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { assessTeachingRequest, scopedTeachingTools } from './teaching-request-policy.js';
-import { isAdmittedTeachingCapability } from './teaching-capabilities.js';
+import { isAdmittedTeachingCapability, isTeachingDirectCapability } from './teaching-capabilities.js';
 import { createDshHostEnvironment } from './dsh-host-environment.js';
 import { encodeDshHostRequest, encodeDshHostToolResult, sendDshHostRequest, sendDshHostToolResult,
   type EncodedDshHostRequest } from './dsh-host-transport.js';
@@ -127,9 +126,8 @@ const FORBIDDEN_TOOL_ARGUMENTS = new Set(['teacherId', 'prisma', 'credentials', 
 function wireToolName(name: string): string { return name.replaceAll('.', '_'); }
 
 export function safeToolDefinitions(input: Pick<TeachingRuntimeInput, 'tools' | 'message' | 'history'>): ToolDefinition[] {
-  const allowed = new Set(scopedTeachingTools(input.tools.definitions.map(tool => tool.name), assessTeachingRequest(input.message, input.history)));
   return input.tools.definitions
-    .filter(definition => allowed.has(definition.name))
+    .filter(definition => !isTeachingDirectCapability(definition.name))
     .filter(isAdmittedTeachingCapability)
     .map((definition) => {
       const parameters = structuredClone(definition.parameters);

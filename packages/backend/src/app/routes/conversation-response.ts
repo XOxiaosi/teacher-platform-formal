@@ -201,7 +201,8 @@ function toToolTurnDto(
       displayName: presentation.displayName,
       sideEffect: presentation.sideEffect,
       status: 'success',
-      inputSummary: {},
+      inputSummary: isRecord(turn.toolResults) && typeof turn.toolResults.pendingActionId === 'string'
+        ? { pendingActionId: turn.toolResults.pendingActionId } : {},
       resultSummary: truncate(turn.content, PREVIEW_MAX_LENGTH),
       references: confirmationResultReferences(result.references),
       error: null,

@@ -19,7 +19,7 @@ describe('complete formal record panel', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('记录内容'), { target: { value: '自动分类的课堂观察' } });
     mock.list.mockRejectedValueOnce(new Error('核对读取中断'));
-    fireEvent.click(screen.getByRole('button', { name: '保存记录' }));
+    fireEvent.click(screen.getByRole('button', { name: '整理记录' }));
     await screen.findByText('记录已保存，列表刷新失败。请重试刷新。');
     expect(screen.getByLabelText('记录内容')).toBeDisabled();
     expect(mock.saveAI).toHaveBeenCalledTimes(1);

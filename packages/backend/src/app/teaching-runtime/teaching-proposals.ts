@@ -28,6 +28,25 @@ interface Options {
   signer: ActionTokenSigner; cipher: FieldCipher;
   taskId?: string; executionId?: string; studentCreateAuthorization?: ExplicitStudentCreateDetails;
   intakeAuthorization?: TeachingRequestPolicy['intakeAuthorization'];
+  /** Draft registration only; deferredIntentRegistry must wrap these handlers. */
+  deferIntent?: boolean;
+  /** Server-only: supplied from an already claimed assistant.intent snapshot. */
+  confirmedIntent?: { toolName: string; args: Record<string, unknown> };
+}
+
+function confirmedIntakeAuthorization(options: Options): TeachingRequestPolicy['intakeAuthorization'] {
+  if (options.confirmedIntent?.toolName !== 'students.intake.prepare') return options.intakeAuthorization;
+  const args = options.confirmedIntent.args;
+  const students = Array.isArray(args.students) ? args.students : [];
+  const writes = ['students.create.prepare'];
+  if (students.some(s => s && typeof s === 'object' && s.payment !== undefined)) writes.push('payments.create.prepare');
+  if (args.weeklySchedule !== undefined || args.weeklySchedules !== undefined || args.onceSchedule !== undefined) writes.push('scheduling.prepare');
+  if (Array.isArray(args.historySessions) && args.historySessions.length) writes.push('lessons.backfillGroupComplete.prepare');
+  if (students.some(s => s && typeof s === 'object' && s.unitPriceCents !== undefined)) writes.push('students.unitPrice.prepare');
+  return { students: students.filter(s => s && typeof s === 'object' && typeof s.name === 'string' && typeof s.grade === 'string')
+    .map(s => ({ name: s.name as string, grade: s.grade as string,
+      ...(typeof s.studentId === 'string' ? { studentId: s.studentId } : {}),
+      ...(typeof s.unitPriceCents === 'number' ? { unitPriceCents: s.unitPriceCents } : {}) })), writes };
 }
 
 function createConversationPendingActions(db: PrismaClient, options: Options) {
@@ -46,8 +65,8 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
   const { teacherId, conversationId } = options;
   registerHistoricalCompletionProposal(registry, options);
   registerSharedHistoricalCompletionProposal(registry, options);
-  if (options.intakeAuthorization) registerStudentIntakeProposal(registry, { ...options,
-    intakeAuthorization: options.intakeAuthorization });
+  const intakeAuthorization = confirmedIntakeAuthorization(options);
+  if (intakeAuthorization || options.deferIntent || options.confirmedIntent) registerStudentIntakeProposal(registry, { ...options, intakeAuthorization });
   registerHistoricalMemberZeroProposal(registry, options);
   registerLessonActionProposals(registry, options);
   registerLessonStatusCorrectionProposal(registry, options);

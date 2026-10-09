@@ -1,0 +1,102 @@
+import type { PrismaClient } from '@prisma/client';
+import { err, internalError, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
+import { createPendingActionService, type ActionTokenSigner } from '../../features/pending-action/index.js';
+import { toPendingActionData } from '../../features/pending-action/pending-action-mapper.js';
+import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
+import type { ToolRegistry } from '../../shared/tool-registry/types.js';
+import { isTeachingProposal } from './teaching-capabilities.js';
+import { deferredDefinition, intentHash, intentSummary, INTENT_ACTION, jsonArguments, MAX_INTENT_SUMMARY, object } from './deferred-intent-format.js';
+
+export interface DeferredIntentOptions {
+  getClient: () => Promise<PrismaClient>; cipher: FieldCipher; signer: ActionTokenSigner;
+  teacherId: string; conversationId: string; taskId: string; executionId: string; sourceTurnId: string;
+  leaseToken: string; leaseEpoch: number;
+  recordIntent?: { studentId: string; originalText: string };
+}
+export interface DeferredIntentPlan {
+  version: 1; toolName: string; args: Record<string, unknown>; intent: string;
+  taskId: string; executionId: string; sourceTurnId: string; sourceHash: string;
+  sourceSeq: number; referenceTime: string; contextEpoch: number; planHash: string;
+}
+class IntentRollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('intent proposal rollback'); } }
+export const legacyIntentAction = (toolName: string) => ({
+  'scheduling.prepare': 'scheduling.create', 'memos.prepare': 'memos.create',
+  'lessons.complete.prepare': 'scheduling.complete', 'lessons.statusCorrection.prepare': 'lessons.correctStatus',
+  'materials.candidates.edit.prepare': 'materials.candidate.update', 'materials.candidates.defer.prepare': 'materials.candidate.update',
+  'materials.candidates.reject.prepare': 'materials.candidate.update', 'materials.candidates.archive.prepare': 'materials.candidate.update',
+} as Record<string, string>)[toolName] ?? toolName.replace(/\.prepare$/u, '');
+
+/** Only the confirmation executor calls original prepare handlers. This adapter never does. */
+export function deferredIntentRegistry(registry: ToolRegistry, options: DeferredIntentOptions): ToolRegistry {
+  return { ...registry, register(definition, handler) {
+    if (!isTeachingProposal(definition.name)) return registry.register(definition, handler);
+    return registry.register(deferredDefinition(definition), async (raw, context) => {
+      if (context.teacherId !== options.teacherId) return err(notFound('会话不存在'));
+      const supplied = jsonArguments(raw);
+      if (!supplied || supplied.intent !== undefined && (typeof supplied.intent !== 'string' || supplied.intent.length > 4_000)
+        || supplied.replaceIntentId !== undefined && (typeof supplied.replaceIntentId !== 'string' || supplied.replaceIntentId.length > 128))
+        return err(validationError('意图内容不是有效的 JSON 或超过长度限制', 'arguments'));
+      const { intent: intentValue, replaceIntentId, ...args } = supplied;
+      const intent = typeof intentValue === 'string' ? intentValue.trim() : '';
+      if (options.recordIntent) {
+        if (definition.name !== 'students.records.capture.prepare') return err(validationError('本次只处理所选学生的教学记录', 'authorization'));
+        args.studentId = options.recordIntent.studentId;
+        args.sourceText = options.recordIntent.originalText;
+        args.visibility = 'internal_only';
+      }
+      const summary = intentSummary(definition.name, args, intent);
+      if (summary.length > MAX_INTENT_SUMMARY) return err(validationError('确认内容过长，请分次整理', 'arguments'));
+      try {
+        return await (await options.getClient()).$transaction(async tx => {
+          await tx.$queryRaw`SELECT id FROM "Conversation" WHERE id = ${options.conversationId} AND "teacherId" = ${options.teacherId} FOR UPDATE`;
+          await tx.$queryRaw`SELECT id FROM "TaskRuntime" WHERE id = ${options.taskId} AND "teacherId" = ${options.teacherId} FOR UPDATE`;
+          const [{ now }] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+          const conversation = await tx.conversation.findFirst({ where: { id: options.conversationId, teacherId: options.teacherId, status: 'active' } });
+          const task = await tx.taskRuntime.findFirst({ where: { id: options.taskId, teacherId: options.teacherId, conversationId: options.conversationId,
+            currentExecutionId: options.executionId, status: 'running', leaseToken: options.leaseToken, leaseEpoch: options.leaseEpoch, leaseExpiresAtTs: { gt: now } } });
+          const execution = await tx.agentExecution.findFirst({ where: { id: options.executionId, teacherId: options.teacherId,
+            taskId: options.taskId, conversationId: options.conversationId, userTurnId: options.sourceTurnId } });
+          const source = await tx.conversationTurn.findFirst({ where: { id: options.sourceTurnId, teacherId: options.teacherId,
+            conversationId: options.conversationId, role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
+          const newer = source && await tx.conversationTurn.findFirst({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
+            role: 'user', seq: { gt: source.seq ?? 0 }, redactedAtTs: null, invalidatedAtTs: null }, select: { id: true } });
+          if (!conversation || !task || !execution || !source || source.seq === null || newer)
+            return err(notFound('当前意图任务已结束或已被新消息替代'));
+          if (options.recordIntent && !await tx.student.findFirst({ where: { id: options.recordIntent.studentId, teacherId: options.teacherId }, select: { id: true } }))
+            return err(notFound('学生不存在'));
+          const toolCallId = `intent:${intentHash([options.executionId, options.sourceTurnId, definition.name, args])}`;
+          const existing = await tx.pendingAction.findUnique({ where: { teacherId_toolCallId: { teacherId: options.teacherId, toolCallId } } });
+          if (existing) {
+            const action = toPendingActionData(existing, options.cipher);
+            return ok({ pendingActionId: action.id, toolCallId, summary: action.afterSummary,
+              status: action.status === 'consumed' ? 'already_saved' : action.status === 'pending' ? 'pending_confirmation' : action.status,
+              saved: action.status === 'consumed' });
+          }
+          const body = { version: 1 as const, toolName: definition.name, args, intent, taskId: options.taskId, executionId: options.executionId,
+            sourceTurnId: source.id, sourceSeq: source.seq, sourceHash: intentHash(decryptFieldValue(options.cipher, source.content)),
+            referenceTime: now.toISOString(), contextEpoch: task.contextEpoch };
+          const parameters = { ...body, planHash: intentHash(body) };
+          const previous = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
+            status: 'pending', batchParentId: null, actionName: { in: [INTENT_ACTION, legacyIntentAction(definition.name)] } } });
+          const obsolete = previous.filter(row => {
+            if (row.actionName !== INTENT_ACTION) return row.createdAtTs <= source.createdAtTs && row.batchTaskId === null;
+            const plan = decryptJsonFieldValue(options.cipher, row.parameters);
+            return object(plan) && (typeof plan.sourceSeq === 'number' && plan.sourceSeq < source.seq!
+              || definition.name === 'students.intake.prepare' && plan.toolName === definition.name && plan.sourceTurnId === source.id
+              || row.id === replaceIntentId);
+          });
+          if (replaceIntentId && !previous.some(row => row.id === replaceIntentId && row.actionName === INTENT_ACTION))
+            return err(notFound('要修订的意图卡不存在或已失效'));
+          if (obsolete.length) await tx.pendingAction.updateMany({ where: { id: { in: obsolete.map(row => row.id) }, teacherId: options.teacherId, status: 'pending' },
+            data: { status: 'cancelled', cancelledAtTs: now, updatedAtTs: now } });
+          const pending = createPendingActionService({ prisma: tx, cipher: options.cipher, actionTokenSigner: options.signer,
+            conversationOwner: { async getOwnedConversation() { return ok({ id: conversation.id, status: conversation.status }); } } });
+          const created = await pending.createPendingAction({ teacherId: options.teacherId, conversationId: options.conversationId, toolCallId,
+            actionName: INTENT_ACTION, target: { type: 'TeacherPreference', id: options.teacherId }, parameters, beforeSummary: null, afterSummary: summary });
+          if (!created.ok) throw new IntentRollback(created);
+          return ok({ pendingActionId: created.value.pendingAction.id, toolCallId, summary, status: 'pending_confirmation', saved: false });
+        });
+      } catch (cause) { return cause instanceof IntentRollback ? cause.result : err(internalError('意图确认卡未能保存，请稍后重试')); }
+    });
+  } };
+}

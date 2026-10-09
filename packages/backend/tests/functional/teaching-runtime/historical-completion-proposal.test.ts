@@ -15,6 +15,8 @@ import { createConversationService } from '../../../src/features/conversation/in
 import { extractToolCallIds } from '../../../src/app/routes/conversation-response.js';
 import { createPaymentService, createLessonLedgerService } from '../../../src/features/payments/index.js';
 import { createScheduleService } from '../../../src/features/scheduling/index.js';
+import { createToolRegistry } from '../../../src/shared/tool-registry/index.js';
+import { registerTeachingProposals } from '../../../src/app/teaching-runtime/teaching-proposals.js';
 
 let database: IsolatedPostgres;
 let prisma: PrismaClient;
@@ -65,20 +67,32 @@ async function setup(options: { naturalRequest?: boolean; emptyBalance?: boolean
   const conversations = createConversationService({ prisma, cipher });
   const pending = createPendingActionService({ prisma, cipher, actionTokenSigner: signer,
     conversationOwner: { getOwnedConversation: input => conversations.getConversation(input) } });
-  const transaction = createConfirmationTransactionPort({ rawPrisma: prisma });
+  const transaction = createConfirmationTransactionPort({ rawPrisma: prisma, cipher });
   const confirm = createConfirmPendingActionUseCase({ actionTokenSigner: signer, transaction });
 
   async function runRequest() {
+    // Domain tests keep the original prepared snapshots, including stale
+    // balance validation. Natural attendance cases exercise the real runner.
+    if (!options.naturalRequest) {
+      const registry = createToolRegistry();
+      registerTeachingProposals(registry, { getClient: async () => prisma, teacherId, conversationId, cipher, signer });
+      const result = await registry.execute('lessons.backfillComplete.prepare', request(student.id), { teacherId });
+      const rows = await prisma.pendingAction.findMany({ where: { teacherId, conversationId }, select: { toolCallId: true } });
+      const actions = await pending.listForConversationToolCalls({ teacherId, conversationId, toolCallIds: rows.map(row => row.toolCallId) });
+      if (!actions.ok) throw new Error('domain confirmation');
+      return { result, actions: actions.value };
+    }
     const received = await tasks.receiveMessage({ teacherId, conversationId, clientRequestId: randomUUID(),
       message: options.naturalRequest ? '刚才那个学生国庆十月246上了三次课，早上10-12' : '补录两次历史小班课，确认完课并各扣 1 次课时' });
     if (!received.ok) throw new Error('receipt');
+    let preparedId = '';
     const driver: TeachingRuntimeDriver = { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
       if (options.naturalRequest) {
         const definitions = safeToolDefinitions(input);
         expect(definitions.map(tool => tool.name)).toContain('lessons.backfillComplete.prepare');
-        expect(definitions.map(tool => tool.name)).not.toContain('students.intake.prepare');
+        expect(definitions.find(tool => tool.name === 'students.intake.prepare')?.parameters).toHaveProperty('properties.intent');
         expect(definitions.map(tool => tool.name)).not.toContain('students.create');
-        expect(definitions.map(tool => tool.name)).not.toContain('payments.create.prepare');
+        expect(definitions.find(tool => tool.name === 'payments.create.prepare')?.parameters).toHaveProperty('properties.intent');
         const host = parseHostRequest({ sessionId: 'synthetic-attendance', executionId: input.executionId,
           sessionRoot: process.cwd(), resume: false, message: input.message, model: 'synthetic-only',
           budget: { model: 'synthetic-only', version: 1, maxInputTokens: 50000, maxOutputTokens: 1000 },
@@ -89,6 +103,7 @@ async function setup(options: { naturalRequest?: boolean; emptyBalance?: boolean
         sessions: ['2026-10-02', '2026-10-04', '2026-10-06'].map(day => ({ day, start: '10:00', end: '12:00' })) } : request(student.id);
       const prepared = await input.tools.execute('lessons.backfillComplete.prepare', args);
       if (!prepared.ok) return { ok: false, error: { ...prepared.error, retryable: false } };
+      preparedId = (prepared.value as { pendingActionId: string }).pendingActionId;
       return { ok: true, value: { reply: '请核对一次确认卡。', sessionRef: `synthetic:${input.taskId}`,
         status: 'waiting_input', checkpoint: null,
         cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 1, synthetic: true } } };
@@ -100,7 +115,7 @@ async function setup(options: { naturalRequest?: boolean; emptyBalance?: boolean
     const actions = await pending.listForConversationToolCalls({ teacherId, conversationId,
       toolCallIds: extractToolCallIds(turns.value.items) });
     if (!actions.ok) throw new Error('confirmation');
-    return { result, actions: actions.value };
+    return { result, actions: actions.value.filter(action => action.pendingAction.id === preparedId) };
   }
   async function prepare() {
     const { result, actions } = await runRequest();
@@ -128,8 +143,10 @@ describe('BUG-002 historical completion proposal', () => {
     }
     const prepared = await s.prepare();
     expect(prepared.result.ok).toBe(true);
-    expect(prepared.action.pendingAction.actionName).toBe('lessons.backfillComplete');
-    if (emptyBalance) expect(prepared.action.pendingAction.afterSummary).toContain('欠 3 次课时');
+    expect(prepared.action.pendingAction.actionName).toBe('assistant.intent');
+    expect(prepared.action.pendingAction.parameters).toMatchObject({ toolName: 'lessons.backfillComplete.prepare', args: {
+      studentId: s.student.id, deductionPerSession: 1, sessions: ['02', '04', '06'].map(day => ({ day: `2026-10-${day}`, start: '10:00', end: '12:00' })),
+    } });
     expect(await prisma.lesson.count({ where })).toBe(0);
     const saved = await s.confirm.confirm(prepared.input); expect(saved.ok).toBe(true);
     expect(saved).toMatchObject({ ok: true, value: { result: { summary: expect.stringContaining('已为合成朱翔补录') } } });
@@ -150,8 +167,11 @@ describe('BUG-002 historical completion proposal', () => {
     const beforeReplay = await prisma.lessonLedgerEntry.findMany({ where, orderBy: { id: 'asc' } });
     expect(await s.confirm.confirm(prepared.input)).toEqual(saved);
     expect(await prisma.lessonLedgerEntry.findMany({ where, orderBy: { id: 'asc' } })).toEqual(beforeReplay);
-    expect((await s.prepare()).result.ok).toBe(true);
-    expect(await prisma.pendingAction.count({ where })).toBe(1);
+    const repeated = await s.prepare(); expect(repeated.result.ok).toBe(true);
+    expect(await s.confirm.confirm(repeated.input)).toMatchObject({ ok: true, value: { result: { summary: expect.stringContaining('未重复写入') } } });
+    expect(await prisma.pendingAction.count({ where: { ...where, actionName: 'lessons.backfillComplete' } })).toBe(1);
+    expect(await prisma.pendingAction.count({ where: { ...where, actionName: 'assistant.intent', status: 'consumed' } })).toBe(2);
+    expect(await prisma.lessonLedgerEntry.findMany({ where, orderBy: { id: 'asc' } })).toEqual(beforeReplay);
     expect(await prisma.schedule.count({ where })).toBe(3);
   });
 

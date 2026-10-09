@@ -100,7 +100,7 @@ function validateInput(input: CreatePendingActionInput) {
   if (!CONFIRMABLE_ACTION_NAMES.includes(input.actionName)) return validationError('actionName 不可确认执行', 'actionName');
   if (!TARGET_TYPES.has(input.target.type)) return validationError('targetType 无效', 'targetType');
   if (!nonEmptyString(input.target.id)) return validationError('targetId 无效', 'targetId');
-  const summaryLimit = input.actionName === 'assistant.batch' ? 32_000 : input.actionName === 'students.intake' ? MAX_INTAKE_SUMMARY_LENGTH : MAX_SUMMARY_LENGTH;
+  const summaryLimit = input.actionName === 'assistant.intent' ? 131_072 : input.actionName === 'assistant.batch' ? 32_000 : input.actionName === 'students.intake' ? MAX_INTAKE_SUMMARY_LENGTH : MAX_SUMMARY_LENGTH;
   if (input.beforeSummary !== null && !nonEmptyString(input.beforeSummary, summaryLimit)) {
     return validationError('beforeSummary 无效', 'beforeSummary');
   }
@@ -133,17 +133,27 @@ async function filterUnavailableMaterialCandidateActions(
   prisma: PrismaClient | Prisma.TransactionClient,
   actions: PendingActionData[],
 ): Promise<PendingActionData[]> {
-  const materialActions = actions.filter(action => action.actionName === MATERIAL_CANDIDATE_ACTION_NAME);
+  const materialActions = actions.filter(isMaterialCandidateAction);
   if (materialActions.length === 0) return actions;
+  // Deferred drafts may omit business fields. With no complete source identity,
+  // keep the card reviewable; the original handler validates it on confirmation.
+  const incompleteIntentIds = new Set(materialActions.filter(action => {
+    if (action.actionName !== 'assistant.intent') return false;
+    const args = (action.parameters as Record<string, unknown>).args as Record<string, unknown> | undefined;
+    return !args || typeof args.eventId !== 'string' || !args.eventId.trim()
+      || typeof args.candidateId !== 'string' || !args.candidateId.trim();
+  }).map(action => action.id));
   const references = materialActions.flatMap(action => {
     const parameters = action.parameters;
     if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) return [];
-    const value = parameters as Record<string, unknown>;
+    const outer = parameters as Record<string, unknown>;
+    const value = action.actionName === 'assistant.intent' ? outer.args as Record<string, unknown> : outer;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
     if (typeof value.eventId !== 'string' || typeof value.candidateId !== 'string'
-      || value.candidateId !== action.targetId) return [];
+      || action.actionName !== 'assistant.intent' && value.candidateId !== action.targetId) return [];
     return [{ actionId: action.id, teacherId: action.teacherId, eventId: value.eventId, candidateId: value.candidateId }];
   });
-  if (references.length === 0) return actions.filter(action => action.actionName !== MATERIAL_CANDIDATE_ACTION_NAME);
+  if (references.length === 0) return actions.filter(action => !isMaterialCandidateAction(action) || incompleteIntentIds.has(action.id));
 
   const teacherIds = [...new Set(references.map(reference => reference.teacherId))];
   const eventIds = [...new Set(references.map(reference => reference.eventId))];
@@ -180,7 +190,14 @@ async function filterUnavailableMaterialCandidateActions(
   const visibleActionIds = new Set(references.filter(reference => availableSources.has(
     `${reference.teacherId}\u0000${reference.eventId}\u0000${reference.candidateId}`,
   )).map(reference => reference.actionId));
-  return actions.filter(action => action.actionName !== MATERIAL_CANDIDATE_ACTION_NAME || visibleActionIds.has(action.id));
+  return actions.filter(action => !isMaterialCandidateAction(action) || incompleteIntentIds.has(action.id) || visibleActionIds.has(action.id));
+}
+
+function isMaterialCandidateAction(action: PendingActionData): boolean {
+  if (action.actionName === MATERIAL_CANDIDATE_ACTION_NAME) return true;
+  if (action.actionName !== 'assistant.intent' || !action.parameters || typeof action.parameters !== 'object') return false;
+  const name = (action.parameters as Record<string, unknown>).toolName;
+  return typeof name === 'string' && /^materials\.candidates\.(edit|defer|reject|archive)\.prepare$/u.test(name);
 }
 
 function redactUnavailableMaterialCandidateAction(action: PendingActionData): PendingActionData {
@@ -259,7 +276,12 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
     const group = currentMixedProposalScope();
     if ((existing.batchTaskId ?? null) !== (group?.taskId ?? null)
       || (existing.batchExecutionId ?? null) !== (group?.executionId ?? null)) {
-      return err(validationError('该提案属于另一组操作，请重新整理', 'toolCallId'));
+      // An intent's child is never independently confirmable. A later exact
+      // proposal may read its consumed result through the consumed parent.
+      const savedIntent = !group && existing.status === 'consumed' && existing.batchParentId
+        ? await (await getClient()).pendingAction.findFirst({ where: { id: existing.batchParentId,
+          teacherId: input.teacherId, conversationId: input.conversationId, actionName: 'assistant.intent', status: 'consumed' }, select: { id: true } }) : null;
+      if (!savedIntent) return err(validationError('该提案属于另一组操作，请重新整理', 'toolCallId'));
     }
     if (!sameIntent(existing, input, parameters)) {
       return err(validationError('toolCallId 已绑定其他待确认操作', 'toolCallId'));
@@ -275,7 +297,7 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
       const inputError = validateInput(input);
       if (inputError) return err(inputError);
       const normalizedParameters = normalizeJson(input.parameters);
-      const maxLength = input.actionName === 'feedback.draft.create' ? MAX_FEEDBACK_PARAMETERS_LENGTH
+      const maxLength = input.actionName === 'assistant.intent' ? 70_000 : input.actionName === 'feedback.draft.create' ? MAX_FEEDBACK_PARAMETERS_LENGTH
         : input.actionName === 'students.intake' ? MAX_INTAKE_PARAMETERS_LENGTH : MAX_PARAMETERS_LENGTH;
       if (!normalizedParameters || canonicalJson(normalizedParameters).length > maxLength) {
         return err(validationError(input.actionName === 'feedback.draft.create'
@@ -389,7 +411,7 @@ export function createPendingActionService(options: CreatePendingActionServiceOp
       const visibleIds = new Set(visibleRecords.map(record => record.id));
       const result: PendingActionWithToken[] = [];
       for (const record of projectedRecords) {
-        const unavailable = record.actionName === MATERIAL_CANDIDATE_ACTION_NAME && !visibleIds.has(record.id);
+        const unavailable = isMaterialCandidateAction(record) && !visibleIds.has(record.id);
         const projected = withToken(unavailable ? redactUnavailableMaterialCandidateAction(record) : record);
         if (!projected.ok) return projected;
         result.push(unavailable ? { ...projected.value, actionToken: '' } : projected.value);

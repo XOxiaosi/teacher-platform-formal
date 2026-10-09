@@ -150,6 +150,48 @@ function pendingValue(result: Result<unknown, CommonError>) {
 }
 
 describe('material candidate assistant', () => {
+  it('keeps incomplete deferred material intents visible until explicit confirmation validates business fields', async () => {
+    const s = await setup(); const reader = makePendingActionReader();
+    for (const args of [{ text: '教师提供的待整理原文' }, { candidateId: '', text: '教师提供的待整理原文' }]) {
+      const prepared = valueOrThrow(await reader.createPendingAction({ teacherId: s.teacherId, conversationId: s.conversationId,
+        toolCallId: randomUUID(), actionName: 'assistant.intent', target: { type: 'TeacherPreference', id: s.teacherId },
+        parameters: { version: 1, toolName: 'materials.candidates.edit.prepare', args },
+        beforeSummary: null, afterSummary: '等待确认的材料意图' }));
+      expect(await reader.getPendingAction({ teacherId: s.teacherId, pendingActionId: prepared.pendingAction.id })).toMatchObject({ ok: true });
+      const history = valueOrThrow(await reader.listForConversationToolCalls({ teacherId: s.teacherId, conversationId: s.conversationId,
+        toolCallIds: [prepared.pendingAction.toolCallId] }));
+      expect(history).toHaveLength(1);
+      expect(history[0]).toMatchObject({ pendingAction: { status: 'pending', parameters: { args } } });
+      expect(history[0]!.actionToken).not.toBe('');
+    }
+  });
+  it('applies deleted-source filtering to all deferred intent cards without exposing nested arguments', async () => {
+    const s = await setup();
+    const capture = await createCapture(s, '不可回显的意图材料原文');
+    const reader = makePendingActionReader();
+    const cards = [];
+    for (const operation of ['edit', 'defer', 'reject', 'archive']) {
+      const card = valueOrThrow(await reader.createPendingAction({ teacherId: s.teacherId, conversationId: s.conversationId,
+        toolCallId: randomUUID(), actionName: 'assistant.intent', target: { type: 'TeacherPreference', id: s.teacherId },
+        parameters: { version: 1, toolName: `materials.candidates.${operation}.prepare`,
+          args: { eventId: capture.id, candidateId: capture.candidates[0]!.id, text: '不可回显的意图材料原文' } },
+        beforeSummary: null, afterSummary: '不可回显的意图材料原文' }));
+      cards.push(card.pendingAction);
+      expect(await reader.getPendingAction({ teacherId: s.teacherId, pendingActionId: card.pendingAction.id })).toMatchObject({ ok: true });
+    }
+    expect(await s.capture.requestDeletion({ teacherId: s.teacherId, eventId: capture.id, clientRequestId: randomUUID() })).toMatchObject({ ok: true });
+    for (const card of cards) expect(await reader.getPendingAction({ teacherId: s.teacherId, pendingActionId: card.id }))
+      .toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    expect(await reader.listPendingForConversation({ teacherId: s.teacherId, conversationId: s.conversationId, activeAt: new Date() }))
+      .toMatchObject({ ok: true, value: [] });
+    expect(await reader.listActivePendingActions({ teacherId: s.teacherId, activeAt: new Date() }))
+      .toMatchObject({ ok: true, value: { items: [] } });
+    const history = valueOrThrow(await reader.listForConversationToolCalls({ teacherId: s.teacherId, conversationId: s.conversationId,
+      toolCallIds: cards.map(card => card.toolCallId) }));
+    expect(history).toHaveLength(4);
+    for (const item of history) expect(item).toMatchObject({ actionToken: '', pendingAction: { status: 'cancelled', parameters: {}, beforeSummary: null } });
+    expect(JSON.stringify(history)).not.toContain('不可回显的意图材料原文');
+  });
   it('lists teacher-scoped source and version data, and commits edits only through confirmation with rollback and replay', async () => {
     const s = await setup();
     const capture = await createCapture(s);

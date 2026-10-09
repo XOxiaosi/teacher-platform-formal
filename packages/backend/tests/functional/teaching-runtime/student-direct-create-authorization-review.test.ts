@@ -123,5 +123,6 @@ describe('review reproducer: student creation proposals require complete explici
     expect(await prisma.conversationTurn.count({ where: { teacherId, conversationId: conversation.value.id,
       eventKind: 'student_direct_create_receipt' } })).toBe(0);
     expect(await prisma.pendingAction.count({ where: { teacherId, actionName: 'students.create' } })).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId, actionName: 'assistant.intent' } })).toBe(0);
   });
 });

@@ -6,6 +6,7 @@ export interface ToolPresentation {
 }
 
 const PRESENTATIONS: Record<string, ToolPresentation> = {
+  'assistant.intent': { displayName: '执行已确认意图', sideEffect: 'update' },
   'confirmation.result': { displayName: '确认操作结果', sideEffect: 'read' },
   'students.get': { displayName: '查询学生详情', sideEffect: 'read' },
   'students.list': { displayName: '查询学生列表', sideEffect: 'read' },

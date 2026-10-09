@@ -57,7 +57,8 @@ describe('A04 assistant student creation direct authorization boundary', () => {
     expect(offeredTools).not.toContain('students.create');
     expect(offeredTools).toContain('students.create.prepare');
     expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(0);
-    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, status: 'pending', actionName: 'students.create' } })).toBe(1);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, status: 'pending', actionName: 'assistant.intent' } })).toBe(1);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'students.create' } })).toBe(0);
   });
 
   it('replays the same transaction receipt after an outer step receipt failure without creating twice', async () => {

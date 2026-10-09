@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { err, ok } from '@teacher-platform/contracts';
 import { createWechatConfirmationCommands } from '../../../src/app/teaching-runtime/wechat-confirmation-commands.js';
+import { formatTextChunks } from '../../../src/features/wechat/outbound.js';
 
 const pending = (status: string, conversationId = 'conversation-1') => ({
   pendingAction: { id: 'pending-123456', teacherId: 'teacher-1', conversationId, status,
@@ -9,6 +10,26 @@ const pending = (status: string, conversationId = 'conversation-1') => ({
 });
 
 describe('WeChat D07 confirmation commands', () => {
+  it('preserves a full AI intent across text chunks and confirms the exact signed revision without another model call', async () => {
+    const summary = `AI理解：整理林安的记录\n${'原文：需要完整核对的合成内容。\n'.repeat(150)}最后一项：仅内部可见`;
+    const action = { ...pending('pending').pendingAction, actionName: 'assistant.intent', afterSummary: summary };
+    const confirm = vi.fn(async () => ok({ result: { summary: '已保存教学记录', references: [{ type: 'StudentRecord', id: 'record-synthetic' }] } } as never));
+    const commands = createWechatConfirmationCommands({
+      pendingActions: { getPendingAction: async () => ok({ pendingAction: action, actionToken: 'opaque-signed-token' }),
+        listPendingForConversation: async () => ok([action]) } as never,
+      confirmPendingAction: { confirm } as never, clock: { now: async () => ok(new Date()) } as never,
+    });
+    const items = await commands.listPending({ teacherId: 'teacher-1', conversationId: 'conversation-1' });
+    expect(items).toEqual(ok([{ pendingActionId: 'pending-123456', summary }]));
+    const chunks = formatTextChunks(summary, 1500);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.map(chunk => chunk.replace(/^\[\d+\/\d+\]\n/u, '')).join('')).toBe(summary);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(await commands.confirm({ teacherId: 'teacher-1', conversationId: 'conversation-1', pendingActionId: 'pending-123456' }))
+      .toEqual(ok({ summary: '已保存教学记录', references: [{ type: 'StudentRecord', id: 'record-synthetic' }] }));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({ teacherId: 'teacher-1', pendingActionId: 'pending-123456',
+      actionToken: 'opaque-signed-token', source: 'wechat' });
+  });
   it('lists only active pending actions in the requested private conversation', async () => {
     const listPendingForConversation = vi.fn(async () => ok([{
       id: 'pending-123456', afterSummary: '将更新合成备忘',

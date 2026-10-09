@@ -9,6 +9,7 @@ import type { FeedbackStatus } from '../../features/feedback/index.js';
 import { createStudentRecordsService } from '../../features/student-records/index.js';
 import { redactCommunicationCreateReceipts } from '../../features/student-communications/communication-receipts.js';
 import { redactCaptureSources } from '../../features/capture/capture-record-redaction.js';
+import { redactDeferredIntentReceipts } from './deferred-intent-redaction.js';
 import { createLessonLedgerService } from '../../features/payments/index.js';
 import { createMemoService } from '../../features/memos/index.js';
 import { createAssembleParentFeedbackContextUseCase } from '../use-cases/assemble-parent-feedback-context/index.js';
@@ -39,7 +40,7 @@ export function createTeachingRegistry(getClient: () => Promise<PrismaClient>, o
   const balance = createBalanceCalcUseCase({ getClient });
   const records = createStudentRecordsService({
     getClient,
-    deletionCallbacks: { redactCommunicationCreateReceipts, redactCaptureSources },
+    deletionCallbacks: { redactCommunicationCreateReceipts, redactCaptureSources, redactDeferredIntentReceipts },
   });
   const ledger = createLessonLedgerService({ getClient });
   registry.register({

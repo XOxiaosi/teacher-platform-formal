@@ -4,6 +4,7 @@ import type { FieldCipher } from '../../shared/field-encryption/index.js';
 
 export const CONFIRMABLE_ACTION_NAMES = [
   'assistant.batch',
+  'assistant.intent',
   'students.create',
   'students.intake',
   'feedback.draft.create',

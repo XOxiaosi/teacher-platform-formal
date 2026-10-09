@@ -16,6 +16,15 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A18-R1 AI意图确认
+
+- 正式运行器 `task-runtime-runner.ts` 使用 `deferred-intent.ts` 代替句式授权与自动保存；`real-dsh-runtime.ts`保留固定能力目录和账号隔离，不再按姓名/年级/句式剥离提案工具。旧策略模块保留历史兼容测试，不再决定正式助手本轮能力。
+- 新增 `deferred-intent.ts` 管理意图版本、来源、幂等与租约；`deferred-intent-format.ts`承担宽松草稿协议及完整确认内容；`deferred-intent-executor.ts`在既有确认事务内执行冻结参数，复用各业务prepare/executor，避免第二次模型决定参数。这些职责不能由旧自动保存适配器承担。
+- 新增 `deferred-intent-redaction.ts`通过正式回执与明确依据编号清理意图产生的记录副本及未消费反馈草稿；由现有记录删除事务回调，不改正式反馈历史。`deferred-intent-redaction.test.ts`覆盖归属、回滚和保留独立记录；`deferred-intent-registry.test.ts`覆盖卡片修订/取消与重复执行，`deferred-intent-format.test.ts`覆盖宽松协议仍保留实际字段/格式参考，`IntentConfirmation.test.tsx`覆盖完整展示及真实回执。
+- 新增 `scripts/dsh-intent-confirmation-prompt.ts`提供当前确认规则，主提示构建与工具投影识别意图工具协议；部署Dockerfile/runtime-manifest包含新桥接文件。
+- `assistant/TurnContent.tsx`与`ConversationPanel.tsx`展示意图与执行状态；学生记录`AIRecordEditor`/`save-student-record.ts`绑定当前任务卡及正式保存回执；反馈`FeedbackSettings.tsx`先预览再保存。微信复用精确编号的已有确认入口。
+- 验证入口：`assistant-intent-confirmation.test.ts`（真实隔离PG）、`single-intake-dsh-retry.test.ts`（正式DSH协议＋PG）、`intent-confirmation-prompt.test.ts`、关联学生记录与反馈组件回归。新文件分别覆盖此前没有的意图延迟执行/协议场景，实际结果及发布状态只见PROJECT_LOG。
+
 ## A18 自有公网部署
 
 | 职责 | 文件/入口 | 验证 |

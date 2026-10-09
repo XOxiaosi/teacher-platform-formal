@@ -18,6 +18,7 @@ const student = (label: string) => (turn: ConfirmationTurnDto) => {
 };
 
 const confirmationActions: Record<string, ConfirmationActionDefinition> = {
+  'assistant.intent': { label: '本次执行意图' },
   'assistant.batch': { label: '本次教学安排' },
   'students.intake': { label: '学生与课程完整安排', destination: () => ({ href: '#/students', label: '查看学生与课时' }) },
   'students.create': { label: '登记学生', destination: students() },
