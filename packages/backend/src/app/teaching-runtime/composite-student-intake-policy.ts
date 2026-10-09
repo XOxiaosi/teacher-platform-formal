@@ -187,29 +187,51 @@ export function missingSingleIntakeGrade(message: string): string | null {
   return student && !student.grade ? student.name : null;
 }
 
+const GRADE_DEFERRAL = /^(?:年级\s*(?:先不|暂时不|暂不)(?:写|填(?:写)?)|(?:先不|暂时不|暂不)(?:写|填(?:写)?)\s*年级|年级\s*(?:稍后|之后|以后|晚点)再(?:补(?:充)?|填(?:写)?|写))[。！!\s]*$/u;
+
+function priorUserTurns(message: string, history: readonly Turn[]): Turn[] {
+  const prior = [...history];
+  if (prior.at(-1)?.role === 'user' && prior.at(-1)?.content === message) prior.pop();
+  return prior.filter(turn => turn.role === 'user');
+}
+
+/** Only a whole grade-field deferral is transparent. Every other user turn,
+ * including cancellation, a query or another student, ends this pending root. */
+function pendingSingleIntake(history: readonly Turn[]): { name: string; message: string } | null {
+  for (const turn of [...history].reverse()) {
+    if (turn.role !== 'user') continue;
+    if (GRADE_DEFERRAL.test(turn.content.trim())) continue;
+    const name = missingSingleIntakeGrade(turn.content);
+    return name ? { name, message: turn.content } : null;
+  }
+  return null;
+}
+
+export function deferredSingleIntakeGrade(message: string, history: readonly Turn[]): string | null {
+  return GRADE_DEFERRAL.test(message.trim()) ? pendingSingleIntake(priorUserTurns(message, history))?.name ?? null : null;
+}
+
 /** A rejected answer to a missing-grade prompt cannot fall through to broad
  * proposal discovery. A new explicit goal still follows its own normal policy. */
 export function unresolvedSingleIntakeGradeReply(message: string, history: readonly Turn[]): boolean {
-  const prior = [...history];
-  if (prior.at(-1)?.role === 'user' && prior.at(-1)?.content === message) prior.pop();
-  const previous = prior.reverse().find(turn => turn.role === 'user');
-  if (!previous || !missingSingleIntakeGrade(previous.content) || !SINGLE_GRADE.test(message)) return false;
+  if (!pendingSingleIntake(priorUserTurns(message, history)) || !SINGLE_GRADE.test(message)) return false;
   return !/^(?:(?:请|帮我|麻烦|我想|我要)\s*)?(?:新增|新建|添加|创建|登记|记录|修改|更新|更正|给|为|排课|安排|查询|查看)/u.test(message.trim());
 }
 
 function completeSingleIntakeGrade(message: string, history: readonly Turn[]): {
   students: CompositeStudentIntakePolicy['students']; messages: string[];
 } | null {
-  // Only the immediately preceding user goal supplies authority. Assistant
-  // suggestions and any intervening cancellation/query/new goal cannot do so.
-  const previous = [...history].reverse().find(turn => turn.role === 'user');
-  if (!previous) return null;
-  const student = parseSingleStudent(previous.content);
-  if (!student || student.grade) return null;
+  const student = pendingSingleIntake(history);
+  if (!student || QUESTION.test(message) || SOURCE.test(message) || message.match(QUOTED)) return null;
   // Names admitted above contain only Han/letters/middle-dot, never regex syntax.
-  const answer = new RegExp(`^(?:(?:${student.name}|他|她)(?:的年级)?|年级)?\\s*(?:是|读|为)?\\s*(${SINGLE_GRADE.source})\\s*[。！!]?\\s*$`, 'u').exec(message.trim());
-  if (!answer) return null;
-  return { students: [{ name: student.name, grade: answer[1]! }], messages: [previous.content, message] };
+  const gradeClause = new RegExp(`^(?:(?:${student.name}|他|她)(?:的年级)?|年级)?\\s*(?:是|读|为)?\\s*(${SINGLE_GRADE.source})\\s*(?:的)?$`, 'u');
+  const requestClause = /^(?:(?:你|请|麻烦|现在|直接|就|帮我|替我|给我)\s*){0,4}(?:写入|保存|(?:生成|准备)(?:完整)?确认卡|建档(?:并|和|然后)?排课)(?:吧|一下)?$/u;
+  const clauses = continuationClauses(message);
+  const answers = clauses.map(clause => gradeClause.exec(clause)).filter(answer => answer !== null);
+  if (answers.length !== 1 || !clauses.every(clause => gradeClause.test(clause) || requestClause.test(clause))) return null;
+  // Deferral is not an operation grant; only the original root and the explicit
+  // grade answer reach scope(). A request to save still prepares a review card.
+  return { students: [{ name: student.name, grade: answers[0]![1]! }], messages: [student.message, message] };
 }
 
 function parseStudents(message: string): CompositeStudentIntakePolicy['students'] | null {

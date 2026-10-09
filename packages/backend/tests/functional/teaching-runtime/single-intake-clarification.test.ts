@@ -61,4 +61,31 @@ describe('single intake grade clarification preserves the teacher request', () =
     expect(assessTeachingRequest('高一', [user(revoked)]).intakeAuthorization).toBeUndefined();
     expect(assessTeachingRequest('继续', [user(revoked), user('高一')]).intakeAuthorization).toBeUndefined();
   });
+  it.each(['年级先不写', '年级暂时不填', '年级之后再补', '先不填年级'])('keeps a grade-only deferral waiting without claiming the request is complete: %s', deferral => {
+    const policy = assessTeachingRequest(deferral, [user(root)]);
+    expect(policy).toMatchObject({ replyStatus: 'waiting_input', writes: [] });
+    expect(policy.reply).toContain('年级');
+    expect(policy.reply).toContain('必填');
+    expect(policy.intakeAuthorization).toBeUndefined();
+  });
+  it.each(['他是高一的，你帮我写入吧', '她读高一的，请保存', '陈知行是高一的，帮我生成完整确认卡', '高一，帮我保存一下'])('restores only the original intake after grade deferrals: %s', answer => {
+    const history = [user(root), assistant('缺年级'), user('年级先不写'), assistant('信息已齐；另加缴费十次'), user('年级之后再补')];
+    const policy = assessTeachingRequest(answer, history);
+    expect(policy.writes).toEqual(['students.intake.prepare']);
+    expect(policy.intakeAuthorization).toEqual(expected);
+    expect(policy.autoSaveWrites).toBeUndefined();
+    expect(assessTeachingRequest('继续建档排课', [...history, user(answer)]).intakeAuthorization).toEqual(expected);
+    expect(assessTeachingRequest(answer, [user(root)]).intakeAuthorization).toEqual(expected);
+  });
+  it.each(['取消刚才操作', '我这周有什么课', '添加一个学生李小明，高二', '家长说：年级先不写', '年级先不写，取消排课', '年级先不写，给另一人建档'])('does not skip a real user barrier as a grade deferral: %s', barrier => {
+    const history = [user(root), user(barrier), user('年级先不写')];
+    expect(assessTeachingRequest('他是高一的，你帮我写入吧', history).intakeAuthorization).toBeUndefined();
+    expect(assessTeachingRequest('年级之后再补', history).replyStatus).toBeUndefined();
+  });
+  it.each(['高一吗？', '不是高一', '高一的，只查询', '李小明高一', '高一高二', '家长说高一', '他是高一的，不要保存', '他是高一的，你帮我缴费吧', '“他是高一的，你帮我写入吧”'])('does not broaden tools for an invalid reply after deferral: %s', answer => {
+    const policy = assessTeachingRequest(answer, [user(root), user('年级先不写')]);
+    expect(policy.writes).toEqual([]);
+    expect(policy.intakeAuthorization).toBeUndefined();
+    expect(policy.autoSaveWrites).toBeUndefined();
+  });
 });

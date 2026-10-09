@@ -1,7 +1,7 @@
 import { permitsImmediateSave } from './teaching-auto-save-intent.js';
 /** Current-turn scope. History supplies facts, never permission to revive old writes. */
 import { isTeachingProposal, teachingProposalNames, type TeachingCapabilityDomain } from './teaching-capabilities.js';
-import { assessCompositeStudentIntake, isIntakeExplanationQuestion, missingSingleIntakeGrade, unresolvedSingleIntakeGradeReply, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
+import { assessCompositeStudentIntake, deferredSingleIntakeGrade, isIntakeExplanationQuestion, missingSingleIntakeGrade, unresolvedSingleIntakeGradeReply, type CompositeStudentIntakePolicy } from './composite-student-intake-policy.js';
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 export interface ExplicitStudentCreateDetails { name: string; grade: string }
@@ -136,6 +136,9 @@ export function assessTeachingRequest(message: string, history: readonly Turn[] 
   if (CANCEL_TASK.test(current)) return { reply: null, writes: [] };
   const missingGrade = missingSingleIntakeGrade(current);
   if (missingGrade) return { reply: `还缺${missingGrade}的年级，请补充。已保留这次建档与课程安排要求，尚未新增学生或排课。`,
+    replyStatus: 'waiting_input', writes: [] };
+  const deferredGrade = deferredSingleIntakeGrade(current, history);
+  if (deferredGrade) return { reply: `目前学生建档的年级是必填项，暂不填写就还不能准备完整确认卡。已保留${deferredGrade}的建档与课程安排要求；补充实际年级后继续，尚未新增学生或排课。`,
     replyStatus: 'waiting_input', writes: [] };
   let composite = assessCompositeStudentIntake(current, history);
   if (composite?.source === 'continuation') {
