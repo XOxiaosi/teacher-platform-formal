@@ -16,23 +16,35 @@
 | 项目 | 教师 AI 工作平台（TPF） |
 | 更新时间 | 2026-10-10 |
 | 需求版本 | V027；A18-R2手机键盘与聊天区域同步 |
-| 当前阶段 | UI-018：保留现有页面的动效试用 |
-| 当前任务 | UI-018：root安装Taste、动效实现与验证整合；workbench_inventory独立只读审阅 |
-| 当前任务状态 | 已完成：Taste已安装，动效本地试用、回归、构建与独审完成；待用户视觉验收 |
-| 长任务目标及结束条件 | 保留现有页面与业务，安装并试用原版Taste的适用设计方法；动效可操作、键盘与减少动态效果回退有效，回归/构建/独审完成，提供合成资料本地入口 |
-| 当前可执行任务 | 用户视觉验收UI-018；A18-R2安卓真机验收仍保留，无教学代确认 |
-| 被阻塞任务及解除条件 | UI-018无执行阻塞；真实安卓/系统偏好未实测，公网更新不属于本轮范围 |
-| 已确认事实 | main生产准备提交b46dcf9；teachercoding.work由自有ECS承载，Portainer Stack 1完整管理；原麻将站保留 |
+| 当前阶段 | UI-019：现有工作台动效公网发布 |
+| 当前任务 | UI-019：root公网构建、Portainer发布与验证；workbench_inventory独立只读发布审阅 |
+| 当前任务状态 | 已完成：UI-018动效已发布，镜像/缓存/公网页面及容器回读通过；待用户视觉验收 |
+| 长任务目标及结束条件 | 将fe1c47b已验证动效部署到teachercoding.work；公网构建与镜像差量/缓存核对、仅web更新、HTTPS与已登录页面实证完成，既有业务容器和资料保持 |
+| 当前可执行任务 | 用户以原账号刷新网站体验切页、导航与主按钮动效；保留真实安卓最终验收 |
+| 被阻塞任务及解除条件 | 无当前执行阻塞；真实安卓/OS偏好验收限制保留 |
+| 已确认事实 | UI-019按fe1c47b发布到teachercoding.work，Portainer Stack 1运行网页镜像20261010-ui018-motion-01；backend/db及原麻将站保持 |
 | 业务数据基线 | 朱翔已购 15 次、已上 2 次、剩余 13 次；不得重复建课或扣课。后续开发仅用化名隔离数据库 |
 | V009 进度 | 已完成既有规划中的主要业务闭环；BUG-004 暴露的是正式 Agent 工具覆盖差距，按能力切片继续补齐，不用旧百分比冒充当前进度 |
 | 历史进度 | V008 曾使用阶段百分比；仅作历史参考，不代表 V013 状态 |
-| 最近技术验证 | UI-018治理/文件大小/类型/lint及六包production build通过；后端完整检查与受影响文件重跑合并4418通过/2既有跳过，教师端111文件765通过，管理端19文件103通过，ops完整检查与存储文件重跑合并213通过/1既有跳过；独审与桌面/窄屏浏览器验证完成 |
-| 本次工作区变更 | UI-018仅共享导航/主按钮/切页动效与回归，不改业务及手机键盘同步；原有后端行尾修改保留 |
+| 最近技术验证 | UI-019固定Node22.19前端111文件765项与tsc通过；公网构建/Tailwind/源码冻结、独审、完整16文件镜像字节与mtime、32项公网HTTP含9项缓存条件请求通过；正式登录后的桌面/390px浏览器实测与Portainer严格verify通过；未改后端检查复用UI-018 |
+| 本次工作区变更 | UI-019只发布UI-018前端已提交源码，更新发布账本；原有后端行尾修改保留 |
 | 交付门禁 | 通过 |
 
 ## 当前交接
 
-### UI-018 当前交接（2026-10-10，本地试用）
+### UI-019 当前交接（2026-10-10，已发布、待用户视觉验收）
+
+- 最新授权：用户明确“把这一套动效部署到我们的网站上”，覆盖上一轮仅本地试用限制；目标是现有teachercoding.work的UI-018动效，不扩展新UI方案、教学写入、模型调用或渠道。root整合发布，workbench_inventory只读审阅发布工具及产物。
+- Git与验证基线：canonical main fe1c47b，无前端源码新增修改，唯一已有backend行尾修改未进入发布或提交。按原网站固定Node22.19运行完整前端111文件765项与tsc，均退出0；源码前后不变。隔离快照公网构建明确PUBLIC_DEPLOYMENT=true、原备案号及空本机资料库地址，Tailwind输入与canonical一致，7项编译产物逐SHA。sourceDigest `b4402e3942b833d5d85d7222f8af60eb2f3ab51fc5bd1c84608cbc10c9e6bec7`贯穿检查与生产包；其余完整自动化检查复用UI-018，不重复未改后端。
+- 实际发布：新鲜只读核对运行web为r2-mobile-02的a549f8d681c0cd071787dc5c6d74729da203b224ca2fc5ecba57befef112074e及三服务healthy。以其完整HTML归档为基线，通过既有Portainer分阶段工具只更新Stack 1的WEB_IMAGE到`teacher-platform-a18-web-public:20261010-ui018-motion-01`，image `092cf7c70c2a82df9d36a5b1c3cc7d509b771fa42be821b99867ba420ab563a4`、linux/amd64。原镜像配置与全部层保持，仅追加1层；4项差量为教师JS/CSS/index/worker，admin不变。无SSH、迁移、模型调用或教学业务提交；旧镜像保留可回退。
+- 镜像及运行回读：完整16文件逐字节等于base+overlay并集，context SHA `39acc42dbd2471ac37b3fc521f7b1352db41647986e1b2af1f9309ca789c003f`；4项mtime=1791606998，与context及真实镜像归档一致，其他时间原样。update只提交一次；首次verify处于web健康检查窗口，返回NOT_YET_HEALTHY未算通过，后续只读verify确认三服务healthy、非web容器ID/image/全部配置/卷/HostConfig原样、web环境/卷/HostConfig原样，最终phase=verified。
+- 公网验证：32项HTTP检查通过，含7项产物SHA、开发地址/HMR剔除、匿名业务401、预览页404、管理/Portainer/原麻将站可访问与原安全header；旧强/弱ETag、Last-Modified及组合请求对两个入口的8项全部返回200新首页，最新ETag请求304。普通浏览器reload已加载`main--l_IKpAg.js`，未依赖清缓存。
+- 真实页面：独立既有验收账号仅登录/读取/切页/打开空表单后Esc取消；指针切页实际首帧opacity=.96及6px位移、导航marker由45到115px，正文结束transform=none。主按钮渐变伪元素已存在；新增学生弹窗可操作、Esc回到原按钮，键盘路由opacity=1/transform=none。390×844助手无横向溢出、输入底767.4、字体16px、原chatViewport=true，浏览器错误日志为空。未发送助手消息、确认卡或保存资料；验收账号已退出，视口恢复，正式网站入口保留。
+- 独立复核：workbench_inventory只读审阅适配工具，并独立重算411项canonical/冻结输入、7项编译产物、归档/context SHA、完整16文件字节与时间、原配置及层+1、备案与公网回退剔除；无发布阻断。新私有适配器绑定fresh base与mobile-02归档，未误用历史state.services.web的更新前镜像；敏感文件不入Git。
+- 证据与验收：`.local/debug/A18/`的a18-r2-frontend-motion-20261010-*、a18-r2-web-motion-20261010-*、ui019-cache-before.json、ui019-public-http-result.json、ui019-browser-result.json及ui019-public-desktop.png/mobile.png；私有部署目录保存intent-web-20261010-ui018-motion-01的manifest/state/proof/mtime-proof/archives/context。用户打开https://teachercoding.work/#/agent刷新并以原账号登录，切换导航看正文与标记过渡，主按钮悬停看轻高光，打开弹窗后Esc应立即关闭并回到原按钮。真实安卓/OS减少动态效果未操作、未测帧率；不把桌面窄屏当真机。用户视觉验收尚未完成。
+- 提交与续接：本轮只更新发布账本，本地提交以`git log --grep='UI-019 deploy'`查询，未push。上一轮5187合成审阅服务保持；正式7513不更新，本轮实际成品是已发布网站。后续UI调整以用户反馈定范围，不能把本次部署授权扩大为持续自动发布。
+
+### UI-018 历史交接（2026-10-10，本地试用完成；发布范围见UI-019）
 
 - 最新范围：用户撤销新建首页demo，要求在现有页面增加动效；随后要求查询原版Taste并明确“安装然后开始试用”。已删除上一轮demo及其设计记录，沿用现有页面结构与业务流程。本轮不发布公网，不修改真实业务数据或调用模型。
 - 安装：`C:/Users/13424/.codex/skills/design-taste-frontend/SKILL.md`，原作者Leonxlnx、v2、MIT及固定SHA见DESIGN；与已有Stitch taste-design分开。完整阅读后确认新版主要适用营销/作品网站，本轮只取preserve审计及适用方法，配合qc-motion-design，不新增动画依赖。
@@ -593,6 +605,7 @@ root在无PG进程窗口正常生成binary Prisma Client，包含Student.ledgerR
 | 任务 | 需求关联 | 成果与验收 | 依赖 | 状态 |
 |---|---|---|---|---|
 | UI-018 | F01、F03、F04、F13 | 安装Taste，保留现有工作台的切页/导航/按钮动效；本地合成试用、完整回归和独审，公网不更新 | A18 | 已完成 |
+| UI-019 | F01、F03、F04、F13 | 按最新授权发布UI-018动效到现有网站；只web更新、镜像/缓存/公网交互及独审验证 | UI-018 | 已完成 |
 | A14 | F03、F04、F13 | 学生单价与本周课酬；新增多组周课、单价快照、整批回滚及旧确认卡兼容 | A13 | 进行中 |
 | A15 | F01、F03、F04、F13 | A15-WARM暖砂橙UI；实现、独审及完整检查通过，既有业务不变，待用户最终视觉验收 | A13、A14 | 等待确认 |
 | A16 | F03、F04、F13 | 六条界面批注；学生详情规则与生成反馈自动保存草稿，教师自行决定发送 | A15 | 等待确认 |
