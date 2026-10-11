@@ -16,6 +16,11 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A19 微信转写语音对话
+
+- `packages/backend/src/features/wechat/ilink-long-poll-driver.ts`在原始消息号派生后，将完整纯语音转写按text归一化；混合/缺失/引用保持media，沿用现有队列、恢复与助手。
+- 新增`wechat-voice-transcript.test.ts`覆盖分流和恢复后的助手/待确认路径，`wechat-voice-transcript.integration.test.ts`覆盖真实隔离PG的长轮询、持久接收、队列与出站回执；原W0/绑定/确认/材料回归保留。新文件分别承担原分流表和跨服务链路未覆盖的职责，验证与发布见PROJECT_LOG。
+
 ## UI-018 现有工作台动效
 
 - `packages/frontend/src/design-system/use-page-motion.ts`负责路由变化时的可中断正文反馈、键盘/减少动态效果/手机助手回退；该职责不属于视口尺寸或滚动条hook，因此单独实现。`Chrome.tsx`只接入main引用与导航高光位置，`shell.css`负责标记过渡，`theme.css`负责现有主按钮高光。

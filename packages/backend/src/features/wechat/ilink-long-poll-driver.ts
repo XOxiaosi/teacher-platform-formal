@@ -96,6 +96,22 @@ export function extractIlinkText(itemList: unknown): string {
   return fragments.join('\n');
 }
 
+/** Direct voice with an existing WeChat transcript is user input. Mixed or
+ * incomplete media stays a material, including quoted messages. No ASR runs. */
+function hasDirectVoiceTranscript(itemList: unknown): boolean {
+  if (!Array.isArray(itemList)) return false;
+  let hasVoice = false;
+  const complete = itemList.every(item => {
+    if (!isRecord(item) || item.ref_msg != null) return false;
+    if (item.type === ILINK_ITEM_TYPE_VOICE) {
+      hasVoice = true;
+      return isRecord(item.voice_item) && !!readString(item.voice_item.text);
+    }
+    return item.type === ILINK_ITEM_TYPE_TEXT && isRecord(item.text_item) && typeof item.text_item.text === 'string';
+  });
+  return complete && hasVoice;
+}
+
 /**
  * externalMessageId 派生（重投判定依据，W0 冻结）：
  * 优先 msg_id / message_id / client_id（供应商稳定 ID）；缺省 → 确定性 sha256(from|to|ts|text) 前 32 hex；
@@ -128,6 +144,7 @@ export function parseIlinkInboundMessage(raw: unknown): NormalizedInboundMessage
   const text = extractIlinkText(raw.item_list);
   const media = extractIlinkMedia(raw.item_list);
   if (!text && !media.length) return null;
+  const isMaterial = media.length > 0 && !hasDirectVoiceTranscript(raw.item_list);
 
   const to = readString(raw.to_user_id);
   const message: NormalizedInboundMessage = {
@@ -136,9 +153,9 @@ export function parseIlinkInboundMessage(raw: unknown): NormalizedInboundMessage
     fromExternalUserId: from,
     ...(to ? { toExternalUserId: to } : {}),
     conversationType: readString(raw.group_id) ? 'group' : 'private',
-    messageType: media.length ? 'media' : 'text',
-    text: media.length ? `微信材料（${media.length} 份，尚未识别）${text ? `\n随附文字或微信转写（待核对）：\n${text}` : ''}` : text,
-    ...(media.length ? { media } : {}),
+    messageType: isMaterial ? 'media' : 'text',
+    text: isMaterial ? `微信材料（${media.length} 份，尚未识别）${text ? `\n随附文字或微信转写（待核对）：\n${text}` : ''}` : text,
+    ...(isMaterial ? { media } : {}),
   };
   const contextToken = readString(raw.context_token);
   if (contextToken) {
