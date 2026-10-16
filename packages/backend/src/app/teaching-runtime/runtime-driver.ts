@@ -13,6 +13,7 @@ export interface TeachingRuntimeInput {
   sessionRef: string | null;
   contextEpoch: number;
   checkpoint: TeachingRuntimeCheckpoint | null;
+  /** Current execution seed only; visible conversation history is retrieved on demand. */
   history: readonly { role: 'user' | 'assistant'; content: string }[];
   tools: TeachingQueryTools;
   signal: AbortSignal;

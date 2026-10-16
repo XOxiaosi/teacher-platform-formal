@@ -8,18 +8,22 @@ import { safeToolDefinitions } from '../../../src/app/teaching-runtime/real-dsh-
 import { parseHostRequest } from '../../../../../scripts/dsh-teaching-host.js';
 import { createToolRegistry } from '../../../src/shared/tool-registry/tool-registry.js';
 import { createActionTokenSigner } from '../../../src/features/pending-action/action-token-signer.js';
-import { createFieldCipherFromEnv } from '../../../src/shared/field-encryption/index.js';
+import { createFieldCipher } from '../../../src/shared/field-encryption/index.js';
 import { resolve } from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 
 function registeredTools() {
   const getClient = vi.fn(async () => { throw new Error('This test must not access a database'); });
   const teacherServiceQueries = { providerUsage: { summary: vi.fn(async () => null) } } as unknown as TeacherServiceQueryDependencies;
-  const registry = createTeachingRegistry(getClient, { teacherServiceQueries });
+  const cipher = createFieldCipher(Buffer.alloc(32, 7));
+  const registry = createTeachingRegistry(getClient, { teacherServiceQueries,
+    memoryScope: { conversationId: 'synthetic-conversation', currentTurnId: 'synthetic-current-turn',
+      currentSeq: 1, currentCreatedAtTs: new Date('2026-10-16T00:00:00Z'), cipher },
+  });
   registerTeachingProposals(registry, {
     getClient, teacherId: 'synthetic-teacher', conversationId: 'synthetic-conversation',
     signer: createActionTokenSigner({ secret: 'synthetic-capability-test-secret-32-bytes' }),
-    cipher: createFieldCipherFromEnv(),
+    cipher,
     taskId: 'synthetic-task', executionId: 'synthetic-execution',
     studentCreateAuthorization: { name: '合成新生', grade: '初二' },
     intakeAuthorization: { students: [{ name: '合成新生', grade: '初二' }], writes: ['students.create.prepare'] },

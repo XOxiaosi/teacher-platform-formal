@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient, type TaskRuntime } from '@prisma/client';
 import { err, internalError, notFound, ok, validationError, versionConflict, type CommonError, type Result } from '@teacher-platform/contracts';
 import { decryptJsonFieldValue, encryptFieldValue, encryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
+import { memorySourcesCurrent } from './teaching-task-sources.js';
 import { taskDto } from './teaching-task-reader.js';
 import type { RuntimeAvailability, TaskError, TeachingTaskLease, TeachingTaskService } from './types.js';
 
@@ -9,6 +10,11 @@ type Options = { getClient: () => Promise<PrismaClient>; cipher?: FieldCipher; a
 type Locked = { task: TaskRuntime; at: Date; uncertain: boolean };
 class TaskFailure extends Error {
   constructor(readonly detail: CommonError) { super(detail.message); }
+}
+class MemorySourceFailure extends TaskFailure {
+  constructor(readonly task: TaskRuntime, readonly at: Date) {
+    super(validationError('历史记忆来源已删除或更改，请发送新消息重新处理', 'memorySource'));
+  }
 }
 const conflict = (field: string): never => { throw new TaskFailure({ ...versionConflict(), field }); };
 
@@ -24,6 +30,9 @@ async function lockOwned(tx: Prisma.TransactionClient, input: { taskId: string; 
   if (!conversation) conflict('conversationId');
   const task = await tx.taskRuntime.findFirst({ where: { id: input.taskId, teacherId: input.teacherId, conversationId: target.conversationId } });
   if (!task) throw new TaskFailure(notFound('教学任务不存在'));
+  if (task.currentExecutionId && !(await memorySourcesCurrent(tx, input.teacherId, task.currentExecutionId))) {
+    throw new MemorySourceFailure(task, at);
+  }
   const uncertain = await tx.stepReceipt.count({ where: { taskId: task.id, teacherId: input.teacherId, status: 'uncertain' } }) > 0;
   return { task, at, uncertain };
 }
@@ -61,7 +70,32 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
   async function run<T>(action: (tx: Prisma.TransactionClient) => Promise<T>): Promise<Result<T, CommonError>> {
     if (!cipher) return err(internalError('SAFETY_BLOCK: 缺少 ENCRYPTION_KEY，拒绝教学任务写入'));
     try { return ok(await (await getClient()).$transaction(action)); }
-    catch (error) { return err(error instanceof TaskFailure ? error.detail : internalError('教学任务事务失败')); }
+    catch (error) {
+      if (error instanceof MemorySourceFailure) {
+        // The failed lease transaction rolled back. Persist invalidation separately,
+        // fenced to the exact execution/version so a newer message is untouched.
+        try {
+          await (await getClient()).$transaction(async tx => {
+            const task = error.task;
+            const changed = await tx.taskRuntime.updateMany({ where: { id: task.id, teacherId: task.teacherId,
+              currentExecutionId: task.currentExecutionId, version: task.version }, data: {
+              status: 'failed', dshSessionRef: null, dshCheckpoint: Prisma.DbNull, contextEpoch: { increment: 1 },
+              leaseToken: null, leaseExpiresAtTs: null, leaseEpoch: { increment: 1 }, version: { increment: 1 },
+              lastError: encrypted({ code: 'MEMORY_SOURCE_CHANGED', message: error.detail.message, retryable: false }), updatedAtTs: error.at,
+            } });
+            if (changed.count !== 1) return;
+            await tx.stepReceipt.updateMany({ where: { teacherId: task.teacherId, executionId: task.currentExecutionId!,
+              stepKey: { contains: ':conversation.memory.search:' } },
+            data: { status: 'invalidated', resultRef: Prisma.DbNull, error: Prisma.DbNull, updatedAtTs: error.at } });
+            await tx.agentExecution.updateMany({ where: { id: task.currentExecutionId!, teacherId: task.teacherId }, data: {
+              status: 'failed', error: encrypted({ code: 'MEMORY_SOURCE_CHANGED', message: error.detail.message, retryable: false }),
+              finishedAtTs: error.at, updatedAtTs: error.at,
+            } });
+          });
+        } catch { return err(internalError('历史来源已失效，任务状态保存失败；请发送新消息重新处理')); }
+      }
+      return err(error instanceof TaskFailure ? error.detail : internalError('教学任务事务失败'));
+    }
   }
   async function event(tx: Prisma.TransactionClient, task: TaskRuntime, at: Date,
     kind: 'task_state' | 'task_error' | 'assistant_message', content: string, displayError?: TaskError): Promise<void> {

@@ -7,13 +7,11 @@ import { createUnavailableTeachingRuntime, type TeachingRuntimeDriver } from '..
 import { createTeachingTaskService } from '../../../src/features/teaching-tasks/index.js';
 import { createFieldCipher, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
-
 const TEACHER = 'a02-runner-teacher';
 const OTHER_TEACHER = 'a02-runner-other-teacher';
 const cipher = createFieldCipher(loadEncryptionKey().key);
 let database: IsolatedPostgres | undefined;
 let prisma: PrismaClient;
-
 beforeAll(async () => { database = await createIsolatedPostgres(); prisma = database.prisma; });
 afterAll(async () => { await database?.cleanup(); });
 beforeEach(async () => {
@@ -24,7 +22,6 @@ beforeEach(async () => {
   await prisma.taskRuntime.deleteMany({ where: { teacherId } });
   await prisma.conversation.deleteMany({ where: { teacherId } });
 });
-
 async function received(message = '请继续教学任务') {
   const tasks = createTeachingTaskService({ prisma, cipher, runtimeAvailability: 'test_only' });
   const conversation = await tasks.createConversation({ teacherId: TEACHER });
@@ -33,7 +30,6 @@ async function received(message = '请继续教学任务') {
   if (!receipt.ok) throw new Error(receipt.error.message);
   return { tasks, taskId: receipt.value.task.id, executionId: receipt.value.receipt.executionId };
 }
-
 async function continueTask(
   tasks: ReturnType<typeof createTeachingTaskService>,
   taskId: string,
@@ -74,7 +70,7 @@ describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
     expect(await prisma.student.count({ where: { teacherId: TEACHER } })).toBe(0);
     expect(await prisma.recurrenceRule.count({ where: { teacherId: TEACHER } })).toBe(0);
   });
-  it('passes a new request and prior context to the runtime without a local keyword refusal', async () => {
+  it('starts a same-task new message without the prior runtime context or a local keyword refusal', async () => {
     const value = await received('补录合成学生之前两次课');
     const old = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver: createSyntheticTeachingRuntime({ actions: [{ type: 'pause' }] }) });
     await old.run({ teacherId: TEACHER, taskId: value.taskId });
@@ -85,14 +81,14 @@ describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
     const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver });
     expect((await runner.run({ teacherId: TEACHER, taskId: value.taskId })).ok).toBe(true);
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run).toHaveBeenCalledWith(expect.objectContaining({ message: '写一个高一物理第一章的教学ppt讲稿' }));
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ message: '写一个高一物理第一章的教学ppt讲稿', sessionRef: null, checkpoint: null, contextEpoch: 1, history: [{ role: 'user', content: '写一个高一物理第一章的教学ppt讲稿' }] }));
     const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: receipt.receipt.executionId } });
     expect(cipher.tryDecrypt(execution.reply!)).toBe(reply);
     expect(await prisma.stepReceipt.count({ where: { executionId: execution.id } })).toBe(0);
     const after = await prisma.taskRuntime.findUniqueOrThrow({ where: { id: value.taskId } });
     expect(after.dshSessionRef).toBe(`synthetic:${value.taskId}`);
     expect(typeof after.dshCheckpoint).toBe('string');
-    expect(after.contextEpoch).toBe(0);
+    expect(after.contextEpoch).toBe(1);
     expect(await prisma.pendingAction.count({ where: { teacherId: TEACHER } })).toBe(0);
   });
   it('persists a server session reference and encrypted checkpoint before finish', async () => {
@@ -122,16 +118,24 @@ describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
 
   it('rebuilds a runner and passes the persisted checkpoint only after version validation', async () => {
     const value = await received();
-    const first = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver: createSyntheticTeachingRuntime({ actions: [{ type: 'pause' }] }) });
-    await expect(first.run({ teacherId: TEACHER, taskId: value.taskId })).resolves.toMatchObject({ ok: true, value: { status: 'waiting_input' } });
-    const continued = await continueTask(value.tasks, value.taskId, '请根据之前结果继续。', 'a02-checkpoint-continue');
+    const claim = await value.tasks.claim({ teacherId: TEACHER, taskId: value.taskId });
+    if (!claim.ok || 'unavailable' in claim.value) throw new Error('Expected owned task');
+    const checkpoint = { schemaVersion: 1, runtimeVersion: 'dsh-v1', contextEpoch: 0, lastEventKey: 'persisted-before-restart' };
+    await prisma.taskRuntime.update({ where: { id: value.taskId }, data: {
+      dshSessionRef: 'persisted-session', dshCheckpoint: cipher.encrypt(JSON.stringify(checkpoint)),
+    } });
+    expect(await value.tasks.finish({ ...claim.value.lease, executionId: value.executionId, status: 'partial', reply: '部分完成' })).toMatchObject({ ok: true });
+    const detail = await value.tasks.getTask({ teacherId: TEACHER, taskId: value.taskId });
+    if (!detail.ok) throw new Error(detail.error.message);
+    const continued = await value.tasks.resume({ teacherId: TEACHER, taskId: value.taskId, executionId: value.executionId, expectedVersion: detail.value.task.version });
+    expect(continued.ok).toBe(true);
     const seen = vi.fn();
     const driver: TeachingRuntimeDriver = {
       availability: 'test', runtimeVersion: 'dsh-v1',
-      run: async (input) => { seen(input.checkpoint); return { ok: true, value: { reply: '恢复完成', sessionRef: input.sessionRef ?? 'missing', status: 'succeeded', checkpoint: input.checkpoint, cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0, synthetic: true } } }; },
+      run: async (input) => { expect(input.sessionRef).toBe('persisted-session'); seen(input.checkpoint); return { ok: true, value: { reply: '恢复完成', sessionRef: input.sessionRef ?? 'missing', status: 'succeeded', checkpoint: input.checkpoint, cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0, synthetic: true } } }; },
     };
     const rebuilt = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver });
-    await expect(rebuilt.run({ teacherId: TEACHER, taskId: value.taskId })).resolves.toMatchObject({ ok: true, value: { status: 'succeeded', executionId: continued.receipt.executionId } });
+    await expect(rebuilt.run({ teacherId: TEACHER, taskId: value.taskId })).resolves.toMatchObject({ ok: true, value: { status: 'succeeded', executionId: value.executionId } });
     expect(seen).toHaveBeenCalledWith(expect.objectContaining({ schemaVersion: 1, runtimeVersion: 'dsh-v1', contextEpoch: 0 }));
   });
 
@@ -167,7 +171,7 @@ describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
       .toMatchObject({ dshSessionRef: null, dshCheckpoint: null, status: 'failed' });
   });
 
-  it('passes visible earlier conversation turns across tasks through a follow-up', async () => {
+  it('starts a follow-up task independently while preserving visible earlier conversation turns', async () => {
     const first = await received('请帮我查看三节课的教材要求。');
     const pauseDriver: TeachingRuntimeDriver = {
       availability: 'test', runtimeVersion: 'dsh-v1',
@@ -197,15 +201,19 @@ describe('A02 TeachingTaskRuntimeRunner PostgreSQL lifecycle', () => {
     const seen = vi.fn();
     const driver: TeachingRuntimeDriver = {
       availability: 'test', runtimeVersion: 'dsh-v1',
-      run: async (input) => { seen(input.history); return { ok: true, value: { reply: '完成', sessionRef: 'second-session', status: 'succeeded', checkpoint: { schemaVersion: 1, runtimeVersion: 'dsh-v1', contextEpoch: 0, lastEventKey: 'second' }, cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0, synthetic: true } } }; },
+      run: async (input) => { expect(input.sessionRef).toBeNull(); expect(input.checkpoint).toBeNull(); seen(input.history); return { ok: true, value: { reply: '完成', sessionRef: 'second-session', status: 'succeeded', checkpoint: { schemaVersion: 1, runtimeVersion: 'dsh-v1', contextEpoch: 0, lastEventKey: 'second' }, cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0, synthetic: true } } }; },
     };
     const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: first.tasks, driver });
     await expect(runner.run({ teacherId: TEACHER, taskId: second.value.task.id })).resolves.toMatchObject({ ok: true, value: { status: 'succeeded' } });
     expect(seen).toHaveBeenCalledWith([
-      { role: 'user', content: '请帮我查看三节课的教材要求。' },
-      { role: 'assistant', content: '请补充年级后继续查看课程资料。' },
       { role: 'user', content: '三年级。' },
     ]);
+    const visible = await first.tasks.listTaskEvents({ teacherId: TEACHER, taskId: first.taskId });
+    expect(visible).toMatchObject({ ok: true, value: { items: expect.arrayContaining([
+      expect.objectContaining({ role: 'user', content: '请帮我查看三节课的教材要求。' }),
+      expect.objectContaining({ role: 'assistant', content: '请补充年级后继续查看课程资料。' }),
+    ]) } });
+    expect(await first.tasks.listTaskEvents({ teacherId: OTHER_TEACHER, taskId: first.taskId })).toMatchObject({ ok: false });
   });
 
   it('does not pass a different teacher, conversation, or later message to a driver', async () => {

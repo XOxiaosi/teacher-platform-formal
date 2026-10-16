@@ -2,11 +2,20 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { safeToolDefinitions } from '../../../src/app/teaching-runtime/real-dsh-runtime.js';
+import { createTeachingRegistry } from '../../../src/app/teaching-runtime/create-teaching-registry.js';
+import { registerTeachingProposals } from '../../../src/app/teaching-runtime/teaching-proposals.js';
+import { deferredDefinition } from '../../../src/app/teaching-runtime/deferred-intent-format.js';
+import { isTeachingProposal } from '../../../src/app/teaching-runtime/teaching-capabilities.js';
+import { createTeachingQueryTools } from '../../../src/app/teaching-runtime/teaching-query-tools.js';
+import { createActionTokenSigner } from '../../../src/features/pending-action/index.js';
+import { createFieldCipher } from '../../../src/shared/field-encryption/index.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DSH_PINNED_COMMIT, type DshHostRunRequest } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 
 const DSH_ROOT = resolve(process.env.DSH_RUNTIME_ROOT ?? 'D:/xiaosi/teacher-platform-dsh-runtime');
-const FORMAL_ROOT = resolve('D:/xiaosi/teacher-platform-formal');
+const FORMAL_ROOT = fileURLToPath(new URL('../../../../../', import.meta.url));
 const FAKE_MODEL = 'scripted-test-only';
 const FACTS = [
   '2600元',
@@ -47,7 +56,7 @@ function requestFor(sessionRoot: string, patch: Partial<DshHostRunRequest> = {})
     message: patch.message ?? '继续整理上述合成资料，保留全部明确数字和排除项。',
     model,
     history: patch.history ?? [],
-    tools: [],
+    tools: patch.tools ?? [],
     budget,
   };
 }
@@ -66,11 +75,13 @@ function harnessSource(): string {
     const host = await import(pathToFileURL(join(formalRoot, 'scripts/dsh-teaching-host.ts')).href);
     const { createHostToolBridge, parseHostRequest, runDshHost } = host;
     const request = parseHostRequest(requestValue);
-    const { MockAdapter } = await import(pathToFileURL(join(dshRoot, 'packages/core/agent-loop/tests/mock-adapter.ts')).href);
+    const { MockAdapter, toolCallResponse } = await import(pathToFileURL(join(dshRoot, 'packages/core/agent-loop/tests/mock-adapter.ts')).href);
     const budgetCalls = [];
     const measurements = [];
     const sourceFacts = [];
     let adapter;
+    let mainCalls = 0;
+    const toolFrames = [];
     let hostBridge;
     const response = (text) => [
       { type: 'block-start', index: 0, blockType: 'text' },
@@ -89,6 +100,13 @@ function harnessSource(): string {
             sourceFacts.push(recovered);
             return response(recovered.length ? recovered.join('；') : '已检查该来源片段。');
           }
+          if (request.sessionId === 'synthetic-fresh-full-directory') {
+            mainCalls += 1;
+            if (mainCalls === 1) return toolCallResponse('memory-1', 'conversation_memory_search', {});
+            if (mainCalls === 2) return toolCallResponse('prepare-1', 'students_intake_prepare', {
+              students: [{ key: 'first', name: '合成学生', grade: '高三' }],
+            });
+          }
           return response(finalReply);
         }));
         return { inject: ['llm'], apply(ctx) { ctx.llm.registerAdapter(['deepseek-official'], adapter); } };
@@ -106,6 +124,14 @@ function harnessSource(): string {
       return import(pathToFileURL(join(dshRoot, relativePath)).href);
     };
     hostBridge = createHostToolBridge(request, frame => {
+      if (frame.type === 'tool_call') {
+        toolFrames.push(frame.name);
+        queueMicrotask(() => hostBridge.receive({ type: 'tool_result', sessionId: request.sessionId,
+          executionId: request.executionId, callId: frame.callId, result: { ok: true, value: frame.name === 'conversation.memory.search'
+            ? { items: [{ role: 'user', content: '合成学生，高三', businessSaveVerified: false }] }
+            : { status: 'pending_confirmation', saved: false } } }));
+        return;
+      }
       if (frame.type !== 'budget_reserve' && frame.type !== 'budget_settle') return;
       budgetCalls.push(structuredClone(frame));
       const phase = frame.type === 'budget_reserve' ? 'reserve' : 'settle';
@@ -117,7 +143,7 @@ function harnessSource(): string {
       const calls = adapter.requests.map(options => ({ purpose: options.purpose ?? null, text: options.purpose
         ? '' : (options.messages ?? []).flatMap(message => message.content ?? [])
           .filter(block => block.type === 'text').map(block => block.text).join('\\n') }));
-      process.stdout.write('__DSH_BUDGET_TEST__' + JSON.stringify({ ok: true, result, calls, sourceFacts, budgetCalls, measurements }) + '\\n');
+      process.stdout.write('__DSH_BUDGET_TEST__' + JSON.stringify({ ok: true, result, calls, sourceFacts, budgetCalls, measurements, toolFrames }) + '\\n');
     } catch (error) {
       process.stdout.write('__DSH_BUDGET_TEST__' + JSON.stringify({ ok: false,
         error: { name: error?.name, code: error?.code, message: error?.message },
@@ -160,6 +186,35 @@ describe('pinned DSH input-budget recovery integration', () => {
   });
 
   afterAll(() => vi.unstubAllGlobals());
+
+  it('fits the full production directory on a fresh request and lets the agent retrieve memory before preparing', async () => {
+    const sessionRoot = await newSessionRoot();
+    const cipher = createFieldCipher(Buffer.alloc(32, 7));
+    const getClient = async (): Promise<never> => { throw new Error('NO_DATABASE_CALLS_FOR_DEFINITIONS'); };
+    const registry = createTeachingRegistry(getClient, {
+      memoryScope: { conversationId: 'synthetic-conversation', currentTurnId: 'synthetic-turn', currentSeq: 1, currentCreatedAtTs: new Date(), cipher },
+      teacherServiceQueries: { providerUsage: { summary: async () => { throw new Error('NO_SERVICE_CALLS'); } } },
+    });
+    registerTeachingProposals(registry, { getClient, teacherId: 'synthetic-teacher', conversationId: 'synthetic-conversation',
+      signer: createActionTokenSigner({ secret: 'synthetic-budget-test-at-least-32-characters' }), cipher, deferIntent: true });
+    const queryTools = createTeachingQueryTools(registry, 'synthetic-teacher');
+    const definitions = queryTools.definitions.map(definition => isTeachingProposal(definition.name) ? deferredDefinition(definition) : definition);
+    const tools = safeToolDefinitions({ message: '合成请求', history: [], tools: { ...queryTools, definitions } });
+    expect(tools.length).toBeGreaterThanOrEqual(53);
+    const message = '给他安排周五晚上7点到9点，高三一对一，每节550元。';
+    const outcome = await runWithFakeProvider(requestFor(sessionRoot, {
+      sessionId: 'synthetic-fresh-full-directory', message, history: [{ role: 'user', content: message }], tools,
+      budget: { model: FAKE_MODEL, version: 1, maxInputTokens: 65_536, maxOutputTokens: 4096 },
+    }));
+    expect(outcome.ok, JSON.stringify(outcome)).toBe(true);
+    expect(outcome.calls).toHaveLength(3);
+    expect(outcome.calls.every((call: { purpose: string | null }) => call.purpose !== 'compaction')).toBe(true);
+    expect(outcome.measurements.every((measurement: CapturedMeasurement) => measurement.fits)).toBe(true);
+    expect(outcome.toolFrames).toEqual(['conversation.memory.search', 'students.intake.prepare']);
+    expect(outcome.result.reply).toBe(FINAL_REPLY);
+    console.info('fresh production context budget', JSON.stringify({ tools: tools.length, modelCalls: outcome.calls.length,
+      upperBounds: outcome.measurements.map((measurement: CapturedMeasurement) => measurement.upperBound) }));
+  }, 30_000);
 
   it('preflights the first request, source-compacts and settles summary calls, then retries with all key facts', async () => {
     const sessionRoot = await newSessionRoot();

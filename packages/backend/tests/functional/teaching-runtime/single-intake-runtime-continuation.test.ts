@@ -34,6 +34,14 @@ async function fixture() {
     const tools = safeToolDefinitions(input);
     seen.push({ message: input.message, names: tools.map(tool => tool.name), history: input.history });
     if (input.message === completed && tools.some(tool => tool.name === 'students.intake.prepare')) {
+      // Synthetic model chooses to inspect memory for this pronoun; the runner
+      // never decides based on a keyword and supplies no previous turns.
+      expect(input.history).toEqual([{ role: 'user', content: completed }]);
+      const memory = await input.tools.execute('conversation.memory.search', {});
+      expect(memory).toMatchObject({ ok: true, value: { items: expect.arrayContaining([
+        expect.objectContaining({ role: 'user', content: original, businessSaveVerified: false }),
+        expect.objectContaining({ role: 'user', content: deferred, businessSaveVerified: false }),
+      ]) } });
       const request = parseHostRequest({ sessionId: `synthetic:${input.taskId}`, executionId: input.executionId,
         sessionRoot: process.cwd(), resume: false, message: input.message, history: input.history, tools,
         model: 'synthetic-only', budget: { model: 'synthetic-only', version: 1, maxInputTokens: 50000, maxOutputTokens: 1000 } });
@@ -57,7 +65,7 @@ async function fixture() {
   const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks, driver, actionTokenSigner: signer });
   const send = async (message: string) => {
     // Match the WeChat adapter: each message is received without a taskId;
-    // earlier user/assistant turns must travel through conversation history.
+    // earlier turns stay persisted and are read only by an explicit memory call.
     const received = await tasks.receiveMessage({ teacherId, conversationId: conversation.value.id,
       clientRequestId: `synthetic:${randomUUID()}`, message });
     if (!received.ok) throw new Error(received.error.message);
@@ -74,12 +82,12 @@ async function fixture() {
 }
 
 describe('single student intake through the runner and real DSH tool admission', () => {
-  it('lets the model handle missing-grade and deferral messages with their complete history and no business writes', async () => {
+  it('keeps independent missing-grade and deferral messages without memory calls or business writes', async () => {
     const f = await fixture();
     await f.send(original);
     const second = await f.send(deferred);
     expect(f.run).toHaveBeenCalledTimes(2);
-    expect(f.seen[1]?.history.filter(turn => turn.role === 'user').map(turn => turn.content)).toEqual([original, deferred]);
+    expect(f.seen[1]?.history.filter(turn => turn.role === 'user').map(turn => turn.content)).toEqual([deferred]);
     expect(f.seen.every(call => call.names.includes('students.intake.prepare'))).toBe(true);
     expect(await prisma.taskRuntime.findUniqueOrThrow({ where: { id: second.task.id } })).toMatchObject({ status: 'waiting_input' });
     const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: second.receipt.executionId } });
@@ -89,7 +97,7 @@ describe('single student intake through the runner and real DSH tool admission',
     expect(await f.counts()).toEqual(Array(7).fill(0));
   });
 
-  it('carries the three actual message shapes across tasks to one unsaved complete intake card', async () => {
+  it('lets the model retrieve earlier messages before proposing one unsaved complete intake card', async () => {
     const f = await fixture();
     const first = await f.send(original);
     const second = await f.send(deferred);
@@ -99,10 +107,11 @@ describe('single student intake through the runner and real DSH tool admission',
     expect(new Set([first.task.id, second.task.id, third.task.id]).size).toBe(3);
     const final = f.seen.find(call => call.message === completed)!;
     expect(final).toBeDefined();
+    expect(final.names).toContain('conversation.memory.search');
     expect(final.names).toContain('students.intake.prepare');
     expect(final.names).toContain('students.create.prepare');
     expect(final.names).not.toContain('students.create');
-    expect(final.history.filter(turn => turn.role === 'user').map(turn => turn.content)).toEqual([original, deferred, completed]);
+    expect(final.history.filter(turn => turn.role === 'user').map(turn => turn.content)).toEqual([completed]);
     expect(f.prepared).toMatchObject({ status: 'pending_confirmation', saved: false });
     const pending = await prisma.pendingAction.findMany({ where: { teacherId: f.teacherId } });
     expect(pending).toHaveLength(1); expect(pending[0]).toMatchObject({ actionName: 'assistant.intent', status: 'pending' });

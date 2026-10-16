@@ -169,7 +169,8 @@ export function projectTeachingModelToolDefinitions<T extends { name: string; si
   if (expectedReadNames.some(name => !suppliedReadNames.has(name))) return [...definitions];
   const projected = definitions.filter(definition => {
     const capability = known.get(definition.name)!;
-    return definition.sideEffect !== 'read' || capability.kind !== 'query' || allowedDomains.has(capability.domain);
+    return definition.name === 'conversation.memory.search'
+      || definition.sideEffect !== 'read' || capability.kind !== 'query' || allowedDomains.has(capability.domain);
   });
   const hasAvailableRead = definitions.some(definition => definition.sideEffect === 'read' && known.get(definition.name)?.kind === 'query');
   const keepsRead = projected.some(definition => definition.sideEffect === 'read' && known.get(definition.name)?.kind === 'query');

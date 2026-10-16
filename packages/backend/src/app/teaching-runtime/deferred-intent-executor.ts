@@ -7,6 +7,7 @@ import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../.
 import { createToolRegistry } from '../../shared/tool-registry/index.js';
 import type { ConfirmableActionExecutor, ConfirmableActionRegistry, ConfirmableActionExecutionResult } from '../confirmation/types.js';
 import { isTeachingProposal } from './teaching-capabilities.js';
+import { memorySourcesCurrent } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { registerTeachingProposals } from './teaching-proposals.js';
 import { canonicalIntent, intentHash, INTENT_ACTION, jsonArguments, object } from './deferred-intent-format.js';
 import { legacyIntentAction, type DeferredIntentPlan } from './deferred-intent.js';
@@ -43,6 +44,8 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
       role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
     if (!conversation || !task || !execution || !source || source.seq !== plan.sourceSeq || intentHash(decryptFieldValue(cipher, source.content)) !== plan.sourceHash)
       return err(notFound('原意图已变化或任务已失效，请重新确认'));
+    if (!await memorySourcesCurrent(tx, input.teacherId, plan.executionId))
+      return invalid('历史记忆来源已删除或更改，请发送新消息重新整理意图');
     // The client is the existing transaction, never a new connection. Original
     // prepare handlers can read current versions and create a child snapshot;
     // any returned error rolls both that snapshot and business writes back.

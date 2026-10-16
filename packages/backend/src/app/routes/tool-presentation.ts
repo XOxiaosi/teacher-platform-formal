@@ -24,6 +24,7 @@ const PRESENTATIONS: Record<string, ToolPresentation> = {
   'materials.candidates.list': { displayName: '查询待核对材料', sideEffect: 'read' },
   'materials.candidates.get': { displayName: '查看材料核对详情', sideEffect: 'read' },
   'teacher.preferences.get': { displayName: '查看教学偏好', sideEffect: 'read' },
+  'conversation.memory.search': { displayName: '查阅聊天记忆', sideEffect: 'read' },
   'teacher.usage.summary': { displayName: '查看 AI 用量', sideEffect: 'read' },
   'teacher.usage.budget': { displayName: '查看 AI 额度', sideEffect: 'read' },
   'teacher.service.status': { displayName: '查看 AI 服务状态', sideEffect: 'read' },

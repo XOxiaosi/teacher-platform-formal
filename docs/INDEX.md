@@ -16,6 +16,13 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A20 独立上下文与自主记忆
+
+- `task-runtime-runner.ts`仅加载当前原始消息，`teaching-task-service.ts`在同任务的新消息中清除旧DSH上下文并递增epoch；页面会话历史与同执行恢复保留。
+- `conversation-memory-tool.ts`承担加密历史的账号隔离检索、分页及来源状态；注册接入`create-teaching-registry.ts`及能力白名单，Agent始终可自行选择调用。新文件职责不同于正式学生/课时查询，不另建记忆数据库。
+- `dsh-intent-confirmation-prompt.ts`说明独立上下文、按需检索及历史不是保存凭证；工具投影保留记忆能力。相关runner、HTTP、真实DSH替身和记忆隔离回归的实际结果见PROJECT_LOG。
+- 复用官方[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)的既有插件/工具/会话机制（MIT，固定`c291e7961a515f6d7af9304e7fd1d257929aef26`）；2026-10-16核对官方入口及本地固定源码。无需新增向量库、外部记忆服务或依赖，不升级运行器，数据继续留在已有加密数据库。
+
 ## A19 微信转写语音对话
 
 - `packages/backend/src/features/wechat/ilink-long-poll-driver.ts`在原始消息号派生后，将完整纯语音转写按text归一化；混合/缺失/引用保持media，沿用现有队列、恢复与助手。

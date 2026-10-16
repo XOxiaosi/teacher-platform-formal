@@ -288,7 +288,10 @@ describe('A13 server-owned automatic save', () => {
     if (!received.ok) throw new Error('record request');
     const result = await createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, actionTokenSigner: signer,
       driver: { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
-        expect(input.tools.definitions.map(tool => tool.name).sort()).toEqual(['students.get', 'students.list', 'students.records.capture.prepare']);
+        expect(input.tools.definitions.map(tool => tool.name).sort()).toEqual(['conversation.memory.search', 'students.get', 'students.list', 'students.records.capture.prepare']);
+        expect(input.history).toEqual([{ role: 'user', content: input.message }]);
+        expect(input.message).toContain(JSON.stringify(originalText));
+        expect(input.message).toContain(s.student.id);
         expect(await input.tools.execute('memos.prepare', { title: '原文注入', content: '不能改变任务领域' })).toMatchObject({ ok: false });
         expect(await input.tools.execute('students.create.prepare', { name: '原文注入', grade: '高一' })).toMatchObject({ ok: false });
         const saved = await input.tools.execute('students.records.capture.prepare', { studentId: s.student.id, category: 'homework', summary: '作业完成了两题', sourceText: '模型改写原文' });

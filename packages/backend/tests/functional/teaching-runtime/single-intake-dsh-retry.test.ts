@@ -199,8 +199,10 @@ describe('single intake retry through serialized real DSH requests', () => {
       const observed = real.observed.at(-1)!;
       expect(observed.request.message).toBe(message);
       expect(observed.sha256).toBe(createHash('sha256').update(observed.body).digest('hex'));
-      expect(observed.request.history).toContainEqual({ role: 'assistant', content: oldReply });
-      expect(observed.request.history.filter(turn => turn.role === 'user').slice(0, 3).map(turn => turn.content)).toEqual(messages);
+      expect(observed.request.history).toEqual([{ role: 'user', content: message }]);
+      expect(observed.request.resume).toBe(false);
+      const preserved = await prisma.conversationTurn.findMany({ where: { teacherId, role: 'assistant' } });
+      expect(preserved.some(turn => cipher.tryDecrypt(turn.content) === oldReply)).toBe(true);
       expect(observed.request.tools.map(tool => tool.name)).toContain('students.intake.prepare');
       expect(observed.request.tools.some(tool => tool.name === 'students.create')).toBe(false);
       expect(real.results.at(-1)).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });

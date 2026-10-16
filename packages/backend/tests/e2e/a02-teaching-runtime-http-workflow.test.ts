@@ -323,13 +323,9 @@ describe('A02 合成教学 Runtime 认证 HTTP 闭环', () => {
       expect(continued.body.data).toMatchObject({ replayed: false, task: { status: 'queued' } });
       const completed = await waitForTask(restarted.app, ownerCookie, taskId, 'succeeded', restartedPrisma);
       expect(resumedRuns).toBe(1);
-      expect(checkpoints).toEqual([
-        expect.objectContaining({ schemaVersion: 1, runtimeVersion: 'dsh-v1', contextEpoch: 0 }),
-      ]);
-      expect(sessionRefs).toEqual([`synthetic:${taskId}`]);
+      expect(checkpoints).toEqual([null]);
+      expect(sessionRefs).toEqual([null]);
       expect(histories).toEqual([[
-        { role: 'user', content: firstMessage.message },
-        { role: 'assistant', content: '需要补充信息后才能继续。' },
         { role: 'user', content: continuedBody.message },
       ]]);
       expect(completed.body.data.task).toMatchObject({
@@ -366,6 +362,7 @@ describe('A02 合成教学 Runtime 认证 HTTP 闭环', () => {
       expect(continuationReplay.body.data).toMatchObject({ replayed: true });
       expect(resumedRuns).toBe(1);
       expect(await restartedPrisma.agentExecution.count({ where: { teacherId } })).toBe(2);
+      expect((await restartedPrisma.taskRuntime.findUniqueOrThrow({ where: { id: taskId } })).contextEpoch).toBe(1);
     } finally {
       await restartedPrisma.$disconnect();
     }

@@ -7,6 +7,7 @@ const definitions = [
   { name: 'students.intake.prepare', sideEffect: 'create' as const, description: '意图',
     parameters: { type: 'object', properties: { intent: { type: 'string' }, students: { type: 'array' } } } },
   { name: 'memos.list', sideEffect: 'read' as const, description: '备忘', parameters: { type: 'object', properties: {} } },
+  { name: 'conversation.memory.search', sideEffect: 'read' as const, description: '历史来源', parameters: { type: 'object', properties: {} } },
 ];
 
 describe('AI interpretation followed by immutable confirmation', () => {
@@ -27,6 +28,10 @@ describe('AI interpretation followed by immutable confirmation', () => {
     expect(prompt).toContain('不能擅自选人');
     expect(prompt).toContain('不编造结束日');
     expect(prompt).toContain('Asia/Shanghai');
+    expect(prompt).toContain('页面聊天历史不会自动传入');
+    expect(prompt).toContain('自主判断是否、何时及如何');
+    expect(prompt).toContain('不按关键词或固定句式触发');
+    expect(prompt).toContain('历史聊天及任务成功状态不证明业务已保存');
   });
 
   it('keeps direct writes and unregistered capabilities out even for an explicit command', () => {

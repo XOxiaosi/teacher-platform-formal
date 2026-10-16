@@ -16,7 +16,10 @@ import { createAssembleParentFeedbackContextUseCase } from '../use-cases/assembl
 import { parsePageArg } from '../tools/tool-arg-parsers.js';
 import { registerTeacherServiceQueryTools, type TeacherServiceQueryDependencies } from './teacher-service-query-tools.js';
 
+import { registerConversationMemoryTool, type ConversationMemoryScope } from './conversation-memory-tool.js';
+
 export interface CreateTeachingRegistryOptions {
+  memoryScope?: ConversationMemoryScope;
   teacherServiceQueries?: TeacherServiceQueryDependencies;
 }
 
@@ -28,6 +31,7 @@ function isFeedbackStatus(value: unknown): value is FeedbackStatus {
  * every business write is exposed separately through confirmation proposals. */
 export function createTeachingRegistry(getClient: () => Promise<PrismaClient>, options: CreateTeachingRegistryOptions = {}) {
   const registry = createToolRegistry();
+  if (options.memoryScope) registerConversationMemoryTool(registry, getClient, options.memoryScope);
   registerP0ReadTools(registry, { getClient });
   if (options.teacherServiceQueries) registerTeacherServiceQueryTools(registry, {
     ...options.teacherServiceQueries,

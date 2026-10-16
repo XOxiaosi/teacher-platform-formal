@@ -5,6 +5,7 @@ import { toPendingActionData } from '../../features/pending-action/pending-actio
 import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { isTeachingProposal } from './teaching-capabilities.js';
+import { memorySourcesCurrent } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { deferredDefinition, intentHash, intentSummary, INTENT_ACTION, jsonArguments, MAX_INTENT_SUMMARY, object } from './deferred-intent-format.js';
 
 export interface DeferredIntentOptions {
@@ -62,6 +63,8 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             role: 'user', seq: { gt: source.seq ?? 0 }, redactedAtTs: null, invalidatedAtTs: null }, select: { id: true } });
           if (!conversation || !task || !execution || !source || source.seq === null || newer)
             return err(notFound('当前意图任务已结束或已被新消息替代'));
+          if (!await memorySourcesCurrent(tx, options.teacherId, options.executionId))
+            return err(validationError('历史记忆来源已删除或更改，请发送新消息重新整理意图', 'memorySource'));
           if (options.recordIntent && !await tx.student.findFirst({ where: { id: options.recordIntent.studentId, teacherId: options.teacherId }, select: { id: true } }))
             return err(notFound('学生不存在'));
           const toolCallId = `intent:${intentHash([options.executionId, options.sourceTurnId, definition.name, args])}`;

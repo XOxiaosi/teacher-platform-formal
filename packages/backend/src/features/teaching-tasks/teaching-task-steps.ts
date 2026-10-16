@@ -56,7 +56,7 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
           if (existing.status === "succeeded") {
             const refs = parseSourceRefs(existing.sourceRefs);
             if (!refs || !(await sourceRefsCurrent(tx, input.teacherId, refs))) {
-              await tx.stepReceipt.update({ where: { id: existing.id }, data: { status: 'invalidated', updatedAtTs: clock.value } });
+              await tx.stepReceipt.update({ where: { id: existing.id }, data: { status: 'invalidated', resultRef: Prisma.DbNull, error: Prisma.DbNull, updatedAtTs: clock.value } });
               await invalidateContext(tx, task.id, input.teacherId, clock.value);
               return null;
             }
@@ -133,7 +133,7 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
         if (row.status === "succeeded") {
           const refs = parseSourceRefs(row.sourceRefs);
           if (!refs || !(await sourceRefsCurrent(tx, input.teacherId, refs))) {
-            await tx.stepReceipt.update({ where: { id: row.id }, data: { status: 'invalidated', updatedAtTs: clock.value } });
+            await tx.stepReceipt.update({ where: { id: row.id }, data: { status: 'invalidated', resultRef: Prisma.DbNull, error: Prisma.DbNull, updatedAtTs: clock.value } });
             await invalidateContext(tx, task.id, input.teacherId, clock.value);
             return null;
           }
@@ -141,7 +141,7 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
         }
         if (!["prepared", "running"].includes(row.status)) return null;
         if (!(await sourceRefsCurrent(tx, input.teacherId, sourceRefs))) {
-          await tx.stepReceipt.update({ where: { id: row.id }, data: { status: 'invalidated', updatedAtTs: clock.value } });
+          await tx.stepReceipt.update({ where: { id: row.id }, data: { status: 'invalidated', resultRef: Prisma.DbNull, error: Prisma.DbNull, updatedAtTs: clock.value } });
           await invalidateContext(tx, task.id, input.teacherId, clock.value);
           return null;
         }

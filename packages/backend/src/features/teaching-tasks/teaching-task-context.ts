@@ -15,7 +15,7 @@ import type {
   SourceRef,
   TeachingTaskLease,
 } from "./types.js";
-import { sourceRefsCurrent } from './teaching-task-sources.js';
+import { memorySourcesCurrent, sourceRefsCurrent } from './teaching-task-sources.js';
 
 export const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 const LEASE_MS = 60_000;
@@ -166,7 +166,7 @@ export function createTaskContext(
   async function authorized(tx: Db, lease: TeachingTaskLease) {
     const locked = await lockActiveTask(tx, lease.teacherId, lease.taskId);
     if (!locked) return null;
-    return tx.taskRuntime.findFirst({
+    const task = await tx.taskRuntime.findFirst({
       where: {
         id: lease.taskId,
         teacherId: lease.teacherId,
@@ -176,19 +176,38 @@ export function createTaskContext(
         leaseExpiresAtTs: { gt: locked.at },
       },
     });
+    if (task?.currentExecutionId && !(await memorySourcesCurrent(tx, lease.teacherId, task.currentExecutionId))) {
+      await tx.stepReceipt.updateMany({ where: { teacherId: lease.teacherId, executionId: task.currentExecutionId,
+        stepKey: { contains: ':conversation.memory.search:' } },
+      data: { status: 'invalidated', resultRef: Prisma.DbNull, error: Prisma.DbNull, updatedAtTs: locked.at } });
+      await invalidateContext(tx, task.id, lease.teacherId, locked.at);
+      return null;
+    }
+    return task;
   }
 
   async function invalidateContext(tx: Db, taskId: string, teacherId: string, at: Date): Promise<void> {
-    await tx.taskRuntime.updateMany({
-      where: { id: taskId, teacherId, status: 'running' },
+    const task = await tx.taskRuntime.findFirst({ where: { id: taskId, teacherId, status: 'running' },
+      select: { currentExecutionId: true, version: true } });
+    if (!task) return;
+    const error = json(encryptJsonFieldValue(cipher, { code: 'QUERY_SOURCE_CHANGED',
+      message: '查询来源已更改，请发送新消息重新处理', retryable: false }));
+    const changed = await tx.taskRuntime.updateMany({
+      where: { id: taskId, teacherId, status: 'running', currentExecutionId: task.currentExecutionId, version: task.version },
       data: {
         contextEpoch: { increment: 1 },
+        status: 'failed', leaseToken: null, leaseExpiresAtTs: null, leaseEpoch: { increment: 1 },
+        lastError: error,
         dshSessionRef: null,
         dshCheckpoint: Prisma.DbNull,
         version: { increment: 1 },
         updatedAtTs: at,
       },
     });
+    if (changed.count === 1 && task.currentExecutionId) {
+      await tx.agentExecution.updateMany({ where: { id: task.currentExecutionId, taskId, teacherId },
+        data: { status: 'failed', error, finishedAtTs: at, updatedAtTs: at } });
+    }
   }
 
 

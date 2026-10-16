@@ -8,7 +8,7 @@ import { TEACHING_CAPABILITIES } from '../../../src/app/teaching-runtime/teachin
 import { safeToolDefinitions } from '../../../src/app/teaching-runtime/real-dsh-runtime.js';
 import { registerTeachingProposals } from '../../../src/app/teaching-runtime/teaching-proposals.js';
 import { createActionTokenSigner } from '../../../src/features/pending-action/action-token-signer.js';
-import { createFieldCipherFromEnv } from '../../../src/shared/field-encryption/index.js';
+import { createFieldCipher } from '../../../src/shared/field-encryption/index.js';
 
 const at = new Date('2026-10-08T04:00:00Z');
 const prompt = (message: string, names: string[] = [], history: Array<{ role: 'user' | 'assistant'; content: string }> = []) =>
@@ -17,11 +17,15 @@ const prompt = (message: string, names: string[] = [], history: Array<{ role: 'u
 function realQueryTools() {
   const getClient = vi.fn(async () => { throw new Error('Prompt scope test must not access a database'); });
   const teacherServiceQueries = { providerUsage: { summary: vi.fn(async () => null) } } as unknown as TeacherServiceQueryDependencies;
-  const registry = createTeachingRegistry(getClient, { teacherServiceQueries });
+  const cipher = createFieldCipher(Buffer.alloc(32, 7));
+  const registry = createTeachingRegistry(getClient, { teacherServiceQueries,
+    memoryScope: { conversationId: 'synthetic-conversation', currentTurnId: 'synthetic-current-turn',
+      currentSeq: 1, currentCreatedAtTs: new Date('2026-10-16T00:00:00Z'), cipher },
+  });
   registerTeachingProposals(registry, {
     getClient, teacherId: 'synthetic-prompt-scope-teacher', conversationId: 'synthetic-prompt-scope-conversation',
     signer: createActionTokenSigner({ secret: 'synthetic-prompt-scope-test-secret-32-bytes' }),
-    cipher: createFieldCipherFromEnv(), taskId: 'synthetic-prompt-scope-task', executionId: 'synthetic-prompt-scope-execution',
+    cipher, taskId: 'synthetic-prompt-scope-task', executionId: 'synthetic-prompt-scope-execution',
     studentCreateAuthorization: { name: '合成学生', grade: '初二' },
     intakeAuthorization: { students: [{ name: '合成学生', grade: '初二' }], writes: ['students.create.prepare', 'students.intake.prepare'] },
   });
@@ -54,7 +58,7 @@ describe('current-turn teaching system prompt', () => {
       .toBe(Buffer.byteLength(JSON.stringify(broadQueries), 'utf8'));
     const visible = projectTeachingModelToolDefinitions(message, permitted);
     expect(visible.filter(tool => tool.sideEffect === 'read').map(tool => tool.name).sort()).toEqual([
-      'payments.list', 'students.balance', 'students.get', 'students.ledger', 'students.list',
+      'conversation.memory.search', 'payments.list', 'students.balance', 'students.get', 'students.ledger', 'students.list',
     ]);
     expect(Buffer.byteLength(JSON.stringify(visible), 'utf8'))
       .toBeLessThan(Buffer.byteLength(JSON.stringify(permitted), 'utf8'));
