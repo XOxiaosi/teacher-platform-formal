@@ -4,8 +4,8 @@
 .settings-configuration .settings-nav { display: grid; align-content: start; gap: 3px; padding: 6px; border: 1px solid var(--glass-border); border-radius: 14px; background: var(--card); box-shadow: var(--glass-highlight), 0 0 0 1px var(--glass-edge), var(--shadow-card); }
 .settings-nav a { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 8px 10px; border-radius: 8px; color: var(--muted-foreground); font-size: 13px; text-decoration: none; transition: background-color var(--motion-hover) ease, color var(--motion-hover) ease; }
 .settings-nav a > svg { flex: 0 0 auto; }
-.settings-nav a:hover { background: var(--surface-hover); color: var(--foreground); }
-.settings-nav a.active { background: var(--accent); color: var(--primary-active); font-weight: 650; box-shadow: var(--glass-highlight); }
+.settings-nav a:not([aria-current="page"]):hover { color: var(--primary-active); text-decoration: underline; text-underline-offset: 4px; }
+.settings-nav a[aria-current="page"] { background: var(--accent); color: var(--primary-active); font-weight: 650; box-shadow: inset 3px 0 var(--primary), var(--glass-highlight); }
 .settings-nav a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .settings-stack { display: grid; gap: 14px; }
 .settings-configuration .settings-form { display: block; gap: 0; padding: 20px 22px; }

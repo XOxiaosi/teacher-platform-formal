@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContentWorkbench } from './ContentWorkbench';
-import { ResourceLibraryEntry } from '../ResourceLibraryEntry';
 import { TurnContent } from '../assistant/TurnContent';
 import type { ConfirmationTurnDto } from '../../api/conversations';
 
@@ -11,18 +10,19 @@ beforeEach(() => {
   vi.resetAllMocks(); api.list.mockResolvedValue({ items: [], total: 0 }); api.grants.mockResolvedValue({ items: [] }); api.annotations.mockResolvedValue({ items: [] });
 });
 describe('integrated teaching content without changing the workspace shell', () => {
-  it('opens the existing toolbar entry and omits the cancelled lesson preparation feature', async () => {
-    render(<ResourceLibraryEntry teacherId="teacher" students={[]} />);
+  it('shows only resource functions on the resource page and omits the cancelled preparation feature', async () => {
+    render(<ContentWorkbench teacherId="teacher" students={[]} section="resources" />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '教学资料库' }));
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '学情报告' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '新建资料' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '回收站' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '学情报告' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '试卷与答题' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /备课|教案/u })).not.toBeInTheDocument();
   });
   it('reports an original upload failure without inventing a saved result', async () => {
     api.upload.mockRejectedValue(new Error('解析失败，文件未保存'));
     render(<ContentWorkbench teacherId="teacher" students={[]} />);
-    await waitFor(() => expect(api.list).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByLabelText('上传教学资料')).toBeEnabled());
     fireEvent.change(screen.getByLabelText('上传教学资料'), { target: { files: [new File(['bad'], '损坏.pdf', { type: 'application/pdf' })] } });
     expect(await screen.findByRole('alert')).toHaveTextContent('文件未保存');
     expect(api.upload).toHaveBeenCalledTimes(1);
@@ -43,7 +43,7 @@ describe('integrated teaching content without changing the workspace shell', () 
     const row = { id: 'resource', teacherId: 'teacher', kind: 'resource', version: 1, payload: { title: '电学', markdown: '$I=\\frac{U}{R}$\n\n| 名称 | 数值 |\n|---|---|\n| 电压 | 6V |\n\n<img src=x onerror=alert(1)>' }, updatedAt: '2026-10-18T00:00:00Z', deletedAt: null };
     api.list.mockImplementation(async (params: URLSearchParams) => ({ items: params.get('kind') === 'resource' ? [row] : [], total: 1 })); api.get.mockResolvedValue(row);
     const { container } = render(<ContentWorkbench teacherId="teacher" students={[]} />);
-    fireEvent.click(await screen.findByRole('button', { name: /电学/u }));
+    fireEvent.click(await screen.findByRole('button', { name: /^电学/u }));
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(container.querySelector('.katex')).not.toBeNull();
     expect(container.querySelector('img')).toBeNull();

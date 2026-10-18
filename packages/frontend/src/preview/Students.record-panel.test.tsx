@@ -12,6 +12,17 @@ function actions(): PreviewActions {
   };
 }
 describe('student detail record panel slot', () => {
+  it('links teaching work to the current student without submitting any writes', () => {
+    const controls = { ...actions(), connected: true };
+    const view = render(<StudentPages actions={controls} studentId="s1" />);
+    expect(screen.getByRole('link', { name: '测评分析' })).toHaveAttribute('href', '#/assessments/s1');
+    expect(screen.getByRole('link', { name: '报告与练习' })).toHaveAttribute('href', '#/results/s1');
+    view.rerender(<StudentPages actions={controls} studentId="s2" />);
+    expect(screen.getByRole('link', { name: '测评分析' })).toHaveAttribute('href', '#/assessments/s2');
+    expect(screen.getByRole('link', { name: '报告与练习' })).toHaveAttribute('href', '#/results/s2');
+    expect(controls.setData).not.toHaveBeenCalled();
+    expect(controls.saveSchedule).not.toHaveBeenCalled();
+  });
   it('keeps student communications in the student detail and switches its scope with the student', () => {
     const communicationPanel = vi.fn((studentId: string) => <section aria-label="学生沟通">会话内容 {studentId}</section>);
     const view = render(<StudentPages actions={actions()} studentId="s2" communicationPanel={communicationPanel} />);

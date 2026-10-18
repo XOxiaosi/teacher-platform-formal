@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { SettingsPage } from './SettingsConfiguration';
@@ -18,6 +18,19 @@ function setup(hash = '#/settings/models', options?: { connected?: boolean; mode
 }
 
 describe('SettingsConfiguration UI-005', () => {
+  it('keeps exactly one selected category across every settings subroute', () => {
+    setup('#/settings/studio');
+    for (const [route, title] of [['account', '个人资料'], ['studio', '工作室'], ['wechat', '微信连接'], ['collaboration', '助教协作'], ['privacy', '数据与隐私'], ['desktop', '设备与应用']]) {
+      act(() => { location.hash = `#/settings/${route}`; dispatchEvent(new HashChangeEvent('hashchange')); });
+      const navigation = screen.getByRole('navigation', { name: '设置分类' });
+      const selected = within(navigation).getAllByRole('link', { current: 'page' });
+      expect(selected).toHaveLength(1);
+      expect(selected[0]).toHaveTextContent(title);
+      expect(selected[0]).toHaveAttribute('href', `#/settings/${route}`);
+      expect(navigation.querySelectorAll('.active')).toHaveLength(1);
+      expect(navigation.querySelector('.active')).toBe(selected[0]);
+    }
+  });
   it('redirects the retired model page to studio and removes duplicated connection navigation', () => {
     setup('#/settings/models', { modelSettings: <div>旧模型状态内容</div> });
     expect(window.location.hash).toBe('#/settings/studio');

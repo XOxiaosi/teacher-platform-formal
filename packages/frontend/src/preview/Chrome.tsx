@@ -1,5 +1,5 @@
 import { Children, Fragment, isValidElement, type ReactNode, useEffect, useRef, useState } from 'react';
-import { BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { BookOpen, FolderOpen, ChartNoAxesCombined, FileText, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Users, Wallet, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -12,7 +12,7 @@ import { SiteRegistration } from '../app/SiteRegistration';
 import { useChatViewport } from '../design-system/use-chat-viewport';
 import { usePageMotion } from '../design-system/use-page-motion';
 
-export const icons = { today: LayoutDashboard, ai: MessageSquare, students: Users, schedule: CalendarDays, finance: Wallet, feedback: BookOpen, settings: Settings } satisfies Record<string, LucideIcon>;
+export const icons = { today: LayoutDashboard, ai: MessageSquare, students: Users, schedule: CalendarDays, finance: Wallet, feedback: BookOpen, resources: FolderOpen, assessments: ChartNoAxesCombined, results: FileText, settings: Settings } satisfies Record<string, LucideIcon>;
 const nav = [
   { key: 'agent', label: 'AI 助手', icon: 'ai' },
   { key: 'today', label: '今日工作台', icon: 'today' },
@@ -20,6 +20,9 @@ const nav = [
   { key: 'schedules', label: '日程安排', icon: 'schedule' },
   { key: 'finance', label: '缴费课时', icon: 'finance' },
   { key: 'feedback', label: '家长反馈', icon: 'feedback' },
+  { key: 'resources', label: '教学资料', icon: 'resources' },
+  { key: 'assessments', label: '测评分析', icon: 'assessments' },
+  { key: 'results', label: '教学成果', icon: 'results' },
   { key: 'settings', label: '设置', icon: 'settings' },
 ] as const;
 export function Icon({ name }: { name: keyof typeof icons }) { const Glyph = icons[name]; return <Glyph aria-hidden="true" size={19} strokeWidth={1.7} />; }
@@ -29,8 +32,8 @@ function Brand({ studioName }: { studioName: string }) {
 }
 function Navigation({ page, compact = false, onNavigate }: { page: string; compact?: boolean; onNavigate?: () => void }) {
   const activeIndex = nav.findIndex(item => item.key === page);
-  return <nav className="studio-navigation" aria-label="主要导航" style={{ '--nav-active-offset': `${Math.max(activeIndex, 0) * 45 + (activeIndex >= 6 ? 50 : activeIndex >= 2 ? 25 : 0)}px`, '--nav-marker-opacity': activeIndex < 0 ? 0 : 1 } as React.CSSProperties}>{nav.map(({ key, label, icon }, index) => <div key={key}>
-    {(index === 2 || index === 6) && <Separator className="studio-nav-divider" />}
+  return <nav className="studio-navigation" aria-label="主要导航" style={{ '--nav-active-offset': `${Math.max(activeIndex, 0) * 45 + (activeIndex >= 9 ? 75 : activeIndex >= 6 ? 50 : activeIndex >= 2 ? 25 : 0)}px`, '--nav-marker-opacity': activeIndex < 0 ? 0 : 1 } as React.CSSProperties}>{nav.map(({ key, label, icon }, index) => <div key={key}>
+    {(index === 2 || index === 6 || index === 9) && <Separator className="studio-nav-divider" />}
     <Tooltip><TooltipTrigger asChild><Button asChild variant="ghost" className={`studio-nav-link${page === key ? ' is-active' : ''}`}>
       <a href={`#/${key}`} aria-label={label} aria-current={page === key ? 'page' : undefined} onClick={onNavigate}><Icon name={icon} /><span className="studio-nav-label">{label}</span>{key === 'agent' && <span className="studio-ai-tag">AI</span>}</a>
     </Button></TooltipTrigger>{compact && <TooltipContent side="right">{label}</TooltipContent>}</Tooltip>

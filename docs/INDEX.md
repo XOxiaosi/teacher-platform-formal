@@ -16,6 +16,21 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A24 按教学任务重组页面
+
+| 需求 / 责任 | 代码与接口入口 | 验证入口 |
+|---|---|---|
+| 教学资料、测评分析、教学成果独立导航 | `preview/Chrome.tsx`、`connected/ConnectedWorkspace.tsx`、`connected/TeachingContentPage.tsx` | `TeachingContentPage.test.tsx`、原导航/工作流回归；实际路由 `#/resources`、`#/assessments`、`#/results` |
+| 资料列表与阅读双栏、宽正文编辑、独立回收站 | `teaching-content/ContentWorkbench.tsx`、`ContentDetail.tsx`、`ContentEditor.tsx`、`content-workbench.css` | 内容工作台异步/幂等/回读测试，桌面与窄屏实际截图 |
+| 逐题试卷、得分表与统计图表 | `QuestionEditor.tsx`、`AssessmentPanel.tsx`、`AnalyticsReport.tsx` | 逐题录入与成绩导入测试，真实隔离库9/15统计回读；CSV仅为可选批量入口 |
+| 学生上下文入口与设置内助教协作 | `preview/Students.tsx`、`preview/Workflows.tsx`、`preview/SettingsConfiguration.tsx`、`CollaborationPanel.tsx` | 学生档案关联测试、账号切换/错误对象隔离、协作保存回读测试 |
+
+`TeachingContentPage`承担路由与学生归属校验，`ContentDetail`将阅读操作与列表分离，`QuestionEditor`与`AnalyticsReport`分别承担可视录入和统计呈现。均复用既有业务接口，不新增备课能力。A22的顶部聚合弹窗布局已由本次独立页面取代。
+
+## A23 自主选择记录位置与自由正文
+
+`deferred-intent-format.ts`保留各工具原有业务用途；`dsh-intent-confirmation-prompt.ts`提供自主选择位置与正文的原则，接口字段不作为教师表达模板。正式`dsh-teaching-system-prompt.ts`按已提供能力附加内容方法，普通聊天目录不按句式裁剪。`teaching-data-proposals.ts`与`teaching-proposals.ts`区分学生档案记录、独立备忘和课程操作的保存效果；`deferred-intent.ts`在冻结确认参数前为普通记录保留原话及一般分类。验证复用`intent-confirmation-prompt`、`deferred-intent-format`与`assistant-intent-confirmation`，检查学生记录保存但课表/课次/账本不变，不把模型替身当真实理解评测。
+
 ## A22 教学内容、反馈2.0、负课时与文字确认
 
 | 需求 / 责任 | 代码与接口入口 | 验证入口 |

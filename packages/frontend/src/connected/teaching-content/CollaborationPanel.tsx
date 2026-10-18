@@ -1,27 +1,34 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ShieldCheck, UserPlus } from 'lucide-react';
+import { Button } from '../../components/ui/button';
 import { contentApi } from './api';
 import type { ContentStudent } from './ContentWorkbench';
+import './content-workbench.css';
 
 interface Grant { id: string; ownerTeacherId: string; collaboratorTeacherId: string; collaboratorEmail?: string; collaboratorName?: string; ownerEmail?: string; scopes?: string[]; status: string }
+const permissions = [ ['resources', '教学资料', '查看已设为共享的讲义与资料'], ['artifacts', '教学成果', '查看授权学生的报告和练习'], ['assessments', '测评与学情', '查看授权学生的试卷、作答和统计'], ['annotations', '添加备注', '对已授权查看的内容补充备注'] ];
 export function CollaborationPanel({ teacherId, students }: { teacherId: string; students: ContentStudent[] }) {
-  const [account, setAccount] = useState('');
-  const [scopes, setScopes] = useState<string[]>(['resources']);
-  const [studentIds, setStudentIds] = useState<string[]>([]);
-  const [grants, setGrants] = useState<Grant[]>([]);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    try { const data = await contentApi.grants(); setGrants(Array.isArray(data) ? data : (data as { items: Grant[] }).items || []); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : '协作关系读取失败'); }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
-  const run = async (action: () => Promise<unknown>) => { if (busy) return; setBusy(true); setError(''); try { await action(); await load(); } catch (failure) { setError(failure instanceof Error ? failure.message : '操作失败'); } finally { setBusy(false); } };
-  return <section className="content-collaboration"><h3>助教协作</h3><p>每位教师最多授权两个助教；对方使用自己的教师账号登录，仅能读取明确授权范围和添加备注。</p>
-    {error && <p role="alert">{error}</p>}
-    <label>助教的教师账号邮箱<input type="email" value={account} onChange={event => setAccount(event.target.value)} /></label>
-    <fieldset><legend>允许查看的内容</legend>{[['resources', '共享资料'], ['artifacts', '教学成果'], ['assessments', '测评与学情'], ['annotations', '备注']].map(([key, label]) => <label key={key}><input type="checkbox" checked={scopes.includes(key)} onChange={event => setScopes(old => event.target.checked ? [...old, key] : old.filter(value => value !== key))} />{label}</label>)}</fieldset>
-    <fieldset><legend>授权学生（未选时不共享学生资料）</legend>{students.map(student => <label key={student.id}><input type="checkbox" checked={studentIds.includes(student.id)} onChange={event => setStudentIds(old => event.target.checked ? [...old, student.id] : old.filter(value => value !== student.id))} />{student.name}</label>)}</fieldset>
-    <button type="button" disabled={busy || !account.trim() || !scopes.length} onClick={() => void run(() => contentApi.grant({ collaboratorEmail: account.trim(), scopes, studentIds, requestId: crypto.randomUUID() }))}>保存授权</button>
-    {grants.map(grant => <p key={grant.id}>{grant.ownerTeacherId === teacherId ? grant.collaboratorName || grant.collaboratorEmail || '助教' : `来自 ${grant.ownerEmail || '主教师'} 的授权`} · {grant.status === 'active' ? '已授权' : '已撤销'} {grant.status === 'active' && grant.ownerTeacherId === teacherId && <button type="button" disabled={busy} onClick={() => void run(() => contentApi.revoke(grant.id))}>撤销授权</button>}</p>)}
+  const [account, setAccount] = useState(''); const [scopes, setScopes] = useState<string[]>(['resources']); const [studentIds, setStudentIds] = useState<string[]>([]);
+  const [grants, setGrants] = useState<Grant[]>([]); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [busy, setBusy] = useState(false);
+  const pending = useRef<{ fingerprint: string; id: string; committed: boolean; email: string; grantId?: string } | null>(null); const revokeRequests = useRef(new Map<string, string>()); const mounted = useRef(true); const loadRequest = useRef(0);
+  const load = useCallback(async () => { const request = ++loadRequest.current; try { const data = await contentApi.grants(); if (mounted.current && request === loadRequest.current) { const items: Grant[] = Array.isArray(data) ? data : (data as { items: Grant[] }).items || []; const operation = pending.current; if (operation?.committed && items.some(grant => grant.status === 'revoked' && (grant.id === operation.grantId || grant.collaboratorEmail?.trim().toLowerCase() === operation.email))) pending.current = null; setGrants(items); } } catch (failure) { if (mounted.current && request === loadRequest.current) throw failure; } }, []);
+  useEffect(() => { mounted.current = true; void load().catch(failure => { if (mounted.current) setError(failure instanceof Error ? failure.message : '协作关系读取失败'); }); return () => { mounted.current = false; loadRequest.current += 1; }; }, [load]);
+  const save = async () => {
+    if (busy || !account.trim() || !scopes.length) return;
+    const body = { collaboratorEmail: account.trim(), scopes, studentIds }; const fingerprint = JSON.stringify(body);
+    if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, id: crypto.randomUUID(), committed: false, email: body.collaboratorEmail.toLowerCase() };
+    const operation = pending.current; loadRequest.current += 1; setBusy(true); setError(''); setNotice('');
+    try { if (!operation.committed) { const result = await contentApi.grant({ ...body, requestId: operation.id }) as Partial<Grant> | null; operation.committed = true; operation.grantId = typeof result?.id === 'string' ? result.id : grants.find(grant => grant.collaboratorEmail?.trim().toLowerCase() === operation.email)?.id; if (operation.grantId) revokeRequests.current.delete(operation.grantId); } await load(); if (pending.current !== operation) throw new Error('该授权当前已撤销，请再次保存以重新授权。'); if (mounted.current) setNotice('授权已保存。'); }
+    catch (failure) { if (mounted.current) { setError(failure instanceof Error ? failure.message : '授权未完成，表单已保留'); if (operation.committed && pending.current === operation) setNotice('授权已保存，但列表读取失败；再次保存只会读取结果。'); } }
+    finally { if (mounted.current) setBusy(false); }
+  };
+  const revoke = async (id: string) => { if (busy) return; loadRequest.current += 1; setBusy(true); setError(''); setNotice(''); const requestId = revokeRequests.current.get(id) || crypto.randomUUID(); revokeRequests.current.set(id, requestId); try { await contentApi.revoke(id, requestId); const grant = grants.find(row => row.id === id); if (pending.current?.committed && (pending.current.grantId === id || pending.current.email === grant?.collaboratorEmail?.trim().toLowerCase())) pending.current = null; await load(); if (mounted.current) setNotice('授权已撤销。'); } catch (failure) { if (mounted.current) setError(failure instanceof Error ? failure.message : '撤销失败，请刷新后重试'); } finally { if (mounted.current) setBusy(false); } };
+  return <section className="content-collaboration" aria-label="助教协作设置"><div className="content-section-heading"><div><p>最多授权两位助教。对方使用自己的教师账号，仅可查看授权内容和添加备注。</p></div><ShieldCheck aria-hidden="true" /></div>
+    {error && <p role="alert" className="content-message error">{error}</p>}{notice && <p role="status" className="content-inline-status">{notice}</p>}
+    <form onSubmit={event => { event.preventDefault(); void save(); }} className="content-collaboration-form"><div className="content-collaboration-main"><label>助教的教师账号邮箱<input type="email" required disabled={busy} value={account} onChange={event => setAccount(event.target.value)} placeholder="输入已注册教师账号的邮箱" /></label>
+      <fieldset><legend>内容权限</legend><p>共享内容还须在编辑页勾选“允许已授权助教查看”。</p><div className="content-permissions">{permissions.map(([key, label, description]) => <label key={key} className="content-checkbox"><input type="checkbox" disabled={busy} checked={scopes.includes(key)} onChange={event => setScopes(old => event.target.checked ? [...old, key] : old.filter(value => value !== key))} /><span>{label}<small>{description}</small></span></label>)}</div></fieldset>
+    </div><fieldset className="content-student-permissions"><legend>学生范围</legend><p>未选择时不共享任何学生的资料。</p>{students.length ? <div className="content-student-checks">{students.map(student => <label key={student.id} className="content-checkbox"><input type="checkbox" disabled={busy} checked={studentIds.includes(student.id)} onChange={event => setStudentIds(old => event.target.checked ? [...old, student.id] : old.filter(value => value !== student.id))} /><span>{student.name}</span></label>)}</div> : <p className="content-empty-inline">暂无学生，仍可共享未关联学生的教学资料。</p>}</fieldset>
+      <div className="content-form-actions"><p>可随时撤销，撤销后对方失去访问权限。</p><Button type="submit" disabled={busy || !account.trim() || !scopes.length}><UserPlus />{busy ? '正在保存…' : '保存授权'}</Button></div>
+    </form><section className="content-grants"><div className="content-section-heading"><h3>已有授权</h3><Button type="button" variant="ghost" disabled={busy} onClick={() => { setError(''); void load().catch(failure => setError(failure instanceof Error ? failure.message : '读取失败')); }}>刷新授权</Button></div>{grants.length ? <div className="content-table-scroll"><table className="content-table"><thead><tr><th>协作教师</th><th>权限</th><th>状态</th><th>操作</th></tr></thead><tbody>{grants.map(grant => <tr key={grant.id}><th scope="row">{grant.ownerTeacherId === teacherId ? grant.collaboratorName || grant.collaboratorEmail || '助教' : `来自 ${grant.ownerEmail || '主教师'} 的授权`}</th><td>{permissions.filter(([key]) => grant.scopes?.includes(key)).map(([, label]) => label).join('、') || '—'}</td><td>{grant.status === 'active' ? '已授权' : '已撤销'}</td><td>{grant.status === 'active' && grant.ownerTeacherId === teacherId && <Button type="button" variant="ghost" disabled={busy} onClick={() => void revoke(grant.id)}>撤销授权</Button>}</td></tr>)}</tbody></table></div> : <p className="content-empty-inline">暂无协作授权。</p>}</section>
   </section>;
 }

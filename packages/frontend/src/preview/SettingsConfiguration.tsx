@@ -12,14 +12,14 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Building2, MessageCircle, Monitor, ShieldCheck, UserRound } from 'lucide-react';
 
-type SettingsRoute = 'studio' | 'wechat' | 'privacy' | 'desktop' | 'account';
+type SettingsRoute = 'studio' | 'wechat' | 'privacy' | 'desktop' | 'account' | 'collaboration';
 
 function settingsRoute(): SettingsRoute {
   const route = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
-  return route[0] === 'settings' && ['wechat', 'privacy', 'desktop', 'account'].includes(route[1]) ? route[1] as SettingsRoute : 'studio';
+  return route[0] === 'settings' && ['wechat', 'privacy', 'desktop', 'account', 'collaboration'].includes(route[1]) ? route[1] as SettingsRoute : 'studio';
 }
 
-export function SettingsPage({ actions, wechatSettings, dataImport, connectedTeachingPreferences, connectedSupportFeedback, desktopSettings, accountProfile }: {
+export function SettingsPage({ actions, wechatSettings, dataImport, connectedTeachingPreferences, connectedSupportFeedback, desktopSettings, accountProfile, collaborationSettings }: {
   actions: PreviewActions;
   modelSettings?: ReactNode;
   wechatSettings?: ReactNode;
@@ -28,11 +28,12 @@ export function SettingsPage({ actions, wechatSettings, dataImport, connectedTea
   connectedSupportFeedback?: ReactNode;
   desktopSettings?: ReactNode;
   accountProfile?: ReactNode;
+  collaborationSettings?: ReactNode;
 }) {
   const [route, setRoute] = useState<SettingsRoute>(settingsRoute);
   useEffect(() => { const onHashChange = () => { if (/^#\/settings\/models(?:[?]|$)/.test(location.hash)) history.replaceState(null, '', '#/settings/studio'); setRoute(settingsRoute()); }; onHashChange(); addEventListener('hashchange', onHashChange); return () => removeEventListener('hashchange', onHashChange); }, []);
-  const subtitles: Record<SettingsRoute, string> = { studio: '管理工作室名称、教学偏好与使用帮助。', wechat: '扫码连接微信 ChatBot，在私聊中继续教学工作。', privacy: '了解数据使用与服务边界。', desktop: '安装、更新并在设备间继续工作。', account: '管理账号资料中的显示姓名。' };
-  const title = route === 'studio' ? '设置' : route === 'wechat' ? '微信连接' : route === 'desktop' ? '设备与应用' : route === 'account' ? '个人资料' : '数据与隐私';
+  const subtitles: Record<SettingsRoute, string> = { collaboration: '管理助教账号的资料访问范围与学生授权。', studio: '管理工作室名称、教学偏好与使用帮助。', wechat: '扫码连接微信 ChatBot，在私聊中继续教学工作。', privacy: '了解数据使用与服务边界。', desktop: '安装、更新并在设备间继续工作。', account: '管理账号资料中的显示姓名。' };
+  const title = route === 'collaboration' ? '助教协作' : route === 'studio' ? '设置' : route === 'wechat' ? '微信连接' : route === 'desktop' ? '设备与应用' : route === 'account' ? '个人资料' : '数据与隐私';
   return <section className="page preview-page settings-configuration">
     <header className="page-header"><div><h1>{title}</h1><p>{subtitles[route]}</p></div><Button asChild variant="outline"><a href="#/today">返回工作台</a></Button></header>
     <div className="settings-layout"><SettingsNav route={route} /><div className="settings-content">
@@ -40,6 +41,7 @@ export function SettingsPage({ actions, wechatSettings, dataImport, connectedTea
       {route === 'wechat' && (wechatSettings ?? <WechatConnectionSettings actions={actions} />)}
       {route === 'privacy' && <div className="settings-stack"><PrivacySettings actions={actions} />{dataImport}</div>}
       {route === 'desktop' && (desktopSettings ?? <PreviewDesktopSettings />)}
+      {route === 'collaboration' && (collaborationSettings ?? <p role="status">请在正式工作台管理助教协作。</p>)}
       {route === 'account' && (accountProfile ?? <PreviewAccountProfile />)}
     </div></div>
   </section>;
@@ -54,8 +56,8 @@ function PreviewAccountProfile() {
 }
 
 function SettingsNav({ route }: { route: SettingsRoute }) {
-  const links: Array<[SettingsRoute, string]> = [['account', '个人资料'], ['studio', '工作室'], ['wechat', '微信连接'], ['privacy', '数据与隐私'], ['desktop', '设备与应用']];
-  const icons = { account: UserRound, studio: Building2, wechat: MessageCircle, privacy: ShieldCheck, desktop: Monitor };
+  const links: Array<[SettingsRoute, string]> = [['account', '个人资料'], ['studio', '工作室'], ['wechat', '微信连接'], ['collaboration', '助教协作'], ['privacy', '数据与隐私'], ['desktop', '设备与应用']];
+  const icons = { collaboration: UserRound, account: UserRound, studio: Building2, wechat: MessageCircle, privacy: ShieldCheck, desktop: Monitor };
   return <nav className="settings-nav" aria-label="设置分类">{links.map(([key, label]) => { const Icon = icons[key]; return <a key={key} className={route === key ? 'active' : ''} aria-current={route === key ? 'page' : undefined} href={`#/settings/${key}`}><Icon size={16} aria-hidden="true" /><span>{label}</span></a>; })}</nav>;
 }
 

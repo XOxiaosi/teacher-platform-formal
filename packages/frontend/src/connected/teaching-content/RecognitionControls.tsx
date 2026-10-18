@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { contentApi, type ContentDocument } from './api';
 
 export function RecognitionControls({ document, onApplied }: { document: ContentDocument; onApplied: (row: ContentDocument) => void }) {
@@ -6,6 +6,7 @@ export function RecognitionControls({ document, onApplied }: { document: Content
   const [canApply, setCanApply] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const requestId = useRef(crypto.randomUUID());
   async function recognize(start: boolean) {
     setBusy(true); setError('');
     try {
@@ -19,7 +20,7 @@ export function RecognitionControls({ document, onApplied }: { document: Content
   }
   async function apply() {
     setBusy(true); setError('');
-    try { onApplied(await contentApi.applyRecognition(document, crypto.randomUUID())); setCanApply(false); setMessage('识别文字已保存，请对照原件核对。'); }
+    try { onApplied(await contentApi.applyRecognition(document, requestId.current)); setCanApply(false); setMessage('识别文字已保存，请对照原件核对。'); }
     catch (failure) { setError(failure instanceof Error ? failure.message : '保存失败，原文已保留'); }
     finally { setBusy(false); }
   }

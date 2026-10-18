@@ -12,8 +12,8 @@ export const contentApi = {
   get: (id: string, version?: number) => apiRequest<ContentDocument>(`${base}/documents/${encodeURIComponent(id)}${version ? `?version=${version}` : ''}`, {}),
   create: (body: unknown) => apiRequest<ContentDocument>(`${base}/documents`, { method: 'POST', body }),
   update: (id: string, body: unknown) => apiRequest<ContentDocument>(`${base}/documents/${encodeURIComponent(id)}`, { method: 'PUT', body }),
-  remove: (row: ContentDocument) => apiRequest(`${base}/documents/${row.id}/remove`, { method: 'POST', body: { requestId: crypto.randomUUID(), expectedVersion: row.version } }),
-  restore: (row: ContentDocument) => apiRequest(`${base}/documents/${row.id}/restore`, { method: 'POST', body: { requestId: crypto.randomUUID(), expectedVersion: row.version } }),
+  remove: (row: ContentDocument, requestId: string = crypto.randomUUID()) => apiRequest(`${base}/documents/${row.id}/remove`, { method: 'POST', body: { requestId, expectedVersion: row.version } }),
+  restore: (row: ContentDocument, requestId: string = crypto.randomUUID()) => apiRequest(`${base}/documents/${row.id}/restore`, { method: 'POST', body: { requestId, expectedVersion: row.version } }),
   versions: (id: string) => apiRequest<unknown>(`${base}/documents/${id}/versions`, {}),
   analytics: (studentId: string) => apiRequest<Record<string, unknown>>(`${base}/analytics?studentId=${encodeURIComponent(studentId)}`, {}),
   upload: (file: File, requestId: string, studentId?: string, parentId?: string) => apiUploadBinary<ContentDocument>(`${base}/upload`, file,
@@ -25,7 +25,7 @@ export const contentApi = {
   annotations: (id: string) => apiRequest<{ items: ContentDocument[] }>(`${base}/documents/${id}/annotations`, {}),
   annotate: (id: string, markdown: string, requestId: string) => apiRequest(`${base}/documents/${id}/annotations`, { method: 'POST', body: { markdown, requestId } }),
   grants: () => apiRequest<unknown>(`${base}/collaboration/grants`, {}),
-  revoke: (id: string) => apiRequest(`${base}/collaboration/grants/${id}/revoke`, { method: 'POST', body: { requestId: crypto.randomUUID() } }),
+  revoke: (id: string, requestId: string = crypto.randomUUID()) => apiRequest(`${base}/collaboration/grants/${id}/revoke`, { method: 'POST', body: { requestId } }),
   importCsv: (body: unknown) => apiRequest<ContentDocument>(`${base}/assessments/import`, { method: 'POST', body }),
 };
 export async function downloadContent(row: ContentDocument, format: 'original' | 'md' | 'docx' | 'pdf') {

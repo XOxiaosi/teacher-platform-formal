@@ -1,7 +1,7 @@
 import type { TeachingContentDocument } from '@prisma/client';
 import { notFound, permissionDenied } from '@teacher-platform/contracts';
 import { fail, requireValue, type ContentRuntime, type ContentTx } from './runtime.js';
-import type { GrantPermissions, GrantScope } from './types.js';
+import { CONTENT_KINDS, type ContentKind, type GrantPermissions, type GrantScope } from './types.js';
 
 export async function ownStudent(tx: ContentTx, teacherId: string, studentId?: string | null) {
   if (!studentId) return;
@@ -23,12 +23,20 @@ export async function permissions(runtime: ContentRuntime, tx: ContentTx, ownerT
   return grant?.status === 'active' && active === 2 ? runtime.decrypt<GrantPermissions>(grant.permissionsCiphertext) : null;
 }
 export async function canRead(runtime: ContentRuntime, tx: ContentTx, teacherId: string, row: TeachingContentDocument) {
+  return canReadDocument(runtime, tx, teacherId, row, new Set());
+}
+async function canReadDocument(runtime: ContentRuntime, tx: ContentTx, teacherId: string, row: TeachingContentDocument, ancestors: Set<string>): Promise<boolean> {
   if (row.studentId && !await tx.student.findFirst({ where: { id: row.studentId, teacherId: row.teacherId }, select: { id: true } })) return false;
   if (row.teacherId === teacherId) return true;
-  if (row.deletedAtTs) return false;
+  if (row.deletedAtTs || row.visibility !== 'shared') return false;
+  if (!CONTENT_KINDS.includes(row.kind as ContentKind) || ancestors.has(row.id) || ancestors.size >= 30) return false;
+  ancestors.add(row.id);
   const allowed = await permissions(runtime, tx, row.teacherId, teacherId);
-  return Boolean(allowed && allowed.scopes.includes(scopeFor(row.kind))
-    && (row.studentId ? allowed.studentIds.includes(row.studentId) : row.visibility === 'shared'));
+  if (!allowed?.scopes.includes(scopeFor(row.kind)) || (row.studentId && !allowed.studentIds.includes(row.studentId))) return false;
+  if (row.kind !== 'annotation') return true;
+  if (!row.parentId) return false;
+  const parent = await tx.teachingContentDocument.findFirst({ where: { id: row.parentId, teacherId: row.teacherId } });
+  return parent !== null && await canReadDocument(runtime, tx, teacherId, parent, ancestors);
 }
 export async function resolveReadable(runtime: ContentRuntime, tx: ContentTx, teacherId: string, id: string, includeDeleted = false, ownerTeacherId?: string) {
   const own = !ownerTeacherId || ownerTeacherId === teacherId ? await tx.teachingContentDocument.findFirst({ where: { id, teacherId } }) : null;

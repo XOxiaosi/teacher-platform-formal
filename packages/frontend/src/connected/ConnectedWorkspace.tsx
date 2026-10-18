@@ -33,7 +33,8 @@ import { DesktopAppSettings } from './DesktopAppSettings';
 import { AccountProfile } from './AccountProfile';
 import { SupportFeedback } from './SupportFeedback';
 import { SupportFeedbackEntry } from './SupportFeedbackEntry';
-import { ResourceLibraryEntry } from './ResourceLibraryEntry';
+import { TeachingContentPage, isTeachingContentSection } from './TeachingContentPage';
+import { CollaborationPanel } from './teaching-content/CollaborationPanel';
 import { TeachingPreferences as ConnectedTeachingPreferences } from './TeachingPreferences';
 import { WechatConnection } from './WechatConnection';
 import { CaptureInbox } from './captures/CaptureInbox';
@@ -65,8 +66,11 @@ function feedbackPageName(route: string[]): string {
   if (page === 'daily-review') return '每日回顾';
   if (page === 'captures') return '材料核对';
   if (page === 'students') return '学生档案';
+  if (page === 'resources') return '教学资料';
+  if (page === 'assessments') return '测评分析';
+  if (page === 'results') return '教学成果';
   if (page === 'settings') {
-    const settingsLabels: Record<string, string> = {
+    const settingsLabels: Record<string, string> = { collaboration: '助教协作',
       account: '个人资料',
       studio: '工作室设置',
       models: '工作室设置',
@@ -272,9 +276,9 @@ export function ConnectedWorkspace() {
   };
   const page = route[0] || 'today';
   const normalized = page === 'schedule' ? 'schedules' : page === 'ai' ? 'agent' : page;
-  const content = page === 'daily-review' ? <DailyWorkspace teacherId={auth.teacherId!} data={snapshot.data} onChanged={reload} /> : page === 'captures' ? <CaptureInbox key={auth.teacherId} teacherId={auth.teacherId!} onRecordsChanged={reload} students={snapshot.data.students} /> : page === 'students' ? <StudentPages actions={actions} studentId={route[1]} communicationPanel={(studentId) => <CommunicationPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} recordPanel={(studentId) => <StudentRecordPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} timelinePanel={(studentId) => <StudentTimelineReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} />} ledgerPanel={(studentId) => <StudentLedgerReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onLedgerChanged={reload} />} /> : ['agent', 'schedules', 'finance', 'feedback', 'settings'].includes(normalized) ? <Workflows page={normalized} actions={actions} assistantContent={<AssistantWorkspace teacherId={auth.teacherId!} transport={assistantTransport} presentationMode="formal" onWorkspaceRefresh={reload} runtimeCheckState={runtimeCheckState} onRuntimeRefresh={refreshRuntime} />} wechatSettings={<WechatConnection key={auth.teacherId} embedded />} dataImport={<DataImportPanel onImported={reload} />} connectedTeachingPreferences={<ConnectedTeachingPreferences />} connectedSupportFeedback={<SupportFeedback actions={actions} />} desktopSettings={<DesktopAppSettings />} accountProfile={<AccountProfile onSaved={auth.syncDisplayNameFromSavedProfile} />} /> : <TodayPage actions={actions} />;
+  const content = isTeachingContentSection(page) ? <TeachingContentPage section={page} teacherId={auth.teacherId!} students={snapshot.data.students} initialStudentId={route[1]} /> : page === 'daily-review' ? <DailyWorkspace teacherId={auth.teacherId!} data={snapshot.data} onChanged={reload} /> : page === 'captures' ? <CaptureInbox key={auth.teacherId} teacherId={auth.teacherId!} onRecordsChanged={reload} students={snapshot.data.students} /> : page === 'students' ? <StudentPages actions={actions} studentId={route[1]} communicationPanel={(studentId) => <CommunicationPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} recordPanel={(studentId) => <StudentRecordPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} timelinePanel={(studentId) => <StudentTimelineReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} />} ledgerPanel={(studentId) => <StudentLedgerReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onLedgerChanged={reload} />} /> : ['agent', 'schedules', 'finance', 'feedback', 'settings'].includes(normalized) ? <Workflows page={normalized} actions={actions} assistantContent={<AssistantWorkspace teacherId={auth.teacherId!} transport={assistantTransport} presentationMode="formal" onWorkspaceRefresh={reload} runtimeCheckState={runtimeCheckState} onRuntimeRefresh={refreshRuntime} />} wechatSettings={<WechatConnection key={auth.teacherId} embedded />} dataImport={<DataImportPanel onImported={reload} />} connectedTeachingPreferences={<ConnectedTeachingPreferences />} connectedSupportFeedback={<SupportFeedback actions={actions} />} desktopSettings={<DesktopAppSettings />} collaborationSettings={<CollaborationPanel key={auth.teacherId} teacherId={auth.teacherId!} students={snapshot.data.students} />} accountProfile={<AccountProfile onSaved={auth.syncDisplayNameFromSavedProfile} />} /> : <TodayPage actions={actions} />;
   return <><div inert={busy || undefined} aria-busy={busy}>
-    <Shell headerActions={<><ResourceLibraryEntry teacherId={auth.teacherId!} students={snapshot.data.students} /><SupportFeedbackEntry pageName={feedbackPageName(route)} actions={actions} /></>} page={normalized} studioName={snapshot.data.studioName} displayName={auth.displayName || '教师'} accountActions={<><a className="button secondary small" href="#/settings/account">个人资料</a><a className="button secondary small" href="#/captures">待核对材料</a><span>{auth.email}</span><button className="button secondary small" onClick={retry}>刷新资料</button><button className="button secondary small" onClick={() => void auth.logout()}>退出登录</button></>}>
+    <Shell headerActions={<><SupportFeedbackEntry pageName={feedbackPageName(route)} actions={actions} /></>} page={normalized} studioName={snapshot.data.studioName} displayName={auth.displayName || '教师'} accountActions={<><a className="button secondary small" href="#/settings/account">个人资料</a><a className="button secondary small" href="#/captures">待核对材料</a><span>{auth.email}</span><button className="button secondary small" onClick={retry}>刷新资料</button><button className="button secondary small" onClick={() => void auth.logout()}>退出登录</button></>}>
       {(error || auth.error) && <div className="connected-error" role="alert">{error || auth.error}</div>}{content}
     </Shell>{dialog && <Dialog title={dialog.title} onClose={close} disabled={busy}>{dialog.body}</Dialog>}
   </div>{completionSchedule && <LessonCompletion teacherId={auth.teacherId!} schedule={completionSchedule} students={snapshot.data.students} onClose={() => setCompletionSchedule(null)} onConfirm={async (attendance: LessonCompletionAttendance[]) => {

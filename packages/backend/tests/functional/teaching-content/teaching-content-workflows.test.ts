@@ -165,19 +165,55 @@ describe('逐题测评与真实统计', () => {
 });
 
 describe('主教师与助教有限协作', () => {
+  it('备注直接读取递归校验同主教师父项，拒绝循环、断链、未知类型和父项scope不足', async () => {
+    const target = value(await service.create({ teacherId: owner, requestId: request(), kind: 'exercise', studentId: student, visibility: 'shared', payload: { title: '备注父项', markdown: '共享练习' } }));
+    value(await service.grant({ teacherId: owner, collaboratorTeacherId: assistant, scopes: ['resources', 'artifacts', 'annotations'], studentIds: [student], requestId: request() }));
+    const note = value(await service.annotate({ teacherId: assistant, targetId: target.id, markdown: '一级备注', requestId: request() }));
+    const nested = value(await service.annotate({ teacherId: assistant, targetId: note.id, markdown: '二级备注', requestId: request() }));
+    expect(value(await service.get({ teacherId: assistant, id: nested.id })).id).toBe(nested.id);
+    async function blocked() {
+      for (const id of [note.id, nested.id]) expect(await service.get({ teacherId: assistant, id })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+      const ids = value(await service.list({ teacherId: assistant, ownerTeacherId: owner })).items.map(row => row.id);
+      expect(ids).not.toContain(note.id); expect(ids).not.toContain(nested.id);
+      expect(value(await service.get({ teacherId: owner, id: note.id })).id).toBe(note.id);
+    }
+    await db.teachingContentDocument.update({ where: { id: note.id }, data: { parentId: nested.id } });
+    await blocked();
+    await db.teachingContentDocument.update({ where: { id: note.id }, data: { parentId: null } });
+    await blocked();
+    const foreign = value(await service.create({ teacherId: stranger, requestId: request(), kind: 'resource', visibility: 'shared', payload: { title: '另一主教师的共享资料' } }));
+    value(await service.grant({ teacherId: stranger, collaboratorTeacherId: assistant, scopes: ['resources', 'annotations'], studentIds: [], requestId: request() }));
+    expect(value(await service.get({ teacherId: assistant, id: foreign.id })).id).toBe(foreign.id);
+    await db.teachingContentDocument.update({ where: { id: note.id }, data: { parentId: foreign.id } });
+    await blocked();
+    await db.teachingContentDocument.update({ where: { id: note.id }, data: { parentId: target.id } });
+    await db.teachingContentDocument.update({ where: { id: target.id }, data: { kind: 'invalid-kind' } });
+    await blocked();
+    await db.teachingContentDocument.update({ where: { id: target.id }, data: { kind: 'exercise' } });
+    value(await service.grant({ teacherId: owner, collaboratorTeacherId: assistant, scopes: ['annotations'], studentIds: [student], requestId: request() }));
+    await blocked();
+    value(await service.grant({ teacherId: owner, collaboratorTeacherId: assistant, scopes: ['artifacts', 'annotations'], studentIds: [student], requestId: request() }));
+    expect(value(await service.get({ teacherId: assistant, id: nested.id })).id).toBe(nested.id);
+  });
   it('按scope+学生授权读取与备注，禁止助教修改主教师内容，撤权立即失效', async () => {
     const shared = value(await service.create({ teacherId: owner, requestId: request(), kind: 'resource', visibility: 'shared', payload: { title: '共享资料' } }));
     const privateResource = value(await resource('私有资料'));
-    const assigned = value(await service.create({ teacherId: owner, requestId: request(), kind: 'exercise', studentId: student, payload: { title: '学生甲练习', markdown: '教师版及答案' } }));
-    const hidden = value(await service.create({ teacherId: owner, requestId: request(), kind: 'exercise', studentId: unshared, payload: { title: '学生乙练习', markdown: '未授权内容' } }));
+    const assigned = value(await service.create({ teacherId: owner, requestId: request(), kind: 'exercise', studentId: student, visibility: 'shared', payload: { title: '学生甲练习', markdown: '教师版及答案' } }));
+    const hidden = value(await service.create({ teacherId: owner, requestId: request(), kind: 'exercise', studentId: unshared, visibility: 'shared', payload: { title: '学生乙练习', markdown: '未授权内容' } }));
+    const privateAssigned = value(await service.create({ teacherId: owner, requestId: request(), kind: 'exercise', studentId: student, payload: { title: '已授权学生的私有练习', markdown: '仍须教师明确共享' } }));
     const grant = value(await service.grant({ teacherId: owner, collaboratorEmail: `${assistant}@example.invalid`, scopes: ['resources', 'artifacts', 'annotations'], studentIds: [student], requestId: request() }));
     expect(grant.collaboratorEmail).toBe(`${assistant}@example.invalid`);
     expect(value(await service.get({ teacherId: assistant, id: shared.id })).id).toBe(shared.id);
     expect(value(await service.get({ teacherId: assistant, id: assigned.id })).id).toBe(assigned.id);
     expect(await service.get({ teacherId: assistant, id: privateResource.id })).toMatchObject({ ok: false });
     expect(await service.get({ teacherId: assistant, id: hidden.id })).toMatchObject({ ok: false });
+    expect(await service.get({ teacherId: assistant, id: privateAssigned.id })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    expect(value(await service.get({ teacherId: owner, id: privateAssigned.id })).visibility).toBe('private');
+    expect(await service.create({ teacherId: assistant, requestId: request(), kind: 'exercise', payload: { title: '不可引用私有内容', markdown: '拒绝保存', sourceDocuments: [{ id: privateAssigned.id, version: privateAssigned.version }] } })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    expect(await service.annotate({ teacherId: assistant, targetId: privateAssigned.id, markdown: '禁止私有内容备注', requestId: request() })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
     expect(value(await service.list({ teacherId: assistant, ownerTeacherId: owner })).total).toBe(2);
     expect(value(await service.context({ teacherId: assistant, ownerTeacherId: owner })).items.map(i => i.id)).toEqual(expect.arrayContaining([shared.id, assigned.id]));
+    expect(value(await service.context({ teacherId: assistant, ownerTeacherId: owner })).items.map(i => i.id)).not.toContain(privateAssigned.id);
     const note = value(await service.annotate({ teacherId: assistant, targetId: assigned.id, markdown: '建议补充单位检查', requestId: request() }));
     expect(value(await service.annotations({ teacherId: owner, targetId: assigned.id })).items[0].id).toBe(note.id);
     expect(await service.update({ teacherId: assistant, id: assigned.id, expectedVersion: 1, payload: { title: '越权覆盖', markdown: '拒绝' }, requestId: request() })).toMatchObject({ ok: false });

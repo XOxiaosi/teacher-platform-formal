@@ -1,134 +1,113 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { contentApi, downloadContent, type ContentDocument, type ContentKind } from './api';
+import { ArrowLeft, FilePlus2, FolderOpen, FolderPlus, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
+import { Button } from '../../components/ui/button';
+import { contentApi, type ContentDocument, type ContentKind } from './api';
 import { ContentEditor } from './ContentEditor';
 import { AssessmentPanel } from './AssessmentPanel';
-import { CollaborationPanel } from './CollaborationPanel';
-import { RecognitionControls } from './RecognitionControls';
+import { ContentDetail } from './ContentDetail';
 import './content-workbench.css';
-import { MarkdownContent } from '../assistant/TurnContent';
 
 export interface ContentStudent { id: string; name: string; grade?: string }
-const tabs = [['resource', '资料库'], ['learning_report', '学情报告'], ['exercise', '每日练习'], ['exam', '试卷与答题'], ['collaboration', '协作'], ['trash', '回收站']] as const;
-export function ContentWorkbench({ students, teacherId, externalUrl }: { students: ContentStudent[]; teacherId: string; externalUrl?: string }) {
-  const [tab, setTab] = useState<string>('resource');
-  const [query, setQuery] = useState('');
-  const [studentId, setStudentId] = useState('');
-  const [rows, setRows] = useState<ContentDocument[]>([]);
-  const [selected, setSelected] = useState<ContentDocument | null>(null);
+export type ContentSection = 'resources' | 'assessments' | 'results';
+export interface ContentWorkbenchProps { students: ContentStudent[]; teacherId: string; externalUrl?: string; section?: ContentSection; initialStudentId?: string }
+export function ContentWorkbench(props: ContentWorkbenchProps) {
+  return <ContentWorkbenchPanel key={`${props.teacherId}:${props.section || 'resources'}:${props.initialStudentId || ''}`} {...props} />;
+}
+function ContentWorkbenchPanel({ students, teacherId, externalUrl, section = 'resources', initialStudentId = '' }: ContentWorkbenchProps) {
+  const [tab, setTab] = useState<string>(section === 'assessments' ? 'exam' : section === 'results' ? 'learning_report' : 'resource');
+  const [query, setQuery] = useState(''); const [studentId, setStudentId] = useState(initialStudentId);
+  const [rows, setRows] = useState<ContentDocument[]>([]); const [selected, setSelected] = useState<ContentDocument | null>(null);
   const [editing, setEditing] = useState<ContentDocument | 'new' | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [folder, setFolder] = useState('');
-  const [folders, setFolders] = useState<ContentDocument[]>([]);
-  const [owner, setOwner] = useState('');
-  const [sharedOwners, setSharedOwners] = useState<Array<{ id: string; label: string; scopes: string[] }>>([]);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [notes, setNotes] = useState<ContentDocument[]>([]);
-  const [note, setNote] = useState('');
-  const [versions, setVersions] = useState<Array<{ version: number }>>([]);
-  const currentRequest = useRef(0);
-  const detailRequest = useRef(0);
-  const uploadRequests = useRef(new Map<string, string>());
-  const editSession = useRef(0);
-  const mounted = useRef(true);
+  const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [folder, setFolder] = useState(''); const [folders, setFolders] = useState<ContentDocument[]>([]);
+  const [owner, setOwner] = useState(''); const [sharedOwners, setSharedOwners] = useState<Array<{ id: string; label: string; scopes: string[] }>>([]);
+  const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const [notes, setNotes] = useState<ContentDocument[]>([]);
+  const [filterRevision, setFilterRevision] = useState(0);
+  const [folderTitle, setFolderTitle] = useState(''); const [creatingFolder, setCreatingFolder] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false); const detailPane = useRef<HTMLDivElement>(null); const libraryPane = useRef<HTMLElement>(null);
+  const currentRequest = useRef(0); const detailRequest = useRef(0); const uploadRequests = useRef(new Map<string, string>()); const folderRequest = useRef<{ title: string; parent: string; id: string } | null>(null);
+  const editSession = useRef(0); const mounted = useRef(true); const mutation = useRef(false);
+  const mutationRequests = useRef(new Map<string, string>());
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; currentRequest.current += 1; detailRequest.current += 1; }; }, []);
+  useEffect(() => { if (selected && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 700px)').matches) detailPane.current?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [selected?.id]);
   useEffect(() => { let cancelled = false; void contentApi.grants().then(data => {
     const grants = (data as { items?: Array<{ ownerTeacherId: string; ownerEmail?: string; ownerName?: string; status: string; scopes?: string[] }> }).items || [];
     if (!cancelled) setSharedOwners(grants.filter(g => g.status === 'active' && g.ownerTeacherId !== teacherId).map(g => ({ id: g.ownerTeacherId, label: g.ownerName || g.ownerEmail || '协作教师', scopes: g.scopes || [] })));
-  }).catch(() => { /* Library use remains available when no delegation exists. */ }); return () => { cancelled = true; }; }, [teacherId]);
+  }).catch(() => { /* Own content remains usable without collaboration. */ }); return () => { cancelled = true; }; }, [teacherId]);
   const load = useCallback(async () => {
-    const request = ++currentRequest.current;
-    if (tab === 'collaboration') return;
-    setBusy(true); setError('');
+    const request = ++currentRequest.current; setRows([]); setBusy(true); setError('');
     try {
-      const params = new URLSearchParams();
-      if (tab === 'trash') params.set('deleted', 'true'); else params.set('kind', tab);
-      if (studentId) params.set('studentId', studentId);
-      if (query.trim()) params.set('query', query.trim());
-      if (folder && tab === 'resource') params.set('parentId', folder);
-      if (owner) params.set('ownerTeacherId', owner);
+      const params = new URLSearchParams(); if (tab === 'trash') params.set('deleted', 'true'); else params.set('kind', tab);
+      if (studentId && tab !== 'exam') params.set('studentId', studentId); if (query.trim()) params.set('query', query.trim());
+      if (folder && tab === 'resource') params.set('parentId', folder); if (owner) params.set('ownerTeacherId', owner);
       params.set('page', String(page)); params.set('pageSize', '25');
       const readFolders = async () => {
+        if (section !== 'resources') return [];
         const items: ContentDocument[] = []; let directoryPage = 1;
         do { const result = await contentApi.list(new URLSearchParams({ kind: 'folder', page: String(directoryPage++), pageSize: '100', ...(owner ? { ownerTeacherId: owner } : {}) }));
           items.push(...result.items); if (!result.items.length || !Number.isFinite(result.total) || items.length >= result.total) return items;
-        } while (directoryPage <= 100);
-        return items;
+        } while (directoryPage <= 100); return items;
       };
       const [result, dirs] = await Promise.all([contentApi.list(params), readFolders()]);
       if (request !== currentRequest.current || !mounted.current) return;
       setRows(result.items); setTotal(result.total ?? result.items.length); setFolders(dirs);
     } catch (failure) { if (request === currentRequest.current && mounted.current) setError(failure instanceof Error ? failure.message : '读取失败，请重试'); }
     finally { if (request === currentRequest.current && mounted.current) setBusy(false); }
-  }, [tab, studentId, query, folder, owner, page]);
+  }, [tab, studentId, query, folder, owner, page, section, filterRevision]);
   useEffect(() => { void load(); }, [load]);
-  const act = async (operation: () => Promise<unknown>, text: string) => {
-    if (busy) return;
-    setBusy(true); setError(''); setNotice('');
-    try { await operation(); if (text) setNotice(text); await load(); }
-    catch (failure) { await load(); setError(failure instanceof Error ? failure.message : '操作未完成，请核对后重试'); }
-    finally { setBusy(false); }
+  const clearDetail = () => { detailRequest.current += 1; setSelected(null); setNotes([]); };
+  const backToList = () => { clearDetail(); requestAnimationFrame(() => libraryPane.current?.scrollIntoView?.({ block: 'start', behavior: 'auto' })); };
+  const changeFilter = (change: () => void) => { if (mutation.current) return; currentRequest.current += 1; setRows([]); setTotal(0); clearDetail(); setPage(1); change(); setFilterRevision(value => value + 1); };
+  const act = async (operation: () => Promise<unknown>, message: string) => {
+    if (busy || mutation.current) return; mutation.current = true; setBusy(true); setError(''); setNotice('');
+    try { await operation(); if (mounted.current) { setNotice(message); await load(); } }
+    catch (failure) { if (mounted.current) { await load(); setError(failure instanceof Error ? failure.message : '操作未完成，请核对后重试'); } }
+    finally { mutation.current = false; if (mounted.current) setBusy(false); }
   };
   const upload = async (files: FileList | null) => {
-    if (!files?.length) return;
-    const list = Array.from(files);
-    await act(async () => {
-      for (const file of list) {
-        const signature = `${file.name}:${file.size}:${file.lastModified}:${studentId}:${folder}`;
-        const requestId = uploadRequests.current.get(signature) || crypto.randomUUID();
-        uploadRequests.current.set(signature, requestId);
-        await contentApi.upload(file, requestId, studentId || undefined, folder || undefined);
-      }
-    }, `已保存 ${list.length} 份原件。解析范围与未识别提示可在详情查看。`);
+    if (!files?.length) return; const list = Array.from(files);
+    await act(async () => { for (const file of list) { const signature = `${file.name}:${file.size}:${file.lastModified}:${studentId}:${folder}`;
+      const requestId = uploadRequests.current.get(signature) || crypto.randomUUID(); uploadRequests.current.set(signature, requestId);
+      await contentApi.upload(file, requestId, studentId || undefined, folder || undefined);
+    } }, `已保存 ${list.length} 份原件。可在详情核对解析结果。`);
   };
   const open = async (row: ContentDocument) => {
-    const request = ++detailRequest.current;
-    setError(''); setSelected(null); setNotes([]); setNote(''); setVersions([]);
+    if (busy || mutation.current || !rows.some(item => item.id === row.id && item.teacherId === row.teacherId && item.version === row.version)) return;
+    const list = currentRequest.current;
+    const request = ++detailRequest.current; setError(''); setSelected(null); setNotes([]);
     try { const [document, annotations] = await Promise.all([contentApi.get(row.id), contentApi.annotations(row.id)]);
-      if (!mounted.current || request !== detailRequest.current) return;
-      setSelected(document); setNotes(annotations.items);
-    }
-    catch (failure) { if (mounted.current && request === detailRequest.current) setError(failure instanceof Error ? failure.message : '无法打开'); }
+      if (!mounted.current || request !== detailRequest.current || list !== currentRequest.current) return; setSelected(document); setNotes(annotations.items);
+    } catch (failure) { if (mounted.current && request === detailRequest.current && list === currentRequest.current) setError(failure instanceof Error ? failure.message : '无法打开'); }
   };
-  const clearDetail = () => { detailRequest.current += 1; setSelected(null); setNotes([]); setVersions([]); };
-  const beginEdit = (row: ContentDocument | 'new') => { editSession.current += 1; setEditing(row); clearDetail(); };
-  const navigate = (next: string) => { editSession.current += 1; clearDetail(); setTab(next); setPage(1); setEditing(null); setNotice(''); };
-  const session = editSession.current;
-  const selection = detailRequest.current;
-  const content = selected;
-  return <div className="teaching-content-workbench">
-    <nav aria-label="教学内容分类">{tabs.map(([key, title]) => <button type="button" key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => navigate(key)}>{title}</button>)}</nav>
-    <p className="content-help">可在原教学助手直接要求分析学情或出练习；保存的成果会出现在这里。所有生成内容均需教师核对后使用。</p>
-    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {tab === 'collaboration' ? <CollaborationPanel teacherId={teacherId} students={students} /> : <>
-      <div className="content-controls">
-        {sharedOwners.length > 0 && <label>资料范围<select value={owner} onChange={event => { navigate(tab); setOwner(event.target.value); setStudentId(''); setFolder(''); }}><option value="">我的资料</option>{sharedOwners.map(row => <option key={row.id} value={row.id}>{row.label} 的授权资料</option>)}</select></label>}
-        <label>搜索<input value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} placeholder="标题、标签、学校、年级或正文" /></label>
-        {!owner && <label>关联学生<select value={studentId} onChange={event => { setStudentId(event.target.value); setPage(1); }}><option value="">全部学生</option>{students.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label>}
-        {tab === 'resource' && <label>文件夹<select value={folder} onChange={event => { setFolder(event.target.value); setPage(1); }}><option value="">全部文件夹</option>{folders.map(row => <option key={row.id} value={row.id}>{row.payload.title}</option>)}</select></label>}
-        <button type="button" onClick={() => void load()} disabled={busy}>刷新</button>
-        {tab !== 'trash' && !owner && <button type="button" onClick={() => beginEdit('new')}>新建{tab === 'exam' ? '试卷' : tab === 'resource' ? '资料' : '成果'}</button>}
-        {tab === 'resource' && !owner && <><label className="content-file">上传文件<input aria-label="上传教学资料" disabled={busy} type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp" onChange={event => { void upload(event.target.files); event.target.value = ''; }} /></label><button type="button" onClick={() => {
-          const title = window.prompt('新文件夹名称');
-          if (title?.trim()) void act(() => contentApi.create({ requestId: crypto.randomUUID(), kind: 'folder', payload: { title: title.trim() }, parentId: folder || undefined }), '文件夹已保存');
-        }}>新建文件夹</button>{externalUrl && <a href={externalUrl}>独立资料库</a>}</>}
-      </div>
-      {busy && <p role="status">正在读取或保存…</p>}
-      {tab === 'resource' && folders.length > 0 && !editing && <details><summary>管理文件夹（{folders.length}）</summary>{folders.map(row => <div key={row.id} className="content-controls"><button type="button" onClick={() => { setFolder(row.id); setPage(1); }}>{row.payload.title}</button>{!owner && <><button type="button" onClick={() => beginEdit(row)}>重命名／移动</button><button type="button" disabled={busy} onClick={() => void act(() => contentApi.remove(row), '空文件夹已移入回收站')}>删除文件夹</button></>}</div>)}</details>}
-      {editing && <ContentEditor key={session} row={editing === 'new' ? undefined : editing} kind={editing === 'new' ? tab as ContentKind : editing.kind} studentId={studentId} parentId={folder} students={students} folders={folders} onCancel={() => { editSession.current += 1; setEditing(null); }} onSaved={async saved => { if (!mounted.current || session !== editSession.current) return; setEditing(null); setSelected(saved); setNotice('已保存并回读'); await load(); }} />}
-      {!editing && <div className="content-document-list">{rows.length ? rows.map(row => <div className="content-document-row" key={row.id}><button type="button" onClick={() => void open(row)}><strong>{row.payload.title}</strong><span>{[row.payload.subject, row.payload.grade, row.payload.school].filter(Boolean).join(' · ')} · v{row.version} · {new Date(row.updatedAt).toLocaleDateString('zh-CN')}</span></button>{row.deletedAt ? <button type="button" disabled={busy} onClick={() => void act(() => contentApi.restore(row), '已恢复')}>恢复</button> : row.teacherId === teacherId && <button type="button" disabled={busy} onClick={() => void act(() => contentApi.remove(row), '已移入回收站，24小时内可恢复')}>移入回收站</button>}</div>) : !busy && <p>还没有相关内容。</p>}</div>}
-      {!editing && total > 25 && <div className="content-controls"><button type="button" disabled={busy || page <= 1} onClick={() => setPage(page - 1)}>上一页</button><span>第 {page} 页 · 共 {total} 条</span><button type="button" disabled={busy || page * 25 >= total} onClick={() => setPage(page + 1)}>下一页</button></div>}
-      {content && !editing && <section className="content-preview" aria-label="教学内容详情"><div className="content-controls"><h3>{content.payload.title} · v{content.version}</h3><button type="button" onClick={clearDetail}>关闭详情</button>{content.teacherId === teacherId && !content.deletedAt && content.version === rows.find(row => row.id === content.id)?.version && <button type="button" onClick={() => beginEdit(content)}>编辑</button>}{['md', 'docx', 'pdf'].map(format => <button key={format} type="button" onClick={() => void act(() => downloadContent(content, format as 'md' | 'docx' | 'pdf'), '下载已开始')}>下载 {format.toUpperCase()}</button>)}{Boolean(content.payload.fileName) && <button type="button" onClick={() => void act(() => downloadContent(content, 'original'), '原件下载已开始')}>下载原件</button>}<button type="button" onClick={() => void act(() => navigator.clipboard.writeText(content.payload.markdown || String(content.payload.extractedText || '')), '正文已复制')}>复制正文</button></div>
-        {Array.isArray(content.payload.warnings) && content.payload.warnings.map((warning, index) => <p key={index} role="note">{String(warning)}</p>)}
-        {content.payload.parseStatus === 'needs_ocr' && <p>该文件尚未识别到正文，需要补充可读文字或完成图片识别后再用于生成。</p>}
-        <MarkdownContent content={content.payload.markdown || String(content.payload.extractedText || content.payload.description || '')} collapseDuplicates={false} />
-        {content.teacherId === teacherId && !content.deletedAt && Boolean(content.payload.fileName) && <RecognitionControls key={content.id} document={content} onApplied={saved => { if (!mounted.current || selection !== detailRequest.current) return; setSelected(saved); void load(); }} />}
-        {content.teacherId === teacherId && <><button type="button" onClick={() => void act(async () => { const data = await contentApi.versions(content.id); setVersions((data as { items: Array<{ version: number }> }).items || []); }, '')}>查看历史版本</button>{versions.map(version => <button type="button" key={version.version} onClick={() => void act(async () => { setSelected(await contentApi.get(content.id, version.version)); }, '')}>查看 v{version.version}</button>)}</>}
-        <h4>协作备注</h4>{notes.map(row => <p key={row.id}>{row.payload.markdown}</p>)}{!content.deletedAt && (content.teacherId === teacherId || sharedOwners.find(row => row.id === content.teacherId)?.scopes.includes('annotations')) && <><label>添加备注<textarea rows={2} value={note} onChange={event => setNote(event.target.value)} /></label><button type="button" disabled={busy || !note.trim()} onClick={() => void act(async () => { await contentApi.annotate(content.id, note, crypto.randomUUID()); setNote(''); setNotes((await contentApi.annotations(content.id)).items); }, '备注已保存')}>保存备注</button></>}
-      </section>}
-      {tab === 'exam' && !owner && <AssessmentPanel students={students} exams={rows} onSaved={load} />}
-    </>}
+  const beginEdit = (row: ContentDocument | 'new') => { editSession.current += 1; setEditing(row); setNotice(''); clearDetail(); };
+  const navigate = (next: string) => { if (mutation.current) return; currentRequest.current += 1; setRows([]); setTotal(0); editSession.current += 1; clearDetail(); if (next === 'trash') setOwner(''); setTab(next); setPage(1); setEditing(null); setNotice(''); setFilterRevision(value => value + 1); };
+  const remove = (row: ContentDocument, restore = false) => { const scope = detailRequest.current; const key = `${restore ? 'restore' : 'remove'}:${row.id}:${row.version}`; const requestId = mutationRequests.current.get(key) || crypto.randomUUID(); mutationRequests.current.set(key, requestId); void act(async () => { await (restore ? contentApi.restore(row, requestId) : contentApi.remove(row, requestId)); if (mounted.current && scope === detailRequest.current && selected?.id === row.id) clearDetail(); }, restore ? '已恢复' : '已移入回收站，24小时内可恢复'); };
+  const session = editSession.current; const selection = detailRequest.current;
+  const title = tab === 'exam' ? '试卷' : tab === 'learning_report' ? '学情报告' : tab === 'exercise' ? '练习' : '资料';
+  const scope = section === 'resources' ? 'resources' : section === 'results' ? 'artifacts' : 'assessments';
+  const accessibleOwners = sharedOwners.filter(row => row.scopes.includes(scope));
+  const embeddedAssessment = section === 'assessments' && selected?.kind === 'exam' && selected.teacherId === teacherId;
+  const assessment = section === 'assessments' && !owner ? <AssessmentPanel key={selected?.id || 'no-exam'} students={students} exams={selected && !rows.some(row => row.id === selected.id) ? [selected, ...rows] : rows} selectedExamId={selected?.id || ''} initialStudentId={studentId} onSaved={load} /> : null;
+  return <div className="teaching-content-workbench" data-section={section} data-kind={tab} data-reading={Boolean(selected)}>
+    {!editing && <><div className="content-workbench-heading"><div>{section === 'resources' ? <nav aria-label="资料视图"><button type="button" disabled={mutation.current} aria-current={tab === 'resource' ? 'page' : undefined} onClick={() => navigate('resource')}><FolderOpen />资料</button><button type="button" disabled={mutation.current} aria-current={tab === 'trash' ? 'page' : undefined} onClick={() => navigate('trash')}><Trash2 />回收站</button></nav> : section === 'results' ? <nav aria-label="成果类型">{[['learning_report', '学情报告'], ['exercise', '练习']].map(([key, label]) => <button type="button" key={key} disabled={mutation.current} aria-current={tab === key ? 'page' : undefined} onClick={() => navigate(key)}>{label}</button>)}</nav> : <h2>试卷管理</h2>}<p className="content-help">{tab === 'trash' ? '删除内容保留24小时，可在到期前恢复。' : section === 'resources' ? '整理教材、讲义和课堂资料，打开内容核对正文与原件。' : section === 'results' ? '教学助手保存的报告和练习集中在此，使用前请核对。' : '建立题目与分值，再录入学生得分，查看学情变化。'}</p></div>
+      {!owner && tab !== 'trash' && <div className="content-primary-actions">{section === 'resources' ? <><Button type="button" variant="outline" onClick={() => beginEdit('new')}><FilePlus2 />新建资料</Button><label className={`content-upload-button ${busy ? 'is-disabled' : ''}`}><Upload aria-hidden="true" />上传文件<input aria-label="上传教学资料" disabled={busy} type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp" onChange={event => { void upload(event.target.files); event.target.value = ''; }} /></label></> : <Button type="button" onClick={() => beginEdit('new')}><Plus />新建{title}</Button>}</div>}</div>
+      <div className="content-filters"><label className="content-search"><span>搜索{title}</span><div><Search aria-hidden="true" /><input value={query} disabled={mutation.current} onChange={event => changeFilter(() => setQuery(event.target.value))} placeholder="标题、标签或正文" /></div></label>
+        <Button type="button" variant="outline" className="content-mobile-filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(old => !old)}><SlidersHorizontal />筛选</Button><div className="content-secondary-filters" data-open={filtersOpen}>
+        {tab !== 'trash' && accessibleOwners.length > 0 && <label>内容范围<select value={owner} disabled={mutation.current} onChange={event => changeFilter(() => { setOwner(event.target.value); setStudentId(''); setFolder(''); })}><option value="">我的内容</option>{accessibleOwners.map(row => <option key={row.id} value={row.id}>{row.label} 的授权内容</option>)}</select></label>}
+        {!owner && section !== 'assessments' && <label>关联学生<select value={studentId} disabled={mutation.current} onChange={event => changeFilter(() => setStudentId(event.target.value))}><option value="">全部学生</option>{students.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label>}
+        {section === 'resources' && tab !== 'trash' && <label>文件夹<select value={folder} disabled={mutation.current} onChange={event => changeFilter(() => setFolder(event.target.value))}><option value="">全部文件夹</option>{folders.map(row => <option key={row.id} value={row.id}>{row.payload.title}</option>)}</select></label>}
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => void load()}><RefreshCw className={busy ? 'content-spinning' : ''} />刷新</Button></div></div></>}
+    {error && <p role="alert" className="content-message error">{error}</p>}{notice && <p role="status" className="content-inline-status">{notice}</p>}
+    {editing ? <ContentEditor key={session} row={editing === 'new' ? undefined : editing} kind={editing === 'new' ? tab as ContentKind : editing.kind} studentId={studentId} parentId={folder} students={students} folders={folders} onCancel={() => { editSession.current += 1; setEditing(null); }} onSaved={async saved => { if (!mounted.current || session !== editSession.current) return; setEditing(null); setSelected(saved); setNotice(`已保存 · 版本${saved.version}`); await load(); }} /> : <div className={`content-browser-layout ${selected ? 'has-selection' : ''}`}>
+      <aside ref={libraryPane} className="content-library-pane" aria-label={`${title}列表`}>
+        {section === 'resources' && tab !== 'trash' && <div className="content-folders"><div className="content-section-heading"><span>文件夹管理</span>{!owner && <Button type="button" variant="ghost" size="icon" aria-label="新建文件夹" onClick={() => setCreatingFolder(old => !old)}><FolderPlus /></Button>}</div>
+          {creatingFolder && !owner && <form className="content-folder-create" onSubmit={event => { event.preventDefault(); const name = folderTitle.trim(); if (!name) return; if (folderRequest.current?.title !== name || folderRequest.current.parent !== folder) folderRequest.current = { title: name, parent: folder, id: crypto.randomUUID() }; void act(async () => { const saved = await contentApi.create({ requestId: folderRequest.current!.id, kind: 'folder', payload: { title: name }, parentId: folder || undefined }); await contentApi.get(saved.id); if (mounted.current) { setCreatingFolder(false); setFolderTitle(''); } }, '文件夹已保存并回读'); }}><label>文件夹名称<input required value={folderTitle} disabled={busy} onChange={event => setFolderTitle(event.target.value)} /></label><Button type="submit" variant="outline" disabled={busy || !folderTitle.trim()}>创建</Button></form>}
+          {folders.length > 0 && <details><summary>管理文件夹（{folders.length}）</summary>{folders.map(row => <div key={row.id} className="content-folder-row"><button type="button" onClick={() => changeFilter(() => setFolder(row.id))}>{row.payload.title}</button>{!owner && <><Button type="button" variant="ghost" onClick={() => beginEdit(row)}>重命名／移动</Button><Button type="button" variant="ghost" disabled={busy} onClick={() => remove(row)}>删除文件夹</Button></>}</div>)}</details>}</div>}
+        <div className="content-list-heading"><span>{busy ? '正在读取…' : `共 ${total} 条${tab === 'trash' ? '内容' : title}`}</span>{externalUrl && section === 'resources' && <a href={externalUrl}>打开独立资料库</a>}</div>
+        <div className="content-document-list">{rows.length ? rows.map(row => <article className={`content-document-row ${selected?.id === row.id ? 'is-selected' : ''}`} key={row.id}><button type="button" aria-pressed={selected?.id === row.id} onClick={() => void open(row)}><strong>{row.payload.title}</strong><span>{[row.payload.subject, row.payload.grade, row.payload.school].filter(Boolean).join(' · ') || '未设置分类'}</span><small>v{row.version} · {new Date(row.updatedAt).toLocaleDateString('zh-CN')}</small></button>{row.deletedAt ? <Button type="button" variant="ghost" disabled={busy} onClick={() => remove(row, true)}>恢复</Button> : row.teacherId === teacherId && <Button type="button" variant="ghost" size="icon" aria-label={`将${row.payload.title}移入回收站`} disabled={busy} onClick={() => remove(row)}><Trash2 /></Button>}</article>) : !busy && <div className="content-empty"><FolderOpen /><h3>暂无{tab === 'trash' ? '已删除内容' : title}</h3><p>{query || studentId || folder ? '试试调整搜索或筛选条件。' : section === 'resources' ? '上传第一份教学资料，或新建文字资料。' : section === 'assessments' ? '先新建试卷，添加题目与分值。' : '可在教学助手生成并保存，也可在此新建。'}</p></div>}</div>
+        {total > 25 && <div className="content-pagination"><Button type="button" variant="outline" disabled={busy || page <= 1} onClick={() => changeFilter(() => setPage(page - 1))}>上一页</Button><span>第 {page} 页</span><Button type="button" variant="outline" disabled={busy || page * 25 >= total} onClick={() => changeFilter(() => setPage(page + 1))}>下一页</Button></div>}
+      </aside><div ref={detailPane} className="content-detail-pane">{selected ? <><Button type="button" variant="ghost" className="content-mobile-back" onClick={backToList}><ArrowLeft />返回列表</Button><ContentDetail key={selected.id} document={selected} notes={notes} teacherId={teacherId} currentVersion={rows.find(row => row.id === selected.id)?.version} canAnnotate={selected.teacherId === teacherId || Boolean(sharedOwners.find(row => row.id === selected.teacherId)?.scopes.includes('annotations'))} onClose={backToList} onEdit={() => beginEdit(selected)} onUpdated={saved => { if (!mounted.current || selection !== detailRequest.current) return; setSelected(saved); void load(); }}>{embeddedAssessment ? assessment : null}</ContentDetail></> : section !== 'assessments' && <div className="content-detail-placeholder"><FolderOpen /><h2>选择一份{tab === 'trash' ? '内容' : title}</h2><p>从列表打开，查看正文与版本信息。</p></div>}
+        {!embeddedAssessment && assessment}
+      </div></div>}
   </div>;
 }
