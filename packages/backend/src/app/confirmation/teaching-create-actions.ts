@@ -33,9 +33,10 @@ export function parseCreateCandidate(action: CreateAction, raw: unknown, now?: D
   const a = raw as Record<string, unknown>;
   if (action === 'students.create') {
     if (Object.keys(a).some(key => !['name', 'grade', 'source', 'stageGoal'].includes(key))) return invalid('学生资料包含不支持的字段');
-    if (!text(a.name, 80) || !text(a.grade, 40)
-      || a.source !== undefined && (typeof a.source !== 'string' || a.source.length > 200)
-      || a.stageGoal !== undefined && (typeof a.stageGoal !== 'string' || a.stageGoal.length > 2000)) return invalid('请补全有效的学生姓名和年级');
+    if (!text(a.name, 80)) return err(validationError('请补充学生姓名（1 至 80 字）', 'name'));
+    if (!text(a.grade, 40)) return err(validationError('请补充学生年级（1 至 40 字）', 'grade'));
+    if (a.source !== undefined && (typeof a.source !== 'string' || a.source.length > 200)) return err(validationError('学生来源须为不超过 200 字的文字', 'source'));
+    if (a.stageGoal !== undefined && (typeof a.stageGoal !== 'string' || a.stageGoal.length > 2000)) return err(validationError('阶段目标须为不超过 2000 字的文字', 'stageGoal'));
     return ok({ kind: 'student', name: a.name.trim(), grade: a.grade.trim(),
       ...(typeof a.source === 'string' && a.source.trim() ? { source: a.source.trim() } : {}),
       ...(typeof a.stageGoal === 'string' && a.stageGoal.trim() ? { stageGoal: a.stageGoal.trim() } : {}) });

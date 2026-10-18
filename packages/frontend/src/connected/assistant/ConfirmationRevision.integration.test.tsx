@@ -88,7 +88,7 @@ describe('complete intake confirmation in the real workspace shell', () => {
     api.get.mockRejectedValue(new Error('readback unavailable'));
     render(<AssistantWorkspace teacherId="teacher-a" />);
     fireEvent.click(await screen.findByRole('button', { name: '取消' }));
-    await screen.findByText('暂时无法取消变更，请重试。');
+    await screen.findByText('尚未核实本次操作结果，请刷新核对；重复确认不会重复保存。');
     expect(screen.queryByText('该操作已取消。不会写入资料。')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '取消' })).toBeEnabled();
     expect(api.confirm).not.toHaveBeenCalled();

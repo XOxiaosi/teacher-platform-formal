@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
-import { notFound, validationError } from '@teacher-platform/contracts';
+import { notFound, validationError, ok, err } from '@teacher-platform/contracts';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { createStudentService } from '../../features/students/index.js';
 import { createScheduleService } from '../../features/scheduling/index.js';
@@ -17,7 +17,8 @@ function readToolsGetClient(provider: ReadToolsClientProvider): () => Promise<Pr
     : async () => provider as PrismaClient;
 }
 
-export function registerP0ReadTools(registry: ToolRegistry, prismaOrGetClient: ReadToolsClientProvider): void {
+export function registerP0ReadTools(registry: ToolRegistry, prismaOrGetClient: ReadToolsClientProvider,
+  options: { compactStudentsList?: boolean } = {}): void {
   const getClient = readToolsGetClient(prismaOrGetClient);
   const students = createStudentService({ getClient });
   const schedules = createScheduleService({ getClient });
@@ -58,12 +59,44 @@ export function registerP0ReadTools(registry: ToolRegistry, prismaOrGetClient: R
   registry.register(
     {
       name: 'students.list',
-      description: '列出当前老师的所有学生',
+      description: options.compactStudentsList
+        ? '按姓名或年级查询当前老师的学生，返回编号、姓名、年级、状态和单价（分）。默认每页20项，hasMore时可翻页；完整资料用students.get。'
+        : '分页列出当前老师的学生',
       sideEffect: 'read',
-      parameters: {},
+      parameters: options.compactStudentsList ? { type: 'object', additionalProperties: false, properties: {
+        name: { type: 'string', description: '姓名包含词' }, grade: { type: 'string', description: '年级包含词，如高二' },
+        page: { type: 'integer', minimum: 1 }, pageSize: { type: 'integer', minimum: 1, maximum: 50 },
+      } } : {},
     },
-    async (_args, context) => {
-      return students.listStudents({ teacherId: context.teacherId });
+    async (args, context) => {
+      if (!options.compactStudentsList) return students.listStudents({ teacherId: context.teacherId });
+      if (!args || typeof args !== 'object' || Array.isArray(args)
+        || Object.keys(args).some(key => !['name', 'grade', 'page', 'pageSize'].includes(key))) {
+        return err(validationError('学生查询参数无效', 'arguments'));
+      }
+      const a = args as Record<string, unknown>;
+      const page = a.page ?? 1; const pageSize = a.pageSize ?? 20;
+      if (!Number.isSafeInteger(page) || Number(page) < 1 || Number(page) > 1_000_000
+        || !Number.isSafeInteger(pageSize) || Number(pageSize) < 1 || Number(pageSize) > 50
+        || [a.name, a.grade].some(value => value !== undefined
+          && (typeof value !== 'string' || !value.trim() || value.length > 200))) {
+        return err(validationError('姓名、年级或分页参数无效', 'arguments'));
+      }
+      // Student identity fields are stored as searchable business columns;
+      // select only the compact identity and version needed for later writes.
+      const where = { teacherId: context.teacherId,
+        ...(typeof a.name === 'string' ? { name: { contains: a.name.trim() } } : {}),
+        ...(typeof a.grade === 'string' ? { grade: { contains: a.grade.trim() } } : {}),
+      };
+      const db = await getClient();
+      const [items, total] = await Promise.all([
+        db.student.findMany({ where, skip: (Number(page) - 1) * Number(pageSize), take: Number(pageSize),
+          orderBy: [{ createdAtTs: 'asc' }, { id: 'asc' }],
+          select: { id: true, name: true, grade: true, currentStatus: true, unitPriceCents: true, updatedAtTs: true } }),
+        db.student.count({ where }),
+      ]);
+      return ok({ items: items.map(({ updatedAtTs, ...item }) => ({ ...item, updatedAt: updatedAtTs })),
+        total, page, pageSize, hasMore: Number(page) * Number(pageSize) < total });
     },
   );
 

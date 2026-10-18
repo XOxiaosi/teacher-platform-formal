@@ -189,16 +189,17 @@ function preflightFailure(code: string, message: string) {
 /** Exact provider-wire preflight. Oversize turns enter DSH's normal request-error
  * path so old history can be compacted before any budget reservation/provider call. */
 export function createBudgetPreflight(policy: HostRequest['budget'], serialize: (options: any) => any,
-  onOversize: (options: any) => void) {
+  onOversize: (options: any) => void,
+  measure = (options: any) => measureTextRequest(options, policy, serialize)) {
   return (options: any, next: () => AsyncIterable<any>): AsyncIterable<any> => {
     let measurement;
-    try { measurement = measureTextRequest(options, policy, serialize); }
+    try { measurement = measure(options); }
     catch { return next(); }
     if (measurement.fits) return next();
     onOversize(options);
     return (async function* () {
       yield preflightFailure('CONTEXT_WINDOW_EXCEEDED',
-        `单次请求仍超过可用输入范围（${measurement.maxInputTokens} tokens）；平台未截断原文，这次超限请求未提交。请稍后重试，或联系平台支持检查本次请求容量。`);
+        `单次请求的保守输入预检超过本次预算（${measurement.maxInputTokens} tokens）；平台未截断原文，这次超限请求未提交。请稍后重试，或联系平台支持检查本次请求容量。`);
     })();
   };
 }
@@ -321,6 +322,18 @@ export async function summarizeSourceFragments(ctx: any, request: HostRequest, s
 
   const facts: Array<{ source: string; text: string }> = [];
   if (!sources.length) throw new Error('compaction source span contains no recoverable messages');
+  // Most overflow recoveries contain many short tool exchanges. Extract their
+  // complete source-labelled span once instead of paying one model call per
+  // event and then another merge. Large/truncated spans retain the existing
+  // all-source fragment recovery below; no raw bytes are discarded.
+  if (sources.length > 1) {
+    const combined = sources.map(source => `[source event=${source.seq} type=${source.sourceType} role=${source.role} utf8_bytes=0-${Buffer.byteLength(source.text, 'utf8')}/${Buffer.byteLength(source.text, 'utf8')}]\n${source.text}`).join('\n\n');
+    try { return [{ type: 'text', text: await invoke(combined) }]; }
+    catch (error) {
+      if (!(error instanceof ExtractionOutputLimit)
+        && !(error instanceof DshBudgetHostError && error.code === 'DSH_BUDGET_INPUT_TOO_LARGE')) throw error;
+    }
+  }
   for (const source of sources) {
     const chunks = splitUtf8Source(source.text, Math.max(512, Math.min(8 * 1024, Math.floor(request.budget.maxInputTokens / 4))));
     for (const chunk of chunks) {

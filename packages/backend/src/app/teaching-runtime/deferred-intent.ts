@@ -7,6 +7,7 @@ import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { isTeachingProposal } from './teaching-capabilities.js';
 import { memorySourcesCurrent } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { deferredDefinition, intentHash, intentSummary, INTENT_ACTION, jsonArguments, MAX_INTENT_SUMMARY, object } from './deferred-intent-format.js';
+import { intentStudentNames } from './deferred-intent-student-names.js';
 
 export interface DeferredIntentOptions {
   getClient: () => Promise<PrismaClient>; cipher: FieldCipher; signer: ActionTokenSigner;
@@ -45,8 +46,6 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
         args.sourceText = options.recordIntent.originalText;
         args.visibility = 'internal_only';
       }
-      const summary = intentSummary(definition.name, args, intent);
-      if (summary.length > MAX_INTENT_SUMMARY) return err(validationError('确认内容过长，请分次整理', 'arguments'));
       try {
         return await (await options.getClient()).$transaction(async tx => {
           await tx.$queryRaw`SELECT id FROM "Conversation" WHERE id = ${options.conversationId} AND "teacherId" = ${options.teacherId} FOR UPDATE`;
@@ -67,6 +66,8 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             return err(validationError('历史记忆来源已删除或更改，请发送新消息重新整理意图', 'memorySource'));
           if (options.recordIntent && !await tx.student.findFirst({ where: { id: options.recordIntent.studentId, teacherId: options.teacherId }, select: { id: true } }))
             return err(notFound('学生不存在'));
+          const summary = intentSummary(definition.name, args, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args));
+          if (summary.length > MAX_INTENT_SUMMARY) return err(validationError('确认内容过长，请分次整理', 'arguments'));
           const toolCallId = `intent:${intentHash([options.executionId, options.sourceTurnId, definition.name, args])}`;
           const existing = await tx.pendingAction.findUnique({ where: { teacherId_toolCallId: { teacherId: options.teacherId, toolCallId } } });
           if (existing) {

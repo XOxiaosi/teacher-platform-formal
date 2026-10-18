@@ -16,6 +16,14 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A21 轻量运行、确认显示与跨端确认
+
+- `dsh-host-budget.ts`使用可核验的供应商用量和严格前缀增量估算；`dsh-teaching-compaction.ts`仅在需要时压缩，`dsh-teaching-host.ts`限制无进展的恢复循环。对应预算、压缩和预检测试验证回退边界。
+- `conversation-memory-tool.ts`在数据库分页中寻找匹配；正式`students.list`支持姓名、年级和分页，`student-list-query.test.ts`独立覆盖真实数据库过滤、账号隔离及旧注册兼容。
+- `deferred-intent-format.ts`输出中文业务内容；新增`deferred-intent-student-names.ts`只负责同教师对象名称解析，避免格式化器直接访问数据库。
+- 新增`wechat-confirmation-presentation.ts`核验当前绑定、已完整送达的卡片及确认时间；其双数据库测试覆盖此前命令解析测试不能证明的送达与归属。`wechat-confirmation-commands.ts`支持唯一卡片裸确认和重复结果回读，真实保存贯通复用`assistant-intent-confirmation.test.ts`。
+- 新增前端`confirmation-error.ts`及测试集中区分登录、权限、缺字段、过期、冲突和网络结果未知，避免在面板中重复错误分支。验证、部署和未证实的用户报告只记录在唯一账本。
+
 ## A20 独立上下文与自主记忆
 
 - `task-runtime-runner.ts`仅加载当前原始消息，`teaching-task-service.ts`在同任务的新消息中清除旧DSH上下文并递增epoch；页面会话历史与同执行恢复保留。

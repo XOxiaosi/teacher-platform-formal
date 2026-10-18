@@ -12,13 +12,13 @@ const cipher = createFieldCipher(loadEncryptionKey().key);
 beforeAll(async () => { database = await createIsolatedPostgres(); prisma = database.prisma; });
 afterAll(async () => { await database?.cleanup(); });
 
-async function setup() {
+async function setup(currentSeq = 20) {
   const teacherId = randomUUID();
   const conversation = await prisma.conversation.create({ data: { teacherId } });
   const currentCreatedAtTs = new Date('2026-10-16T10:00:00Z');
   const registry = createToolRegistry();
   registerConversationMemoryTool(registry, async () => prisma, { conversationId: conversation.id,
-    currentTurnId: 'current', currentSeq: 20, currentCreatedAtTs, cipher });
+    currentTurnId: 'current', currentSeq, currentCreatedAtTs, cipher });
   const tools = createTeachingQueryTools(registry, teacherId);
   async function turn(content: string, overrides: Record<string, unknown> = {}) {
     return prisma.conversationTurn.create({ data: { teacherId, conversationId: conversation.id, role: 'user',
@@ -49,20 +49,44 @@ describe('agent-selected bounded conversation memory', () => {
     expect((await s.search({ scope: 'all', turnId: secret.id })).items).toEqual([]);
     expect((await s.tools.execute('conversation.memory.search', { teacherId: 'other' })).ok).toBe(false);
   });
-  it('decrypts bounded pages, returns cursor for empty search pages and supports bounded continuation of long text', async () => {
+  it('searches beyond recent nonmatches and supports bounded continuation of long text', async () => {
     const s = await setup();
     const first = await s.turn('匹配原文' + '甲'.repeat(2100));
     await s.turn('最近无匹配', { seq: 2, createdAtTs: new Date('2026-10-16T09:30:00Z') });
     const page = await s.search({ query: '匹配原文', pageSize: 1 });
-    expect(page.items).toEqual([]);
-    expect(page.hasMore).toBe(true);
-    expect(page.scanned).toBe(1);
-    const next = await s.search({ query: '匹配原文', pageSize: 1, ...page.nextCursor });
-    expect(next.items[0]?.content.length).toBe(500);
-    expect(next.items[0]?.nextContentOffset).toBe(500);
+    expect(page.items[0]?.id).toBe(first.id);
+    expect(page.hasMore).toBe(false);
+    expect(page.scanned).toBe(2);
+    expect(page.items[0]?.content.length).toBe(500);
+    expect(page.items[0]?.nextContentOffset).toBe(500);
     const rest = await s.search({ turnId: first.id, contentOffset: 2000 });
     expect(rest.items[0]?.content).toHaveLength(104);
     expect(rest.items[0]?.nextContentOffset).toBe(null);
+  });
+  it('searches across owned conversations by default and returns a snippet around the match', async () => {
+    const s = await setup();
+    const other = await prisma.conversation.create({ data: { teacherId: s.teacherId } });
+    const target = await s.turn('甲'.repeat(1500) + '目标学生的进度', { conversationId: other.id });
+    expect((await s.search()).items).toEqual([]);
+    expect((await s.search({ query: '目标学生', scope: 'conversation' })).items).toEqual([]);
+    const found = (await s.search({ query: '目标学生' })).items[0];
+    expect(found?.id).toBe(target.id);
+    expect(found?.content).toContain('目标学生的进度');
+  });
+  it('bounds search scans and advances the cursor without skipping unexamined rows', async () => {
+    const s = await setup(300);
+    for (let index = 0; index < 203; index++) await s.turn(index < 3 ? '目标' : '其他', {
+      seq: index + 1, createdAtTs: new Date(Date.parse('2026-10-16T08:00:00Z') + index * 1000),
+    });
+    const first = await s.search({ query: '目标', pageSize: 1 });
+    expect(first.items).toEqual([]);
+    expect(first.scanned).toBe(200);
+    expect(first.hasMore).toBe(true);
+    const second = await s.search({ query: '目标', pageSize: 1, ...first.nextCursor });
+    const third = await s.search({ query: '目标', pageSize: 1, ...second.nextCursor });
+    expect(second.items).toHaveLength(1);
+    expect(third.items).toHaveLength(1);
+    expect(second.items[0]?.id).not.toBe(third.items[0]?.id);
   });
   it('shows failed execution and pending confirmation without treating either prose or success as saved', async () => {
     const s = await setup();

@@ -190,6 +190,7 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
     await expect(stat(join(runtimeRoot, 'tsconfig.json'))).resolves.toBeDefined();
     const sessionRoot = await mkdtemp(join(tmpdir(), 'teacher-dsh-host-preflight-'));
     const providerErrorSessionRoot = await mkdtemp(join(tmpdir(), 'teacher-dsh-host-provider-overflow-'));
+    const expandingSessionRoot = await mkdtemp(join(tmpdir(), 'teacher-dsh-host-expanding-'));
     const userTask = '原始教师任务：缴费2600元，每次260元；只登记第二人的五次出勤，明确排除同音写法甲和乙。'
       + '课堂材料🙂'.repeat(4_000);
     const integrationRequest: DshHostRunRequest = {
@@ -224,6 +225,7 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
         const observedRequests = [];
         const moduleCache = new Map();
         let simulateProviderOverflow = false;
+        let expandSummary = false;
         let providerMainCalls = 0;
         const load = async relativePath => {
           if (relativePath === 'packages/llm/llm-deepseek/src/index.ts') {
@@ -237,7 +239,8 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
                     return;
                   }
                   const text = options.purpose === 'compaction'
-                    ? '保留原始任务：2600元；每次260元；第二人五次；排除甲和乙；助手映射未确认。'
+                    ? expandSummary ? options.messages.map(message => message.content.map(block => block.text ?? '').join('')).join('').repeat(2)
+                      : '保留原始任务：2600元；每次260元；第二人五次；排除甲和乙；助手映射未确认。'
                     : '长任务已完成预算预检、上下文整理并安全重试。';
                   yield { type: 'block-start', index: 0, blockType: 'text' };
                   yield { type: 'text-delta', index: 0, text };
@@ -257,6 +260,7 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
           const request = scenario.request;
           const requestOffset = observedRequests.length;
           simulateProviderOverflow = scenario.simulateProviderOverflow;
+          expandSummary = scenario.expandSummary ?? false;
           providerMainCalls = 0;
           const budgetFrames = [];
           let hostBridge;
@@ -287,6 +291,7 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
         cwd: runtimeRoot, input: JSON.stringify({ hostPath, runtimeRoot, scenarios: [
           { request: integrationRequest, simulateProviderOverflow: false },
           { request: providerErrorRequest, simulateProviderOverflow: true },
+          { request: { ...providerErrorRequest, sessionRoot: expandingSessionRoot }, simulateProviderOverflow: true, expandSummary: true },
         ] }),
         encoding: 'utf8', timeout: 60_000, maxBuffer: 5 * 1024 * 1024,
       });
@@ -294,10 +299,10 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
       const outputs = JSON.parse(child.stdout);
       expect(outputs[0]?.failure, `${JSON.stringify(outputs, null, 2)}\n${child.stderr}`).toBeUndefined();
       expect(outputs[1]?.failure, `${JSON.stringify(outputs, null, 2)}\n${child.stderr}`).toBeUndefined();
-      for (const output of outputs) {
+      for (const output of outputs.slice(0, 2)) {
         expect(output.result.outcome).toBe('completed');
         expect(output.result.reply).toContain('安全重试');
-        expect(output.compactionCalls).toBeGreaterThan(1);
+        expect(output.compactionCalls).toBeGreaterThan(0);
         expect(output.extractionInputs).toContain('2600元');
         expect(output.extractionInputs).toContain('第二人的五次出勤');
         expect(output.extractionInputs).toContain('排除同音写法甲和乙');
@@ -311,11 +316,15 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
       expect(outputs[0]!.budgetFrames.filter((frame: any) => frame.type === 'budget_settle')
         .every((frame: any) => frame.usage?.promptTokens === 60 && frame.usage?.completionTokens === 20)).toBe(true);
       expect(outputs[1]!.mainCalls).toBe(2);
+      expect(outputs[1]!.compactionCalls).toBe(1);
+      expect(outputs[2]!.failure?.code).toBe('DSH_BUDGET_INPUT_TOO_LARGE');
+      expect(outputs[2]!.requestPurposes.filter((purpose: string) => purpose === 'compaction')).toHaveLength(1);
       expect(outputs[1]!.budgetFrames.filter((frame: any) => frame.type === 'budget_settle')
         .some((frame: any) => frame.usage === null)).toBe(true);
     } finally {
       await rm(sessionRoot, { recursive: true, force: true });
       await rm(providerErrorSessionRoot, { recursive: true, force: true });
+      await rm(expandingSessionRoot, { recursive: true, force: true });
     }
   });
 });

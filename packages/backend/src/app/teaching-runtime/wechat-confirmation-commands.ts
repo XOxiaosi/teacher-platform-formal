@@ -1,4 +1,4 @@
-import { err, internalError, notFound, ok, validationError } from '@teacher-platform/contracts';
+import { err, internalError, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import type { PendingActionService } from '../../features/pending-action/index.js';
 import type { ConfirmPendingActionUseCase } from '../use-cases/confirm-pending-action/types.js';
 import type { TrustedClock } from '../../shared/trusted-clock/index.js';
@@ -8,6 +8,7 @@ export function createWechatConfirmationCommands(options: {
   pendingActions: Pick<PendingActionService, 'getPendingAction' | 'listPendingForConversation'>;
   confirmPendingAction: ConfirmPendingActionUseCase;
   clock: TrustedClock;
+  presentedActionIds?: (input: { teacherId: string; conversationId: string; externalConversationId: string; externalMessageId: string; channelIdentityId?: string }) => Promise<Result<string[], CommonError>>;
 }): WechatConfirmationCommandPort {
   async function ownedAction(input: { teacherId: string; conversationId: string; pendingActionId: string }) {
     const found = await options.pendingActions.getPendingAction({ teacherId: input.teacherId, pendingActionId: input.pendingActionId });
@@ -29,14 +30,33 @@ export function createWechatConfirmationCommands(options: {
     return ok({ summary: confirmed.value.result.summary, references: confirmed.value.result.references });
   }
 
+  async function listPending(input: { teacherId: string; conversationId: string }) {
+    const now = await options.clock.now();
+    if (!now.ok) return now;
+    if (!(now.value instanceof Date) || Number.isNaN(now.value.getTime())) return err(internalError('TrustedClock 返回无效时间'));
+    const listed = await options.pendingActions.listPendingForConversation({ ...input, activeAt: now.value, limit: 20 });
+    if (!listed.ok) return listed;
+    return ok(listed.value.map(action => ({ pendingActionId: action.id, summary: action.afterSummary })));
+  }
   return {
-    async listPending(input) {
-      const now = await options.clock.now();
-      if (!now.ok) return now;
-      if (!(now.value instanceof Date) || Number.isNaN(now.value.getTime())) return err(internalError('TrustedClock 返回无效时间'));
-      const listed = await options.pendingActions.listPendingForConversation({ ...input, activeAt: now.value, limit: 20 });
+    listPending,
+    async resolvePresentedSelection(input) {
+      if (!options.presentedActionIds) return ok(null);
+      const listed = await listPending({ teacherId: input.teacherId, conversationId: input.conversationId });
       if (!listed.ok) return listed;
-      return ok(listed.value.map(action => ({ pendingActionId: action.id, summary: action.afterSummary })));
+      // Never infer authorization from existence alone: the full card must have
+      // been delivered to this bound private chat, and still be the active revision.
+      const presented = await options.presentedActionIds(input);
+      if (!presented.ok) return presented;
+      const visible = new Set(presented.value);
+      const eligible = listed.value.filter(action => visible.has(action.pendingActionId));
+      if (listed.value.length > 1) return err(validationError('当前有多项待确认事项，请回复“待确认”，再用该事项附注中的确认指令选择；本次未保存', 'pendingActionId'));
+      if (!listed.value.length && visible.size === 1) {
+        const pendingActionId = [...visible][0];
+        const previous = await ownedAction({ teacherId: input.teacherId, conversationId: input.conversationId, pendingActionId });
+        if (previous.ok && previous.value.pendingAction.status === 'consumed') return ok({ pendingActionId });
+      }
+      return ok(eligible.length === 1 ? { pendingActionId: eligible[0].pendingActionId } : null);
     },
     confirm: input => execute(input, false),
     readResult: input => execute(input, true),

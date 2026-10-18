@@ -175,7 +175,8 @@ describe('A02 合成教学 Runtime 认证 HTTP 闭环', () => {
     const ownerCookie = owner.headers['set-cookie'][0].split(';')[0];
     const otherCookie = other.headers['set-cookie'][0].split(';')[0];
     const ownerStudent = await prisma.student.create({
-      data: { teacherId, name: 'A02 仅属主教师的学生', grade: '高一', source: 'synthetic' },
+      data: { teacherId, name: 'A02 仅属主教师的学生', grade: '高一', source: 'synthetic',
+        stageGoal: '不应随学生列表回填的合成长篇资料。'.repeat(100) },
     });
     const otherStudent = await prisma.student.create({
       data: { teacherId: otherTeacherId, name: 'A02 不应泄露的学生', grade: '高二', source: 'synthetic' },
@@ -217,10 +218,15 @@ describe('A02 合成教学 Runtime 认证 HTTP 闭环', () => {
     expect(waiting.body.data.steps).toEqual([
       expect.objectContaining({ kind: 'query', status: 'succeeded' }),
     ]);
-    expect(waiting.body.data.steps[0].result).toMatchObject({
-      total: 1,
-      items: [expect.objectContaining({ id: ownerStudent.id, teacherId, name: ownerStudent.name })],
+    expect(waiting.body.data.steps[0].result).toEqual({
+      total: 1, page: 1, pageSize: 20, hasMore: false,
+      items: [{ id: ownerStudent.id, name: ownerStudent.name, grade: ownerStudent.grade,
+        currentStatus: ownerStudent.currentStatus, unitPriceCents: ownerStudent.unitPriceCents,
+        updatedAt: ownerStudent.updatedAtTs.toISOString() }],
     });
+    expect(waiting.body.data.steps[0].result.items[0]).not.toHaveProperty('teacherId');
+    expect(waiting.body.data.steps[0].result.items[0]).not.toHaveProperty('stageGoal');
+    expect(JSON.stringify(waiting.body.data.steps[0].result)).not.toContain(ownerStudent.stageGoal);
     expect(JSON.stringify(waiting.body.data.steps[0].result)).not.toContain(otherStudent.id);
     const persistedWaiting = await prisma.taskRuntime.findUniqueOrThrow({ where: { id: taskId } });
     expect(persistedWaiting).toMatchObject({
@@ -233,6 +239,7 @@ describe('A02 合成教学 Runtime 认证 HTTP 闭环', () => {
       teacherId,
       status: 'succeeded',
       attemptCount: 1,
+      sourceRefs: [{ type: 'Student', id: ownerStudent.id, version: ownerStudent.updatedAtTs.toISOString() }],
     });
 
     const eventsBeforeRestart = await request(initial.app)

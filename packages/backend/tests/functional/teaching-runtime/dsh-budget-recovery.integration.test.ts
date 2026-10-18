@@ -78,6 +78,14 @@ function harnessSource(): string {
     const { MockAdapter, toolCallResponse } = await import(pathToFileURL(join(dshRoot, 'packages/core/agent-loop/tests/mock-adapter.ts')).href);
     const budgetCalls = [];
     const measurements = [];
+    const providerMeasurements = [];
+    const serializer = await import(pathToFileURL(join(dshRoot, 'packages/llm/llm-deepseek/src/serialize.ts')).href);
+    const measureWire = (options) => {
+      const serialized = serializer.serializeRequest(options);
+      const upperBound = Buffer.byteLength(JSON.stringify(serialized), 'utf8') + 1024
+        + 64 * ((serialized.messages?.length ?? 0) + (serialized.tools?.length ?? 0));
+      return { purpose: options.purpose, upperBound, fits: upperBound <= request.budget.maxInputTokens };
+    };
     const sourceFacts = [];
     let adapter;
     let mainCalls = 0;
@@ -93,6 +101,7 @@ function harnessSource(): string {
     const load = async (relativePath) => {
       if (relativePath === 'packages/llm/llm-deepseek/src/index.ts') {
         adapter = new MockAdapter(Array.from({ length: 256 }, () => (options) => {
+          providerMeasurements.push(measureWire(options));
           if (options.purpose === 'compaction') {
             const source = (options.messages ?? []).flatMap(message => message.content ?? [])
               .filter(block => block.type === 'text').map(block => block.text).join('\\n');
@@ -143,7 +152,7 @@ function harnessSource(): string {
       const calls = adapter.requests.map(options => ({ purpose: options.purpose ?? null, text: options.purpose
         ? '' : (options.messages ?? []).flatMap(message => message.content ?? [])
           .filter(block => block.type === 'text').map(block => block.text).join('\\n') }));
-      process.stdout.write('__DSH_BUDGET_TEST__' + JSON.stringify({ ok: true, result, calls, sourceFacts, budgetCalls, measurements, toolFrames }) + '\\n');
+      process.stdout.write('__DSH_BUDGET_TEST__' + JSON.stringify({ ok: true, result, calls, sourceFacts, budgetCalls, measurements, providerMeasurements, toolFrames }) + '\\n');
     } catch (error) {
       process.stdout.write('__DSH_BUDGET_TEST__' + JSON.stringify({ ok: false,
         error: { name: error?.name, code: error?.code, message: error?.message },
@@ -230,7 +239,7 @@ describe('pinned DSH input-budget recovery integration', () => {
       ],
     });
 
-    const { ok, result, error, calls, sourceFacts, budgetCalls, measurements } = await runWithFakeProvider(request);
+    const { ok, result, error, calls, sourceFacts, budgetCalls, measurements, providerMeasurements } = await runWithFakeProvider(request);
     expect(ok, JSON.stringify({ result, error, calls, sourceFacts, budgetCalls, measurements })).toBe(true);
     const summaryRequests = calls.filter((entry: any) => entry.purpose === 'compaction');
     const conversationRequests = calls.filter((entry: any) => entry.purpose === null);
@@ -245,7 +254,11 @@ describe('pinned DSH input-budget recovery integration', () => {
     expect(calls.slice(0, -1).every((entry: any) => entry.purpose === 'compaction')).toBe(true);
     expect(sourceFacts.flat()).toEqual(expect.arrayContaining(FACTS));
     expect(measurements.find((entry: CapturedMeasurement) => entry.purpose === undefined)?.fits).toBe(false);
-    expect(measurements.filter((entry: CapturedMeasurement) => entry.purpose === 'compaction').every((entry: CapturedMeasurement) => entry.fits)).toBe(true);
+    // A whole-span probe may exceed the budget and fall back to complete source
+    // fragments. Probes must not be confused with paid adapter dispatches.
+    expect(measurements.some((entry: CapturedMeasurement) => entry.purpose === 'compaction' && !entry.fits)).toBe(true);
+    expect(providerMeasurements).toHaveLength(calls.length);
+    expect(providerMeasurements.every((entry: CapturedMeasurement) => entry.fits)).toBe(true);
     expect(measurements.filter((entry: CapturedMeasurement) => entry.purpose === undefined).at(-1)?.fits).toBe(true);
     expect(mainText).toContain('<compacted-summary>');
     for (const fact of FACTS) expect(mainText).toContain(fact);

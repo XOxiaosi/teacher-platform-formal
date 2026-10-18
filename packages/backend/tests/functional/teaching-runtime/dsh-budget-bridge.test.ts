@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDshBudgetBridge, type DshBudgetService } from '../../../src/app/teaching-runtime/dsh-budget-bridge.js';
-import { boundedTextRequest, budgetedStream, createHostBudgetBridge, measureTextRequest, settledUsage } from '../../../../../scripts/dsh-host-budget.js';
+import { boundedTextRequest, budgetedStream, createHostBudgetBridge, createTextRequestMeter, measureTextRequest, settledUsage } from '../../../../../scripts/dsh-host-budget.js';
 import type { DshHostBudgetCall, DshHostRunRequest } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
+import { createBudgetPreflight } from '../../../../../scripts/dsh-teaching-compaction.js';
 
 const policy = { model: 'synthetic-only', version: 1, maxInputTokens: 10000, maxOutputTokens: 800 };
 const request: DshHostRunRequest = { sessionId: 'session-a', executionId: 'execution-a', sessionRoot: '/synthetic',
@@ -24,6 +25,69 @@ function fixture() {
   return { parent, host, reserve, settle, frames };
 }
 const usage = { inputTokens: 20, cacheReadTokens: 80, outputTokens: 30, reasoningTokens: 25, totalTokens: 130 };
+
+describe('authoritative unchanged-prefix metering', () => {
+  const first = { ...options, system: '系统规则'.repeat(300), tools: [{ name: 'lookup', description: '查询'.repeat(200) }],
+    messages: [{ role: 'user', content: [{ type: 'text', text: '记录教学进度'.repeat(180) }] }] };
+  const followup = () => ({ ...structuredClone(first), messages: [...structuredClone(first.messages),
+    { role: 'assistant', content: [{ type: 'reasoning', text: '先查学生' }, { type: 'tool-call', name: 'lookup', arguments: '{}' }] },
+    { role: 'user', content: [{ type: 'tool-result', content: [{ type: 'text', text: '合成学生资料'.repeat(120) }] }] }] });
+  it('admits growing tool rounds using cached-inclusive actual usage without increasing reserved caps', () => {
+    const meter = createTextRequestMeter(policy, serialize), next = followup();
+    expect(meter.measure(next).fits).toBe(false);
+    meter.capture(first)(settledUsage({ inputTokens: 50, cacheReadTokens: 1450, outputTokens: 10, totalTokens: 1510 })!.promptTokens);
+    const measured = meter.measure(next), added = next.messages.slice(first.messages.length);
+    expect(measured.upperBound).toBe(1500 + 1024 + added.reduce((n, item) => n + Buffer.byteLength(JSON.stringify(item)) + 64, 0));
+    expect(measured.fits).toBe(true);
+    expect(measured.maxInputTokens).toBe(10000);
+  });
+  it.each(['system', 'tools', 'reasoning', 'reorder', 'delete', 'output', 'model'])('invalidates changed %s', change => {
+    const meter = createTextRequestMeter(policy, serialize); meter.capture(first)(1500);
+    const next: any = followup();
+    if (change === 'system') next.system += 'changed';
+    if (change === 'tools') next.tools[0].description += 'changed';
+    if (change === 'reasoning') next.messages[0].content.push({ type: 'reasoning', text: 'changed' });
+    if (change === 'reorder') next.messages.reverse();
+    if (change === 'delete') next.messages.shift();
+    if (change === 'output') next.maxTokens += 1;
+    if (change === 'model') next.model = 'another-model';
+    if (['output', 'model'].includes(change)) expect(() => meter.measure(next)).toThrow('DSH_BUDGET_TEXT_ONLY');
+    else expect(meter.measure(next)).toEqual(measureTextRequest(next, policy, serialize));
+  });
+  it('captures sent bytes before provider mutation and never crosses runs', () => {
+    const original = structuredClone(first), meter = createTextRequestMeter(policy, serialize);
+    const record = meter.capture(original); original.messages[0].content[0].text = 'mutated'; record(1500);
+    expect(meter.measure(followup()).fits).toBe(true);
+    expect(meter.measure(original)).toEqual(measureTextRequest(original, policy, serialize));
+    expect(createTextRequestMeter(policy, serialize).measure(followup()).fits).toBe(false);
+  });
+  it('shares settled usage between the real reservation guard and overflow preflight', async () => {
+    const f = fixture(), meter = createTextRequestMeter(policy, serialize), overflow = vi.fn();
+    const bounded = budgetedStream(policy, f.host, serialize, meter);
+    const preflight = createBudgetPreflight(policy, serialize, overflow, meter.measure);
+    const next = async function* () { yield { type: 'usage', usage }; yield { type: 'finish', reason: { kind: 'stop' } }; };
+    await collect(preflight(first, () => bounded(first, next)));
+    const appended = followup();
+    await collect(preflight(appended, () => bounded(appended, next)));
+    expect(overflow).not.toHaveBeenCalled();
+    expect(f.reserve).toHaveBeenCalledTimes(2);
+    expect(f.settle).toHaveBeenCalledTimes(2);
+    f.host.close();
+  });
+  it('does not establish anchors from incomplete or invalid usage', async () => {
+    for (const invalid of ['missing', 'error', 'cancelled', 'duplicate']) {
+      const f = fixture(), meter = createTextRequestMeter(policy, serialize), controller = new AbortController();
+      await collect(budgetedStream(policy, f.host, serialize, meter)({ ...first, signal: controller.signal }, async function* () {
+        if (invalid !== 'missing') yield { type: 'usage', usage };
+        if (invalid === 'duplicate') yield { type: 'usage', usage };
+        if (invalid === 'cancelled') controller.abort();
+        yield { type: 'finish', reason: { kind: invalid === 'error' ? 'error' : 'stop' } };
+      }));
+      expect(meter.measure(followup()).fits).toBe(false);
+      f.host.close();
+    }
+  });
+});
 
 describe('per-provider-call durable budget bridge', () => {
   it('does not enter the actual stream until reservation acknowledgement and settles cached input once', async () => {

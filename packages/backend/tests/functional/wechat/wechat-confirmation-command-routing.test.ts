@@ -13,6 +13,7 @@ function commands(overrides: Partial<WechatConfirmationCommandPort> = {}): Wecha
     listPending: overrides.listPending ?? (async () => ok([])),
     confirm: overrides.confirm ?? (async () => ok({ summary: '已保存', references: [{ type: 'Memo', id: 'memo-safe-id' }] })),
     readResult: overrides.readResult ?? (async () => ok({ summary: '已保存', references: [{ type: 'Memo', id: 'memo-safe-id' }] })),
+    ...(overrides.resolvePresentedSelection ? { resolvePresentedSelection: overrides.resolvePresentedSelection } : {}),
   };
 }
 
@@ -54,9 +55,19 @@ describe('D07 WeChat private confirmation command routing', () => {
     const group = await loop.execute({ teacherId: 'teacher-1', message: message('确认 pending-123456', 'group') });
     expect(read.ok && read.value.reply).toContain('操作结果');
     expect(readResult).toHaveBeenCalledTimes(1);
-    expect(bare.ok && bare.value.reply).toContain('操作编号');
+    expect(bare.ok && bare.value.reply).toContain('没有可直接确认的已展示事项');
     expect(group.ok && group.value.reply).toContain('微信群消息不支持');
     expect(confirm).not.toHaveBeenCalled();
+    expect(agent.execute).not.toHaveBeenCalled();
+  });
+  it('routes a bare confirmation through the delivered selection without a model request', async () => {
+    const confirm = vi.fn(async () => ok({ summary: '已保存', references: [] }));
+    const resolvePresentedSelection = vi.fn(async () => ok({ pendingActionId: 'pending-presented' }));
+    const { loop, agent } = createLoop(commands({ confirm, resolvePresentedSelection }));
+    const result = await loop.execute({ teacherId: 'teacher-1', message: message('确认') });
+    expect(result.ok && result.value.reply).toContain('已确认并完成');
+    expect(resolvePresentedSelection).toHaveBeenCalledWith({ teacherId: 'teacher-1', conversationId: 'conversation-1', externalConversationId: 'wx-private', externalMessageId: 'msg-确认' });
+    expect(confirm).toHaveBeenCalledWith({ teacherId: 'teacher-1', conversationId: 'conversation-1', pendingActionId: 'pending-presented' });
     expect(agent.execute).not.toHaveBeenCalled();
   });
 

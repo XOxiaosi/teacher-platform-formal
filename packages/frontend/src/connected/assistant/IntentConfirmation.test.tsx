@@ -36,10 +36,10 @@ describe('AI intent confirmation presentation', () => {
     expect(screen.getByRole('heading', { name: '操作已完成' })).toBeInTheDocument();
   });
   it('shows the actual validation failure and keeps modification available without claiming saved', async () => {
-    api.confirm.mockRejectedValue(new ApiError({ code: 'VALIDATION_ERROR', message: '年级不能为空', field: 'grade' }));
+    api.confirm.mockRejectedValue(new ApiError({ code: 'VALIDATION_ERROR', message: '请补充学生年级（1 至 40 字）', field: 'grade' }, 400));
     render(<AssistantWorkspace teacherId="teacher-a" />);
     fireEvent.click(await screen.findByRole('button', { name: '确认并执行' }));
-    expect((await screen.findByText('尚未保存：年级不能为空。请修改意图后再确认。')).closest('[role="alert"]')).toBeInTheDocument();
+    expect((await screen.findByText('尚未保存：请补充学生年级（1 至 40 字）。请修改意图后再确认。')).closest('[role="alert"]')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '修改' })).toBeEnabled();
     expect(screen.queryByText('操作已完成')).not.toBeInTheDocument();
   });
@@ -47,7 +47,7 @@ describe('AI intent confirmation presentation', () => {
     api.confirm.mockResolvedValue({ pendingAction: { id: 'intent-v1', status: 'pending' } });
     render(<AssistantWorkspace teacherId="teacher-a" />);
     fireEvent.click(await screen.findByRole('button', { name: '确认并执行' }));
-    await screen.findByText('暂时无法确认保存，请重试。');
+    await screen.findByText('尚未核实本次操作结果，请刷新核对；重复确认不会重复保存。');
     expect(screen.queryByText('操作已完成')).not.toBeInTheDocument();
   });
   it('cancels the bound revision before offering a modification', async () => {

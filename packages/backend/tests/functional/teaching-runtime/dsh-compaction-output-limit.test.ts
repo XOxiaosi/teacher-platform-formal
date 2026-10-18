@@ -36,6 +36,17 @@ function fixture(response: (text: string, index: number) => { text: string; fini
 const facts = (blocks: any[]) => blocks.map(block => block.text).join('').replace(/\[source[^\]]*\]/g, '').replace(/\s+/g, '');
 
 describe('source extraction output limits preserve the complete source', () => {
+  it('extracts a complete short multi-event span in one call with every source preserved', async () => {
+    const f = fixture(text => ({ text, finish: 'stop' }));
+    try {
+      const result = await f.run([source(1, '第一人甲，高一。'), source(2, '第二人乙缴费2600元，排除丙和丁。')]);
+      expect(facts(result)).toContain('第一人甲，高一。');
+      expect(facts(result)).toContain('第二人乙缴费2600元，排除丙和丁。');
+      expect(f.requests).toHaveLength(1);
+      expect(f.requests[0]).toContain('event=1');
+      expect(f.requests[0]).toContain('event=2');
+    } finally { f.bridge.close(); }
+  });
   it('retries truncated extraction with smaller raw-source ranges and charges every actual call', async () => {
     const original = '第一人甲，高一；第二人乙，高一；第二人缴费2600元、10次、每次260元；排除丙和丁；甲乙周六10–12；戊己周日14–16。';
     const input = [source(7, original)];
@@ -54,14 +65,14 @@ describe('source extraction output limits preserve the complete source', () => {
   });
 
   it('keeps all completed facts when the merge itself exhausts its output', async () => {
-    const f = fixture((text, index) => index > 2 ? { text: '第一人甲，高一', finish: 'max-tokens' }
+    const f = fixture((text, index) => index === 1 || index > 3 ? { text: '第一人甲，高一', finish: 'max-tokens' }
       : { text, finish: 'stop' });
     try {
       const result = await f.run([source(1, '第一人甲，高一。'), source(2, '第二人乙缴费2600元，排除丙和丁。')]);
       expect(facts(result)).toContain('第一人甲，高一。');
       expect(facts(result)).toContain('第二人乙缴费2600元，排除丙和丁。');
       expect(result).toHaveLength(2);
-      expect(f.frames.filter(frame => frame.type === 'budget_settle')).toHaveLength(3);
+      expect(f.frames.filter(frame => frame.type === 'budget_settle')).toHaveLength(4);
     } finally { f.bridge.close(); }
   });
 

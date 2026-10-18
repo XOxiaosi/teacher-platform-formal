@@ -149,7 +149,7 @@ describe('persistent assistant chat', () => {
     render(<AssistantWorkspace teacherId="teacher-a" />);
     await screen.findByText('周三 19:00 安排一节数学课（合成内容）。');
     fireEvent.click(screen.getByRole('button', { name: '确认' }));
-    expect((await screen.findByText('暂时无法确认保存，请重试。')).closest('[role="alert"]')).toBeInTheDocument();
+    expect((await screen.findByText('尚未核实本次操作结果，请刷新核对；重复确认不会重复保存。')).closest('[role="alert"]')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认' })).toBeEnabled();
     expect(screen.queryByText(/已保存/)).not.toBeInTheDocument();
   });

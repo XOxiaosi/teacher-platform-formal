@@ -10,6 +10,41 @@ const pending = (status: string, conversationId = 'conversation-1') => ({
 });
 
 describe('WeChat D07 confirmation commands', () => {
+  it('requires complete delivery evidence and a unique current revision for natural confirmation', async () => {
+    const action = pending('pending').pendingAction;
+    const list = vi.fn(async () => ok([action]));
+    const presented = vi.fn(async () => ok<string[]>([]));
+    const confirm = vi.fn();
+    const commands = createWechatConfirmationCommands({
+      pendingActions: { getPendingAction: async () => ok(pending('pending')), listPendingForConversation: list } as never,
+      confirmPendingAction: { confirm } as never, clock: { now: async () => ok(new Date()) } as never,
+      presentedActionIds: presented,
+    });
+    const input = { teacherId: 'teacher-1', conversationId: 'conversation-1', externalConversationId: 'wx-1', externalMessageId: 'inbound-1' };
+    expect(await commands.resolvePresentedSelection!(input)).toEqual(ok(null));
+    presented.mockResolvedValue(ok(['pending-123456']));
+    expect(await commands.resolvePresentedSelection!(input)).toEqual(ok({ pendingActionId: 'pending-123456' }));
+    list.mockResolvedValue(ok([{ ...action, id: 'replacement-card' }]));
+    expect(await commands.resolvePresentedSelection!(input)).toEqual(ok(null));
+    list.mockResolvedValue(ok([action, { ...action, id: 'second-card' }]));
+    expect(await commands.resolvePresentedSelection!(input)).toEqual(err(expect.objectContaining({ message: expect.stringContaining('多项') })));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(presented).toHaveBeenCalledWith(input);
+  });
+  it('can replay the single delivered consumed action but never a cancelled or foreign action', async () => {
+    const get = vi.fn(async () => ok(pending('consumed')));
+    const commands = createWechatConfirmationCommands({
+      pendingActions: { getPendingAction: get, listPendingForConversation: async () => ok([]) } as never,
+      confirmPendingAction: { confirm: vi.fn() } as never, clock: { now: async () => ok(new Date()) } as never,
+      presentedActionIds: async () => ok(['pending-123456']),
+    });
+    const input = { teacherId: 'teacher-1', conversationId: 'conversation-1', externalConversationId: 'wx-1', externalMessageId: 'inbound-1' };
+    expect(await commands.resolvePresentedSelection!(input)).toEqual(ok({ pendingActionId: 'pending-123456' }));
+    get.mockResolvedValue(ok(pending('cancelled')));
+    expect(await commands.resolvePresentedSelection!(input)).toEqual(ok(null));
+    get.mockResolvedValue(ok(pending('consumed', 'foreign')));
+    expect(await commands.resolvePresentedSelection!(input)).toEqual(ok(null));
+  });
   it('preserves a full AI intent across text chunks and confirms the exact signed revision without another model call', async () => {
     const summary = `AI理解：整理林安的记录\n${'原文：需要完整核对的合成内容。\n'.repeat(150)}最后一项：仅内部可见`;
     const action = { ...pending('pending').pendingAction, actionName: 'assistant.intent', afterSummary: summary };

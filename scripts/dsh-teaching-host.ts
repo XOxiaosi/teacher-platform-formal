@@ -7,9 +7,8 @@ import {
   type DshHostToolResult,
 } from '../packages/backend/src/app/teaching-runtime/dsh-adapter-contract.js';
 import { TEACHING_CAPABILITIES, isAdmittedTeachingCapability } from '../packages/backend/src/app/teaching-runtime/teaching-capabilities.js';
-import { budgetedStream, createHostBudgetBridge, DshBudgetHostError, settledUsage, validHostBudget } from './dsh-host-budget.js';
+import { budgetedStream, createTextRequestMeter, createHostBudgetBridge, DshBudgetHostError, settledUsage, validHostBudget } from './dsh-host-budget.js';
 /** One-shot pinned-DSH host; JSONL protocol uses stdout, diagnostics use stderr. */
-
 type HostRequest = DshHostRunRequest;
 import { startDshHostProtocol } from './dsh-teaching-host-protocol.js';
 import {
@@ -24,7 +23,6 @@ import {
 } from './dsh-teaching-compaction.js';
 import { buildTeachingSystemPrompt, projectTeachingModelToolDefinitions } from './dsh-teaching-system-prompt.js';
 export { createBudgetPreflight, deriveCompactionSources, hasVerifiedCompactionSources, splitUtf8Source, compactionSourceDigest } from './dsh-teaching-compaction.js';
-
 interface HostResult {
   sessionId: string;
   lastEventSeq: number;
@@ -272,11 +270,10 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
   let mainRequestAttempted = false;
   try {
     await ctx.plugin(llm.default);
-    const budgetStream = budgetedStream(request.budget, bridge.budget, serializeRequest);
+    const requestMeter = createTextRequestMeter(request.budget, serializeRequest);
+    const budgetStream = budgetedStream(request.budget, bridge.budget, serializeRequest, requestMeter);
     ctx.on('llm/stream', (options: any, next: () => AsyncIterable<any>) => budgetStream(options, () => {
-      // This continuation runs only after input preflight and a successful
-      // reservation. Track every actual main dispatch, including successful
-      // tool steps followed by a later local input failure.
+      // Track dispatch only after preflight and reservation, including tool steps.
       if (options.purpose !== 'compaction') mainRequestAttempted = true;
       return next();
     }), { global: true, prepend: true });
@@ -338,6 +335,9 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
         const sources = deriveCompactionSources(agent.session, range, input);
         const summary = await summarizeSourceFragments(ctx, request, serializeRequest, llm.createUserMessage,
           llm.BlockAssembler, sources, signal);
+        const summaryBytes = Buffer.byteLength(summary.map((block: any) => block.text ?? '').join(''), 'utf8');
+        const sourceBytes = sources.reduce((bytes, source) => bytes + Buffer.byteLength(source.text, 'utf8'), 0);
+        if (summaryBytes >= sourceBytes) throw new Error('compaction did not reduce the source; original context retained');
         const surfaceNodes: number[] = agent.session.surface.nodes;
         const start = surfaceNodes.indexOf(range.start);
         const end = surfaceNodes.indexOf(range.end);
@@ -351,19 +351,19 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
     await ctx.plugin(TeachingCompactionEngine, {
       auto: false,
       maxTokens: request.budget.maxOutputTokens,
-      maxOverflowRetries: 8,
+      compactionRetries: 0, maxOverflowRetries: 1,
     });
     ctx.on('llm/stream', createBudgetPreflight(request.budget, serializeRequest, (options) => {
       if (options.purpose === 'compaction') return;
       const agent = ctx.agents.get(options.sessionId);
       if (!agent) return;
       planContextLimitRecovery(agent);
-    }), { global: true, prepend: true });
+    }, requestMeter.measure), { global: true, prepend: true });
     ctx.on('agent/request-error', async ({ agent, failure, signal }: any, next: () => Promise<any>) => {
       if (failure.code !== 'CONTEXT_WINDOW_EXCEEDED' || signal.aborted) return next();
       planContextLimitRecovery(agent);
       const attempts = overflowRetries.get(agent) ?? 0;
-      if (attempts >= 8) return next();
+      if (attempts >= 1) return next();
       const before = agent.session.surface.replaceGeneration;
       let result: any;
       try {

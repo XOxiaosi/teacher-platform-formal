@@ -29,6 +29,7 @@ import { createWechatConnectionRouter } from '../../features/wechat/wechat-conne
 import { createWechatSessionRepository } from '../../features/wechat/wechat-session-repository.js';
 import { createWechatMediaReceiver } from '../../features/wechat/ilink-media.js';
 import { createWechatMessageHistory } from '../../features/wechat/wechat-message-history.js';
+import { createWechatConfirmationPresentation } from '../../features/wechat/wechat-confirmation-presentation.js';
 import { createWechatSessionRuntime } from '../../features/wechat/wechat-session-runtime.js';
 import { createWechatTeachingTaskAgent } from '../teaching-runtime/wechat-teaching-task-agent.js';
 import { createWechatConfirmationCommands } from '../teaching-runtime/wechat-confirmation-commands.js';
@@ -145,6 +146,12 @@ export function createWechatFeature(options: CreateWechatFeatureOptions): Wechat
     pendingActions: coreDeps.pendingActions.pendingActions,
     confirmPendingAction: coreDeps.pendingActions.confirmPendingAction,
     clock,
+    presentedActionIds: createWechatConfirmationPresentation({ prisma,
+      getClient: async () => {
+        const client = pool ? getRequestDb()?.client : prisma;
+        if (!client) throw new Error('Teacher database context unavailable');
+        return client;
+      }, cipher }),
   });
   const teachingTaskAgent = createWechatTeachingTaskAgent({
     tasks: teachingTasks,

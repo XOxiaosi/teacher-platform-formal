@@ -13,7 +13,7 @@ import { ArrowDown, CircleAlert, LoaderCircle, Sparkles } from 'lucide-react';
 import { MaterialUpload } from '../captures/MaterialUpload';
 import { isConfirmableActionName } from './confirmation-actions';
 import { conversationTimeLabels } from './conversation-time';
-import { ApiError } from '../../api/client';
+import { confirmationErrorText } from './confirmation-error';
 
 interface Props {
   teacherId: string; conversationId: string; transport?: AssistantTransport; messageState?: MessageState;
@@ -211,10 +211,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
       }
       if (conversationScope.current === scope) setConfirmationError(current => ({
         ...current,
-        [turn.actionId]: operation === 'confirm' && turn.actionName === 'assistant.intent'
-          && failure instanceof ApiError && ['VALIDATION_ERROR', 'VERSION_CONFLICT'].includes(failure.error.code)
-          ? `尚未保存：${failure.error.message}。请修改意图后再确认。`
-          : operation === 'confirm' ? '暂时无法确认保存，请重试。' : '暂时无法取消变更，请重试。',
+        [turn.actionId]: confirmationErrorText(failure, operation),
       }));
     } finally {
       pendingConfirmationRequests.current.delete(turn.actionId);

@@ -80,6 +80,40 @@ export function measureTextRequest(
   return { serializedBytes, upperBound, maxInputTokens: policy.maxInputTokens, fits: upperBound <= policy.maxInputTokens };
 }
 
+/** A completed provider call is the authority for its unchanged input prefix.
+ * Count only newly appended messages with the conservative byte bound. Never
+ * infer a tokenizer ratio, reuse a partial response, or carry anchors across
+ * runs. Any change to the previous messages or non-message wire fields falls
+ * back to the complete byte bound (including reasoning/tool schemas). */
+export function createTextRequestMeter(policy: DshHostBudgetPolicy, serialize: (options: any) => any) {
+  let anchor: { fields: string; messages: string[]; promptTokens: number } | undefined;
+  const snapshot = (options: any) => {
+    const { messages, ...fields } = serialize(options);
+    return { fields: JSON.stringify(fields), messages: Array.isArray(messages) ? messages.map((message: any) => JSON.stringify(message)) : [] };
+  };
+  return {
+    measure(options: any): BoundedTextRequestMeasurement {
+      const full = measureTextRequest(options, policy, serialize);
+      if (!anchor) return full;
+      const current = snapshot(options);
+      if (current.fields !== anchor.fields || current.messages.length < anchor.messages.length
+        || !anchor.messages.every((message, index) => current.messages[index] === message)) return full;
+      const added = current.messages.slice(anchor.messages.length);
+      // A fresh framing margin also covers the boundary of the old last message.
+      const upperBound = Math.min(full.upperBound, anchor.promptTokens + 1024
+        + added.reduce((bytes, message) => bytes + Buffer.byteLength(message, 'utf8') + 64, 0));
+      return { ...full, upperBound, fits: upperBound <= policy.maxInputTokens };
+    },
+    capture(options: any) {
+      const sent = snapshot(options);
+      return (promptTokens: number) => {
+        if (!Number.isSafeInteger(promptTokens) || promptTokens < 0 || promptTokens > policy.maxInputTokens) return;
+        anchor = { ...sent, promptTokens };
+      };
+    },
+  };
+}
+
 /** Reject before budget reservation and before the provider stream is created. */
 export function boundedTextRequest(
   options: any,
@@ -91,10 +125,12 @@ export function boundedTextRequest(
   return measurement;
 }
 
-export function budgetedStream(policy: DshHostBudgetPolicy, bridge: ReturnType<typeof createHostBudgetBridge>, serialize: (options: any) => any) {
+export function budgetedStream(policy: DshHostBudgetPolicy, bridge: ReturnType<typeof createHostBudgetBridge>, serialize: (options: any) => any,
+  meter = createTextRequestMeter(policy, serialize)) {
   return async function* (options: any, next: () => AsyncIterable<any>) {
-    try { boundedTextRequest(options, policy, serialize); }
+    try { if (!meter.measure(options).fits) throw new DshBudgetHostError('DSH_BUDGET_INPUT_TOO_LARGE'); }
     catch (failure) { bridge.block(failure instanceof DshBudgetHostError ? failure.code : 'DSH_BUDGET_UNAVAILABLE'); throw failure; }
+    const recordUsage = meter.capture(options);
     const id = await bridge.reserve();
     let usage: ReturnType<typeof settledUsage> = null; let completed = false; let finish = false; let invalid = false; let usageCount = 0;
     try {
@@ -106,7 +142,9 @@ export function budgetedStream(policy: DshHostBudgetPolicy, bridge: ReturnType<t
       }
       completed = true;
     } finally {
-      await bridge.settle(id, completed && finish && !invalid && usageCount === 1 && !options.signal?.aborted ? usage : null);
+      const authoritative = completed && finish && !invalid && usageCount === 1 && !options.signal?.aborted ? usage : null;
+      await bridge.settle(id, authoritative);
+      if (authoritative) recordUsage(authoritative.promptTokens);
     }
   };
 }

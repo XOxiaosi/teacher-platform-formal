@@ -4,7 +4,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ok, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
 import { createTeachingTaskService } from '../../../src/features/teaching-tasks/index.js';
-import { createActionTokenSigner } from '../../../src/features/pending-action/index.js';
+import { createActionTokenSigner, createPendingActionService } from '../../../src/features/pending-action/index.js';
+import { createWechatAgentLoop } from '../../../src/features/wechat/agent-loop.js';
+import { createWechatOutboundSender } from '../../../src/features/wechat/outbound.js';
+import { createChannelMessageService } from '../../../src/features/wechat/channel-message-service.js';
+import { createWechatConfirmationPresentation } from '../../../src/features/wechat/wechat-confirmation-presentation.js';
+import { createWechatConfirmationCommands } from '../../../src/app/teaching-runtime/wechat-confirmation-commands.js';
 import { createFieldCipher, decryptFieldValue, decryptJsonFieldValue, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
 import { createTeachingTaskRuntimeRunner } from '../../../src/app/teaching-runtime/task-runtime-runner.js';
 import type { TeachingRuntimeDriver } from '../../../src/app/teaching-runtime/runtime-driver.js';
@@ -65,6 +70,44 @@ async function setup() {
 }
 
 describe('AI write intents defer business execution until an authenticated confirmation', () => {
+  it('saves a genuinely delivered draft through bare WeChat confirmation and replays safely across web and WeChat', async () => {
+    const s = await setup();
+    await prisma.teacherRegistry.create({ data: { id: s.teacherId, email: `${randomUUID()}@example.test`, passwordHash: 'synthetic', displayName: '合成教师' } });
+    const externalUser = `wx-${randomUUID()}`;
+    const identity = await prisma.channelIdentity.create({ data: { teacherId: s.teacherId, platform: 'wechat', externalUserId: externalUser } });
+    await s.send('新增合成学生', 'students.create.prepare', { name: '合成微信学生', grade: '高二' });
+    const card = await s.card();
+    const now = Date.now();
+    const requestId = randomUUID();
+    await prisma.channelMessage.create({ data: { channel: 'wechat', teacherId: s.teacherId, channelIdentityId: identity.id,
+      externalMessageId: requestId, fromExternalUserId: externalUser, contentText: '新增合成学生', status: 'processed', createdAtTs: new Date(now - 3000) } });
+    const sender = createWechatOutboundSender({ channelMessageService: createChannelMessageService({ prisma }),
+      clock: { now: async () => ok(new Date(now - 2000)) }, adapter: { send: async () => ok({ messageId: randomUUID() }) }, maxTextLength: 100 });
+    expect(await sender.sendReply({ teacherId: s.teacherId, channelIdentityId: identity.id, targetExternalUserId: externalUser,
+      correlationId: requestId, text: `${card.summary}\n操作附注：确认 ${card.row.id}` })).toMatchObject({ ok: true });
+    const pendingActions = createPendingActionService({ prisma, cipher, actionTokenSigner: signer,
+      conversationOwner: { getOwnedConversation: async () => ok({ id: s.conversationId, status: 'active' }) } });
+    const commands = createWechatConfirmationCommands({ pendingActions, confirmPendingAction: s.confirm(),
+      clock: { now: async () => ok(new Date()) }, presentedActionIds: createWechatConfirmationPresentation({ prisma, getClient: async () => prisma, cipher }) });
+    const model = vi.fn();
+    const loop = createWechatAgentLoop({ agentConverse: { execute: model }, confirmationCommands: commands,
+      conversationResolver: { resolveForMessage: async () => ok(s.conversationId) } });
+    async function bareConfirm() {
+      const externalMessageId = randomUUID();
+      await prisma.channelMessage.create({ data: { channel: 'wechat', teacherId: s.teacherId, channelIdentityId: identity.id,
+        externalMessageId, fromExternalUserId: externalUser, contentText: '确认', status: 'processing', createdAtTs: new Date() } });
+      return loop.execute({ teacherId: s.teacherId, message: { channel: 'wechat', channelIdentityId: identity.id, externalMessageId,
+        fromExternalUserId: externalUser, conversationType: 'private', messageType: 'text', text: '确认' } });
+    }
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await bareConfirm()).toMatchObject({ ok: true, value: { reply: expect.stringContaining('已确认并完成') } });
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await bareConfirm()).toMatchObject({ ok: true, value: { reply: expect.stringContaining('已确认并完成') } });
+    expect(await s.confirm().confirm(card.input)).toMatchObject({ ok: true, value: { pendingAction: { status: 'consumed' } } });
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await commands.confirm({ teacherId: `foreign-${randomUUID()}`, conversationId: s.conversationId, pendingActionId: card.row.id })).toMatchObject({ ok: false });
+    expect(model).not.toHaveBeenCalled();
+  });
   it('shows an incomplete student draft before field validation and fails truthfully only when confirmed', async () => {
     const s = await setup();
     const result = await s.send('新增一个学生，林安', 'students.create.prepare', { name: '林安' });
@@ -72,7 +115,8 @@ describe('AI write intents defer business execution until an authenticated confi
     const card = await s.card();
     expect(card.summary).toContain('林安');
     expect(await s.counts()).toEqual(Array(10).fill(0));
-    expect(await s.confirm().confirm(card.input)).toMatchObject({ ok: false });
+    expect(await s.confirm().confirm(card.input)).toMatchObject({ ok: false,
+      error: { code: 'VALIDATION_ERROR', field: 'grade', message: '请补充学生年级（1 至 40 字）' } });
     expect(await s.counts()).toEqual(Array(10).fill(0));
     expect(await prisma.pendingAction.findUnique({ where: { id: card.row.id } })).toMatchObject({ status: 'pending' });
     expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(1);

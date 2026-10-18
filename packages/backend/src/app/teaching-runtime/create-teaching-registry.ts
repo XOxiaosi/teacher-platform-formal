@@ -32,7 +32,7 @@ function isFeedbackStatus(value: unknown): value is FeedbackStatus {
 export function createTeachingRegistry(getClient: () => Promise<PrismaClient>, options: CreateTeachingRegistryOptions = {}) {
   const registry = createToolRegistry();
   if (options.memoryScope) registerConversationMemoryTool(registry, getClient, options.memoryScope);
-  registerP0ReadTools(registry, { getClient });
+  registerP0ReadTools(registry, { getClient }, { compactStudentsList: true });
   if (options.teacherServiceQueries) registerTeacherServiceQueryTools(registry, {
     ...options.teacherServiceQueries,
     now: options.teacherServiceQueries.now ?? (async () => {

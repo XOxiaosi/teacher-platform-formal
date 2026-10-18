@@ -67,9 +67,9 @@ const TITLES: Record<string, string> = {
 };
 const FIELDS: Record<string, string> = {
   students: '学生', key: '本卡引用', name: '姓名', grade: '年级', studentId: '学生编号', studentKey: '学生引用',
-  unitPriceCents: '每节单价（分）', payment: '缴费', paidAt: '付款时间', amount: '金额（元）', units: '购买次数', lessonCount: '课时数',
-  weeklySchedule: '每周课程', weeklySchedules: '每周课程组', onceSchedule: '单次课程', weekdays: '星期（周一1至周日7）',
-  start: '开始时间', end: '结束时间', startDate: '起始日期', endDate: '结束日期', participants: '参与学生编号或本卡引用',
+  unitPriceCents: '每节单价', payment: '缴费', paidAt: '付款时间', amount: '金额（元）', units: '购买次数', lessonCount: '课时数',
+  weeklySchedule: '每周课程', weeklySchedules: '每周课程组', onceSchedule: '单次课程', weekdays: '上课日',
+  start: '开始时间', end: '结束时间', startDate: '起始日期', endDate: '结束日期', participants: '上课学生',
   format: '上课形式', location: '地点', day: '日期', recurrence: '重复方式', historyFormat: '历史上课形式',
   historySessions: '历史课程', attendances: '出勤', status: '状态', deductionUnits: '扣减次数', note: '备注',
   title: '标题', content: '内容', sourceText: '原文', originalText: '原文', source: '来源', stageGoal: '阶段目标',
@@ -79,17 +79,73 @@ const FIELDS: Record<string, string> = {
   paymentId: '缴费编号', memoId: '备忘编号', feedbackId: '反馈编号', candidateId: '候选记录编号', changes: '修改内容',
 };
 
-export function intentSummary(toolName: string, args: Record<string, unknown>, intent: string): string {
-  const rows: string[] = [];
-  const show = (value: unknown, path: string) => {
-    if (Array.isArray(value) && value.length) value.forEach((item, index) => show(item, `${path}[${index + 1}]`));
-    else if (object(value) && Object.keys(value).length) for (const [key, item] of Object.entries(value)) show(item, path ? `${path} / ${FIELDS[key] ?? key}` : FIELDS[key] ?? key);
-    else rows.push(`${path || '参数'}：${JSON.stringify(value)}`);
+const VALUES: Record<string, string> = {
+  one_to_one: '一对一', small_group: '小班', internal_only: '仅教师可见', parent_visible: '家长可见',
+  general_note: '一般记录', learning: '学习情况', homework: '作业', teaching_progress: '教学进度',
+  attended: '出勤', absent: '缺勤', cancelled: '已取消', completed: '已完成', pending: '待处理',
+  active: '启用', inactive: '停用', weekly: '每周', once: '单次', inbound: '收到', outbound: '发出',
+};
+
+export function intentSummary(toolName: string, args: Record<string, unknown>, intent: string, entityNames: Record<string, string> = {}): string {
+  const rows: string[] = [], references: string[] = [];
+  const students = Array.isArray(args.students) ? args.students.filter(object) : [];
+  const names = new Map(students.filter(student => typeof student.key === 'string' && typeof student.name === 'string')
+    .map(student => [student.key as string, student.name as string]));
+  const scalar = (value: unknown, key: string): string => {
+    if (value === null) return '未设置';
+    if (typeof value === 'boolean') return value ? '是' : '否';
+    if (typeof value === 'string') return value || '（空白）';
+    if (key === 'unitPriceCents' && typeof value === 'number') return `${value / 100} 元／节`;
+    return String(value);
+  };
+  const show = (value: unknown, path: string, key = '') => {
+    if (key === 'studentId' && typeof value === 'string') {
+      rows.push(`${path.replace(/学生编号$/u, '学生')}：${entityNames[value] ?? '未找到本账号下的学生，请修改后确认'}`);
+      references.push(`${path}：${value}`); return;
+    }
+    if (key === 'key' || key.endsWith('Id') || ['expectedRevision', 'expectedUpdatedAt'].includes(key)) {
+      references.push(`${path}：${scalar(value, key)}`); return;
+    }
+    if ((key === 'participants' || key === 'studentKey') && (typeof value === 'string' || Array.isArray(value))) {
+      const values = Array.isArray(value) ? value : [value];
+      rows.push(`${path}：${values.map(item => names.get(String(item)) ?? entityNames[String(item)] ?? '未找到对应学生，请修改后确认').join('、') || '未指定'}`);
+      references.push(`${path}对应关系：${values.map(String).join('、') || '无'}`); return;
+    }
+    if (key === 'weekdays' && Array.isArray(value)) {
+      rows.push(`${path}：${value.map(day => Number.isInteger(day) && Number(day) >= 1 && Number(day) <= 7
+        ? `周${'一二三四五六日'[Number(day) - 1]}` : `未识别日期（${String(day)}）`).join('、') || '未指定'}`); return;
+    }
+    if (Array.isArray(value)) {
+      if (!value.length) rows.push(`${path}：无`);
+      else value.forEach((item, index) => show(item, `${path} ${index + 1}`, key));
+    } else if (object(value)) {
+      if (!Object.keys(value).length) rows.push(`${path || '内容'}：未填写`);
+      else for (const [childKey, item] of Object.entries(value)) show(item, path ? `${path} · ${FIELDS[childKey] ?? childKey}` : FIELDS[childKey] ?? childKey, childKey);
+      if (['weeklySchedule', 'onceSchedule', 'weeklySchedules'].includes(key) || !path && toolName === 'scheduling.prepare') {
+        const prefix = path ? `${path} · ` : '';
+        if (!value.location) rows.push(`${prefix}地点：待补充`);
+        if (!value.format) rows.push(`${prefix}形式：一人一对一，多人小班`);
+        if ((key.startsWith('weekly') && !value.startDate) || !path && value.recurrence === 'weekly' && !value.day)
+          rows.push(`${prefix}起始日期：确认执行时按北京时间最近未开始的一次`);
+      }
+    } else {
+      const text = typeof value === 'string' && ['format', 'historyFormat', 'status', 'category', 'visibility', 'direction', 'recurrence'].includes(key)
+        ? VALUES[value] ?? value : scalar(value, key);
+      rows.push(`${path || '内容'}：${text}`);
+    }
   };
   show(args, '');
-  const defaults = toolName === 'students.intake.prepare' || toolName === 'scheduling.prepare'
-    ? ['未提供每周起始日期：确认执行时按北京时间最近未开始的一次；未提供形式：一人一对一，多人小班；未提供地点：待补充。',
-      ...(toolName === 'students.intake.prepare' ? ['历史未注明扣减次数：出勤1次、缺勤0次；历史课酬按确认执行时适用的学生单价快照计算。未给年级或缴费金额不补造。'] : [])] : [];
-  return [`操作：${TITLES[toolName] ?? toolName}`, `AI理解：${intent || '请核对以下实际内容。'}`, '实际提交内容：', ...rows, ...defaults,
-    '确认前尚未保存。确认后按以上内容尝试执行；数据库拒绝时会如实返回，修改内容需要重新确认。'].join('\n');
+  if (toolName === 'students.create.prepare') {
+    for (const key of ['name', 'grade']) if (typeof args[key] !== 'string' || !(args[key] as string).trim())
+      rows.push(`${FIELDS[key]}：尚未提供（保存前需补充）`);
+  }
+  if (toolName === 'students.intake.prepare') students.forEach((student, index) => {
+    for (const key of ['name', 'grade']) if (typeof student[key] !== 'string' || !(student[key] as string).trim())
+      rows.push(`学生 ${index + 1} · ${FIELDS[key]}：尚未提供（保存前需补充）`);
+  });
+  if (Array.isArray(args.historySessions) && args.historySessions.length)
+    rows.push('历史未注明扣减次数时：出勤 1 次，缺勤 0 次；课酬按确认执行时适用的学生单价计算。');
+  return [`${TITLES[toolName] ?? toolName}`, ...(intent ? [`事项：${intent}`] : []), ...rows,
+    ...(references.length ? ['核对附注（系统定位信息）：', ...references] : []),
+    '尚未保存。请核对后确认；修改内容后需重新确认。'].join('\n');
 }

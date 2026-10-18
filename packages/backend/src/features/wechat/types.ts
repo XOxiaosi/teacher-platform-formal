@@ -296,6 +296,7 @@ export interface WechatAgentLoop {
 }
 
 export interface WechatConfirmationCommandPort {
+  resolvePresentedSelection?(input: { teacherId: string; conversationId: string; externalConversationId: string; externalMessageId: string; channelIdentityId?: string }): Promise<Result<{ pendingActionId: string } | null, CommonError>>;
   listPending(input: { teacherId: string; conversationId: string }): Promise<Result<Array<{ pendingActionId: string; summary: string }>, CommonError>>;
   confirm(input: { teacherId: string; conversationId: string; pendingActionId: string }): Promise<Result<{ summary: string; references: Array<{ type: string; id: string }> }, CommonError>>;
   readResult(input: { teacherId: string; conversationId: string; pendingActionId: string }): Promise<Result<{ summary: string; references: Array<{ type: string; id: string }> }, CommonError>>;

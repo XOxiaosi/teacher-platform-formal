@@ -3,6 +3,12 @@ import { parseCreateCandidate } from '../../../src/app/confirmation/teaching-cre
 
 const weekly = { recurrence:'weekly',weekdays:[6],start:'16:00',end:'18:00',participants:['synthetic-d','synthetic-c','synthetic-b','synthetic-a'] };
 describe('IC-14 prepare from known facts instead of repeated clarification', () => {
+  it('identifies the actual missing field instead of a permission or generic error', () => {
+    expect(parseCreateCandidate('students.create', { name: '合成学生' })).toMatchObject({ ok: false,
+      error: { code: 'VALIDATION_ERROR', field: 'grade', message: '请补充学生年级（1 至 40 字）' } });
+    expect(parseCreateCandidate('students.create', { grade: '高一' })).toMatchObject({ ok: false,
+      error: { code: 'VALIDATION_ERROR', field: 'name', message: '请补充学生姓名（1 至 80 字）' } });
+  });
   it('normalizes a teacher-owned student proposal and rejects model-added fields', () => {
     expect(parseCreateCandidate('students.create', { name: ' 合成学生 ', grade: ' 初一 ', stageGoal: '巩固分数计算' }))
       .toMatchObject({ ok: true, value: { kind: 'student', name: '合成学生', grade: '初一', stageGoal: '巩固分数计算' } });
