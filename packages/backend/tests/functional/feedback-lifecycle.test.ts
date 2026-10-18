@@ -5,6 +5,8 @@ import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolat
 import { createFeedbackLifecycle } from '../../src/app/use-cases/feedback-lifecycle.js';
 import { createFeedbackService } from '../../src/features/feedback/index.js';
 import { createUpdateParentFeedbackContentUseCase } from '../../src/app/use-cases/update-parent-feedback-content/index.js';
+import { createFeedbackV2Service } from '../../src/features/feedback/feedback-v2-service.js';
+import { createAssembleParentFeedbackContextUseCase } from '../../src/app/use-cases/assemble-parent-feedback-context/assemble-parent-feedback-context-use-case.js';
 import { createFieldCipher, loadEncryptionKey } from '../../src/shared/field-encryption/index.js';
 import { createCoreRouteDependencies } from '../../src/app/composition/core-route-dependencies.js';
 import { createChangelogService, withChangelog } from '../../src/shared/changelog/index.js';
@@ -46,7 +48,7 @@ describe('formal feedback lifecycle', () => {
       await prisma.$executeRawUnsafe('DROP FUNCTION reject_composed_feedback_receipt()');
     }
   });
-  it('reviews, edits back to draft, freezes the sent version and retains it after archive and receipt replay', async () => {
+  it('keeps the reviewed original, creates a revised draft, freezes its sent version and retains history', async () => {
     const { teacherId, feedback } = await setup(); const service = lifecycle();
     const review = { clientRequestId: randomUUID(), expectedUpdatedAt: feedback.updatedAt.toISOString(), status: 'reviewed' as const };
     const reviewed = await service.changeStatus(teacherId, feedback.id, review); expect(reviewed.ok).toBe(true);
@@ -55,19 +57,24 @@ describe('formal feedback lifecycle', () => {
     expect(await prisma.changeLog.count({ where: { teacherId } })).toBe(auditCount);
     const editor = createUpdateParentFeedbackContentUseCase({ rawPrisma: prisma, cipher });
     expect((await editor.updateParentFeedbackContent({ teacherId, feedbackId: feedback.id,
-      expectedUpdatedAt: await currentVersion(feedback.id), source: 'manual-web', changes: { content: '再次核对后的正文' } })).ok).toBe(true);
-    expect((await prisma.parentFeedback.findUniqueOrThrow({ where: { id: feedback.id } })).status).toBe('draft');
-    expect((await service.changeStatus(teacherId, feedback.id, { ...review, clientRequestId: randomUUID(), expectedUpdatedAt: await currentVersion(feedback.id), status: 'sent' })).ok).toBe(false);
-    expect((await service.changeStatus(teacherId, feedback.id, { ...review, clientRequestId: randomUUID(), expectedUpdatedAt: await currentVersion(feedback.id) })).ok).toBe(true);
-    const sent = { clientRequestId: randomUUID(), expectedUpdatedAt: await currentVersion(feedback.id), status: 'sent' as const, sentAt: '2026-10-01T18:20:00+08:00' };
-    const sentReceipt = await service.changeStatus(teacherId, feedback.id, sent); expect(sentReceipt.ok).toBe(true);
-    expect((await editor.updateParentFeedbackContent({ teacherId, feedbackId: feedback.id, expectedUpdatedAt: await currentVersion(feedback.id), source: 'manual-web', changes: { content: '不允许改写' } })).ok).toBe(false);
-    expect((await service.changeStatus(teacherId, feedback.id, { clientRequestId: randomUUID(), expectedUpdatedAt: await currentVersion(feedback.id), status: 'archived' })).ok).toBe(true);
-    expect(await service.changeStatus(teacherId, feedback.id, sent)).toEqual(sentReceipt);
-    const history = await service.history(teacherId, feedback.id); expect(history.ok).toBe(true);
+      expectedUpdatedAt: await currentVersion(feedback.id), source: 'manual-web', changes: { content: '不应覆盖已核对原件' } })).ok).toBe(false);
+    const revised = await createFeedbackV2Service({ getClient: async () => prisma, cipher, context: createAssembleParentFeedbackContextUseCase({ prisma, cipher }) }).reviseDraft({ teacherId, feedbackId: feedback.id,
+      expectedUpdatedAt: await currentVersion(feedback.id), clientRequestId: randomUUID(), title: feedback.title, content: '再次核对后的正文' });
+    expect(revised.ok).toBe(true); if (!revised.ok || !revised.value.feedback) return;
+    const revisedId = revised.value.feedback.id;
+    expect(revisedId).not.toBe(feedback.id);
+    expect((await prisma.parentFeedback.findUniqueOrThrow({ where: { id: feedback.id } })).status).toBe('reviewed');
+    expect((await service.changeStatus(teacherId, revisedId, { ...review, clientRequestId: randomUUID(), expectedUpdatedAt: await currentVersion(revisedId), status: 'sent' })).ok).toBe(false);
+    expect((await service.changeStatus(teacherId, revisedId, { ...review, clientRequestId: randomUUID(), expectedUpdatedAt: await currentVersion(revisedId) })).ok).toBe(true);
+    const sent = { clientRequestId: randomUUID(), expectedUpdatedAt: await currentVersion(revisedId), status: 'sent' as const, sentAt: '2026-10-01T18:20:00+08:00' };
+    const sentReceipt = await service.changeStatus(teacherId, revisedId, sent); expect(sentReceipt.ok).toBe(true);
+    expect((await editor.updateParentFeedbackContent({ teacherId, feedbackId: revisedId, expectedUpdatedAt: await currentVersion(revisedId), source: 'manual-web', changes: { content: '不允许改写' } })).ok).toBe(false);
+    expect((await service.changeStatus(teacherId, revisedId, { clientRequestId: randomUUID(), expectedUpdatedAt: await currentVersion(revisedId), status: 'archived' })).ok).toBe(true);
+    expect(await service.changeStatus(teacherId, revisedId, sent)).toEqual(sentReceipt);
+    const history = await service.history(teacherId, revisedId); expect(history.ok).toBe(true);
     if (!history.ok) return;
     expect(history.value.current.status).toBe('archived');
-    expect(history.value.items).toEqual(expect.arrayContaining([expect.objectContaining({ after: expect.objectContaining({ status: 'sent', content: '再次核对后的正文', sentAt: '2026-10-01T10:20:00.000Z' }) }), expect.objectContaining({ before: expect.objectContaining({ status: 'reviewed', content: '主动复查了计算结果' }), after: expect.objectContaining({ status: 'draft', content: '再次核对后的正文' }) })]));
+    expect(history.value.items).toEqual(expect.arrayContaining([expect.objectContaining({ after: expect.objectContaining({ status: 'sent', content: '再次核对后的正文', sentAt: '2026-10-01T10:20:00.000Z' }) }), expect.objectContaining({ before: null, after: expect.objectContaining({ status: 'draft', content: '再次核对后的正文' }) })]));
   });
 
   it('rejects stale versions, altered receipt payloads, and foreign ownership without new writes', async () => {

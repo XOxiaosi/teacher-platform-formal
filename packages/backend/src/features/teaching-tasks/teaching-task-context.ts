@@ -15,7 +15,7 @@ import type {
   SourceRef,
   TeachingTaskLease,
 } from "./types.js";
-import { memorySourcesCurrent, sourceRefsCurrent } from './teaching-task-sources.js';
+import { memorySourcesCurrent, sourceRefsCurrent as checkSourceRefsCurrent } from './teaching-task-sources.js';
 
 export const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 const LEASE_MS = 60_000;
@@ -70,6 +70,9 @@ export function createTaskContext(
   const cipher = options.cipher ?? createFieldCipherFromEnv();
   const availability = options.runtimeAvailability ?? "unavailable";
   const leaseMs = options.leaseMs ?? LEASE_MS;
+  const sourceAccess = options.sourceAccess;
+  const sourceRefsCurrent = (db: Db, teacherId: string, refs: SourceRef[]) =>
+    checkSourceRefsCurrent(db, teacherId, refs, sourceAccess);
   if (!Number.isInteger(leaseMs) || leaseMs < 1)
     throw new Error("leaseMs 必须为正整数");
   const writable = () =>
@@ -176,9 +179,9 @@ export function createTaskContext(
         leaseExpiresAtTs: { gt: locked.at },
       },
     });
-    if (task?.currentExecutionId && !(await memorySourcesCurrent(tx, lease.teacherId, task.currentExecutionId))) {
+    if (task?.currentExecutionId && !(await memorySourcesCurrent(tx, lease.teacherId, task.currentExecutionId, sourceAccess))) {
       await tx.stepReceipt.updateMany({ where: { teacherId: lease.teacherId, executionId: task.currentExecutionId,
-        stepKey: { contains: ':conversation.memory.search:' } },
+        OR: [{ stepKey: { contains: ':conversation.memory.search:' } }, { stepKey: { contains: ':content.' } }] },
       data: { status: 'invalidated', resultRef: Prisma.DbNull, error: Prisma.DbNull, updatedAtTs: locked.at } });
       await invalidateContext(tx, task.id, lease.teacherId, locked.at);
       return null;
@@ -211,5 +214,5 @@ export function createTaskContext(
   }
 
 
-  return { getClient, cipher, availability, leaseMs, writable, now, lockConversation, lockTask, event, authorized, sourceRefsCurrent, invalidateContext };
+  return { getClient, cipher, availability, leaseMs, sourceAccess, writable, now, lockConversation, lockTask, event, authorized, sourceRefsCurrent, invalidateContext };
 }

@@ -66,7 +66,7 @@ test('desktop serves production assets, preserves API bytes and rejects foreign 
     assert.equal((await request('/', { method: 'HEAD' })).body.length, 0);
     const body = Buffer.from([0, 255, 1, 128]);
     const response = await request('/api/v1/materials?synthetic=true', { method: 'POST', body,
-      headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/octet-stream', 'x-material-type': 'image', 'x-client-request-id': 'synthetic-material', 'x-forwarded-proto': 'https', 'x-teacher-id': 'forged', authorization: 'secret', cookie: 'sessionToken=synthetic' } });
+      headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/octet-stream', 'x-material-type': 'image', 'x-client-request-id': 'synthetic-material', 'x-file-name': encodeURIComponent('合成原件.pdf'), 'x-content-student': 'synthetic-student', 'x-content-folder': 'synthetic-folder', 'x-forwarded-proto': 'https', 'x-teacher-id': 'forged', authorization: 'secret', cookie: 'sessionToken=synthetic' } });
     assert.deepEqual(response.body, body);
     assert.match(response.headers['set-cookie'][0], /sessionToken=synthetic/);
     assert.equal(calls[0].url, '/api/v1/materials?synthetic=true');
@@ -76,6 +76,9 @@ test('desktop serves production assets, preserves API bytes and rejects foreign 
     assert.equal(calls[0].headers.cookie, 'sessionToken=synthetic');
     assert.equal(calls[0].headers['x-material-type'], 'image');
     assert.equal(calls[0].headers['x-client-request-id'], 'synthetic-material');
+    assert.equal(calls[0].headers['x-file-name'], encodeURIComponent('合成原件.pdf'));
+    assert.equal(calls[0].headers['x-content-student'], 'synthetic-student');
+    assert.equal(calls[0].headers['x-content-folder'], 'synthetic-folder');
     for (const headers of [{ host: 'evil.example' }, { origin: 'https://evil.example' }]) assert.equal((await request('/api/v1/students', { method: 'POST', headers })).status, 403);
     assert.equal(calls.length, 1);
   } finally {

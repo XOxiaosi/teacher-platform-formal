@@ -11,6 +11,7 @@ import { memorySourcesCurrent } from '../../features/teaching-tasks/teaching-tas
 import { registerTeachingProposals } from './teaching-proposals.js';
 import { canonicalIntent, intentHash, INTENT_ACTION, jsonArguments, object } from './deferred-intent-format.js';
 import { legacyIntentAction, type DeferredIntentPlan } from './deferred-intent.js';
+import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 
 const invalid = (message: string) => err(validationError(message, 'intentConfirmation'));
 const VERIFIED_COMPLETION_READBACKS = new Set(['lessons.complete.prepare', 'lessons.backfillComplete.prepare',
@@ -27,7 +28,7 @@ function readPlan(value: unknown): DeferredIntentPlan | null {
 
 /** Runs exclusively inside the ordinary confirmation transaction. No model call and no automatic-save path. */
 export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, cipher: FieldCipher | undefined,
-  registry: () => ConfirmableActionRegistry): ConfirmableActionExecutor {
+  registry: () => ConfirmableActionRegistry, sourceAccess?: TeachingSourceAccess): ConfirmableActionExecutor {
   return { async execute(input) {
     if (!cipher) return err(internalError('意图确认所需加密配置不可用'));
     const plan = readPlan(input.parameters);
@@ -44,7 +45,7 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
       role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
     if (!conversation || !task || !execution || !source || source.seq !== plan.sourceSeq || intentHash(decryptFieldValue(cipher, source.content)) !== plan.sourceHash)
       return err(notFound('原意图已变化或任务已失效，请重新确认'));
-    if (!await memorySourcesCurrent(tx, input.teacherId, plan.executionId))
+    if (!await memorySourcesCurrent(tx, input.teacherId, plan.executionId, sourceAccess))
       return invalid('历史记忆来源已删除或更改，请发送新消息重新整理意图');
     // The client is the existing transaction, never a new connection. Original
     // prepare handlers can read current versions and create a child snapshot;

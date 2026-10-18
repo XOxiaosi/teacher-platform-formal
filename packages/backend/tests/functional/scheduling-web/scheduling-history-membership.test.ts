@@ -58,15 +58,14 @@ describe('historical completion and recurring membership', () => {
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId } })).toBe(2);
   });
 
-  it('rejects changed balances, insufficient balances and future courses without partial rows or receipts', async () => {
+  it('rejects changed balances and future courses without partial rows or receipts', async () => {
     const a = await student('校验甲', 3); const b = await student('校验乙', 1);
     const body = { kind: 'save-completed-schedule', schedule: fields([a.id, b.id]), attendance: [
       { studentId: a.id, status: 'attended', deductionUnits: 1, expectedBalance: 3 },
       { studentId: b.id, status: 'attended', deductionUnits: 1, expectedBalance: 2 },
     ] };
     expect((await command({ ...body, clientRequestId: 'history-stale-balance' })).status).toBe(409);
-    expect((await command({ ...body, clientRequestId: 'history-too-much', attendance: [body.attendance[0], { ...body.attendance[1], expectedBalance: 1, deductionUnits: 2 }] })).status).toBe(400);
-    expect((await command({ ...body, clientRequestId: 'history-future', schedule: fields([a.id, b.id], '2099-01-01') })).status).toBe(400);
+    expect((await command({ ...body, clientRequestId: 'history-future', schedule: fields([a.id, b.id], '2099-01-01'), attendance: [body.attendance[0], { ...body.attendance[1], expectedBalance: 1 }] })).status).toBe(400);
     expect(await prisma.schedule.count({ where: { teacherId } })).toBe(0);
     expect(await prisma.lesson.count({ where: { teacherId } })).toBe(0);
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId } })).toBe(0);
@@ -74,9 +73,44 @@ describe('historical completion and recurring membership', () => {
     expect(await prisma.schedulingWebMutationReceipt.count({ where: { teacherId } })).toBe(0);
   });
 
-  it('concurrent saves and a follow-up replay produce exactly one course, receipt and deduction', async () => {
-    const a = await student('并发补录甲');
-    const body = { kind: 'save-completed-schedule', clientRequestId: 'history-concurrent', schedule: fields([a.id]), attendance: [{ studentId: a.id, status: 'attended', deductionUnits: 1, expectedBalance: 10 }] };
+  it('records the full historical deduction below zero and preserves its exact ledger and snapshot on replay', async () => {
+    const a = await student('欠课校验甲', 3); const b = await student('欠课校验乙', 1);
+    const body = { kind: 'save-completed-schedule', clientRequestId: 'history-negative-balance', schedule: fields([a.id, b.id]), attendance: [
+      { studentId: a.id, status: 'attended', deductionUnits: 1, expectedBalance: 3 },
+      { studentId: b.id, status: 'attended', deductionUnits: 2, expectedBalance: 1 },
+    ] };
+    const saved = await command(body); expect(saved.status).toBe(200);
+    expect(saved.body.data.completionRecords).toEqual(expect.arrayContaining([
+      expect.objectContaining({ studentId: a.id, before: 3, after: 2 }),
+      expect.objectContaining({ studentId: b.id, before: 1, after: -1 }),
+    ]));
+    expect(saved.body.data.completionRecords).toHaveLength(2);
+    const entries = await prisma.lessonLedgerEntry.findMany({ where: { teacherId } });
+    expect(entries).toHaveLength(2);
+    expect(entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ studentId: a.id, entryType: 'attendance_deduction', lessonDelta: -1 }),
+      expect.objectContaining({ studentId: b.id, entryType: 'attendance_deduction', lessonDelta: -2 }),
+    ]));
+    const snapshots = await prisma.scheduleCompletionSnapshot.findMany({ where: { teacherId } });
+    expect(snapshots).toHaveLength(2);
+    expect(snapshots).toEqual(expect.arrayContaining([
+      expect.objectContaining({ studentId: a.id, balanceBefore: 3, balanceAfter: 2 }),
+      expect.objectContaining({ studentId: b.id, balanceBefore: 1, balanceAfter: -1 }),
+    ]));
+    expect((await command(body)).status).toBe(200);
+    expect(await prisma.lessonLedgerEntry.findMany({ where: { teacherId } })).toEqual(entries);
+    expect(await prisma.scheduleCompletionSnapshot.findMany({ where: { teacherId } })).toEqual(snapshots);
+    expect(await prisma.schedule.count({ where: { teacherId } })).toBe(1);
+    expect(await prisma.lesson.count({ where: { teacherId } })).toBe(2);
+    expect(await prisma.schedulingWebMutationReceipt.count({ where: { teacherId } })).toBe(1);
+    expect(await prisma.payment.count({ where: { teacherId } })).toBe(2);
+    expect((await request(app).get(`/api/v1/students/${a.id}/balance`).set('Cookie', cookie)).body.data.remaining).toBe(2);
+    expect((await request(app).get(`/api/v1/students/${b.id}/balance`).set('Cookie', cookie)).body.data.remaining).toBe(-1);
+  });
+
+  it('concurrent saves and a follow-up replay produce exactly one course, receipt and deduction below zero', async () => {
+    const a = await student('并发补录甲', 0);
+    const body = { kind: 'save-completed-schedule', clientRequestId: 'history-concurrent', schedule: fields([a.id]), attendance: [{ studentId: a.id, status: 'attended', deductionUnits: 1, expectedBalance: 0 }] };
     const attempts = await Promise.all([command(body), command(body)]);
     expect(attempts.map((item) => item.status)).toContain(200);
     for (const attempt of attempts) expect([200, 409]).toContain(attempt.status);
@@ -84,8 +118,11 @@ describe('historical completion and recurring membership', () => {
     expect(await prisma.schedule.count({ where: { teacherId } })).toBe(1);
     expect(await prisma.lesson.count({ where: { teacherId } })).toBe(1);
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId } })).toBe(1);
+    expect(await prisma.lessonLedgerEntry.findFirstOrThrow({ where: { teacherId } })).toMatchObject({ studentId: a.id, entryType: 'attendance_deduction', lessonDelta: -1 });
+    expect(await prisma.scheduleCompletionSnapshot.count({ where: { teacherId } })).toBe(1);
+    expect(await prisma.scheduleCompletionSnapshot.findFirstOrThrow({ where: { teacherId } })).toMatchObject({ studentId: a.id, balanceBefore: 0, balanceAfter: -1 });
     expect(await prisma.schedulingWebMutationReceipt.count({ where: { teacherId } })).toBe(1);
-    expect((await request(app).get(`/api/v1/students/${a.id}/balance`).set('Cookie', cookie)).body.data.remaining).toBe(9);
+    expect((await request(app).get(`/api/v1/students/${a.id}/balance`).set('Cookie', cookie)).body.data.remaining).toBe(-1);
   });
 
   it('rolls back completion and deduction when final state cannot be read safely', async () => {

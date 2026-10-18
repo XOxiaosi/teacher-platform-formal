@@ -250,6 +250,9 @@ export function deleteTeacherRecord(sourceUrl, teacherId) {
   const owner = quoteLiteral(teacherId);
   const result = psqlQuery(sourceUrl, SHARED_DB, `BEGIN;
     ${budgetDeletionGuardSql(teacherId)}
+    DELETE FROM "TeachingContentGrant" WHERE "ownerTeacherId"=${owner} OR "collaboratorTeacherId"=${owner};
+    DELETE FROM "TeachingContentReceipt" WHERE "teacherId"=${owner};
+    DELETE FROM "TeachingContentDocument" WHERE "teacherId"=${owner};
     DELETE FROM "UserRequirement" WHERE "teacherId" = ${owner};
     DELETE FROM "ProviderUsage" WHERE "teacherId" = ${owner};
     DELETE FROM "ProviderConfig" WHERE "teacherId" = ${owner};

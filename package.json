@@ -29,6 +29,11 @@
     "jsdom": "^27.3.0",
     "typescript": "^6.0.3"
   },
+  "overrides": {
+    "speech-rule-engine": {
+      "@xmldom/xmldom": "0.9.12"
+    }
+  },
   "engines": {
     "node": ">=22.13.0 <23",
     "npm": "10.9.2"

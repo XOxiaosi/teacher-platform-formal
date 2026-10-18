@@ -12,6 +12,14 @@ import { createFieldCipher } from '../../../src/shared/field-encryption/index.js
 import { resolve } from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 
+const AUTOMATIC_DRAFT_WRITES = ['content.save', 'content.update', 'feedback.saveDraft', 'feedback.reviseDraft'];
+function expectOnlyProposalsAndDraftWrites(definitions: Array<{ name: string; sideEffect: string; confirmation?: string }>) {
+  const writes = definitions.filter(tool => tool.sideEffect !== 'read');
+  expect(writes.filter(tool => !tool.name.endsWith('.prepare')).map(tool => tool.name).sort()).toEqual([...AUTOMATIC_DRAFT_WRITES].sort());
+  for (const tool of writes) expect(tool.name.endsWith('.prepare') || AUTOMATIC_DRAFT_WRITES.includes(tool.name)).toBe(true);
+  for (const name of AUTOMATIC_DRAFT_WRITES) expect(definitions.find(tool => tool.name === name)?.confirmation ?? 'none').toBe('none');
+}
+
 function registeredTools() {
   const getClient = vi.fn(async () => { throw new Error('This test must not access a database'); });
   const teacherServiceQueries = { providerUsage: { summary: vi.fn(async () => null) } } as unknown as TeacherServiceQueryDependencies;
@@ -63,10 +71,10 @@ describe('single teaching capability catalogue admission', () => {
       history: [], tools: definitions });
     expect(request.tools.find(tool => tool.name === name)).toMatchObject({ sideEffect: 'create' });
     expect(request.tools.some(tool => tool.name === name.replace('.prepare', ''))).toBe(false);
-    expect(request.tools.filter(tool => tool.name.endsWith('.prepare')).map(tool => tool.name).sort())
+    expect(request.tools.filter(tool => teachingProposalNames().includes(tool.name)).map(tool => tool.name).sort())
       .toEqual(teachingProposalNames().sort());
     expect(request.tools.find(tool => tool.name === 'memos.prepare')).toMatchObject({ sideEffect: 'create' });
-    expect(request.tools.filter(tool => tool.sideEffect !== 'read').every(tool => tool.name.endsWith('.prepare'))).toBe(true);
+    expectOnlyProposalsAndDraftWrites(request.tools);
     expect(getClient).not.toHaveBeenCalled();
   });
 
@@ -78,7 +86,7 @@ describe('single teaching capability catalogue admission', () => {
       '朱翔之前已经上了两次课，请补录完课并核对扣课']) {
       const definitions = safeToolDefinitions({ tools, message, history: [] });
       expect(definitions.map(tool => tool.name).sort()).toEqual(expected);
-      expect(definitions.filter(tool => tool.sideEffect !== 'read').every(tool => tool.name.endsWith('.prepare'))).toBe(true);
+      expectOnlyProposalsAndDraftWrites(definitions);
       for (const direct of ['students.create', 'lessons.complete', 'lessons.backfillComplete', 'payments.create']) {
         expect(definitions.map(tool => tool.name)).not.toContain(direct);
         expect(await tools.execute(direct, {})).toMatchObject({ ok: false });

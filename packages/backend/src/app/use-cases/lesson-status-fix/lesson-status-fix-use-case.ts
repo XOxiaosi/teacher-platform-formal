@@ -140,7 +140,6 @@ export function createLessonStatusFixUseCase(prismaOrOptions: PrismaClient | Les
     const before = toBalance(balance.value);
     const balanceDelta = lessonBilling.billingExempt ? 0 : plannedLedgerEntry?.lessonDelta
       ?? (fromStatus === 'attended' && input.targetStatus === 'absent' && priorDelta >= 0 ? 1 : 0);
-    if (plannedLedgerEntry?.entryType === 'attendance_deduction' && -plannedLedgerEntry.lessonDelta > before.remaining) return err(validationError('课时余额不足，无法恢复为已出勤', 'deductionUnits'));
     return ok({ lesson: lesson.value, fromStatus, toStatus: input.targetStatus, expectedLessonUpdatedAt: lesson.value.updatedAt,
       billingExempt: lessonBilling.billingExempt,
       ...(resolved.value !== undefined ? { deductionUnits: resolved.value } : {}), balanceBefore: before,
@@ -295,7 +294,6 @@ export function createLessonStatusFixUseCase(prismaOrOptions: PrismaClient | Les
           const plannedLedgerEntry = existingLesson.billingExempt ? null : correction;
           const balanceDelta = existingLesson.billingExempt ? 0 : plannedLedgerEntry?.lessonDelta
             ?? (confirmation.fromStatus === 'attended' && confirmation.toStatus === 'absent' && priorDelta >= 0 ? 1 : 0);
-          if (plannedLedgerEntry?.entryType === 'attendance_deduction' && -plannedLedgerEntry.lessonDelta > before.remaining) return err(validationError('课时余额不足，无法恢复为已出勤', 'deductionUnits'));
           return ok({ confirmation, balanceBefore: before, balanceAfter: projectedBalance(before, balanceDelta), plannedLedgerEntry });
         }
         const preview = await previewInTransaction(tx, input);
@@ -350,10 +348,6 @@ export function createLessonStatusFixUseCase(prismaOrOptions: PrismaClient | Les
           deductionUnits = resolved.value;
           const stored = await tx.lessonStatusCorrectionConfirmation.updateMany({ where: { id: confirmation.id, teacherId: input.teacherId, status: 'pending', deductionUnits: null }, data: { deductionUnits } });
           if (stored.count !== 1) return err(versionConflict());
-        }
-        if (!lessonRow.billingExempt && confirmation.fromStatus === 'absent' && confirmation.toStatus === 'attended'
-          && (deductionUnits ?? 0) > balanceBefore.value.remaining) {
-          return err(validationError('课时余额不足，无法恢复为已出勤', 'deductionUnits'));
         }
         const now = await createDatabaseTrustedClock(tx).now(); if (!now.ok) return now;
         const changed = await tx.lesson.updateMany({ where: { id: confirmation.lessonId, teacherId: input.teacherId, status: confirmation.fromStatus, updatedAtTs: confirmation.expectedLessonUpdatedAtTs }, data: { status: confirmation.toStatus, ...(confirmation.toStatus === 'attended' && deductionUnits === 0 ? { billingExempt: true } : {}), updatedAtTs: now.value } });

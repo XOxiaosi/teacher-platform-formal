@@ -52,7 +52,7 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): Fe
       const { prisma } = await resolve();
       try {
         const feedback = await prisma.parentFeedback.findFirst({
-          where: { id: input.feedbackId, teacherId: input.teacherId },
+          where: { id: input.feedbackId, teacherId: input.teacherId, deletedAtTs: null },
         });
 
         if (!feedback) {
@@ -75,6 +75,7 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): Fe
       try {
         const where = {
           teacherId: input.teacherId,
+          deletedAtTs: null,
           ...(input.studentId && { studentId: input.studentId }),
           ...(input.status && { status: input.status }),
         };
@@ -113,11 +114,11 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): Fe
           where: { id: input.feedbackId },
         });
 
-        if (!existing || existing.teacherId !== input.teacherId) {
+        if (!existing || existing.teacherId !== input.teacherId || existing.deletedAtTs) {
           return err(notFound('家长反馈不存在'));
         }
-        if (existing.status === 'sent' || existing.status === 'archived') {
-          return err(validationError('已发送或归档的家长反馈不可编辑内容', 'status'));
+        if (existing.status !== 'draft') {
+          return err(validationError('已核对或已发送版本需要保留，请使用改写为新草稿；归档反馈不可编辑', 'status'));
         }
 
         const now = await trustedClock.now();
@@ -171,7 +172,7 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): Fe
           where: { id: input.feedbackId },
         });
 
-        if (!existing || existing.teacherId !== input.teacherId) {
+        if (!existing || existing.teacherId !== input.teacherId || existing.deletedAtTs) {
           return err(notFound('家长反馈不存在'));
         }
 
@@ -258,7 +259,7 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): Fe
       const { prisma } = await resolve();
       try {
         const feedback = await prisma.parentFeedback.findFirst({
-          where: { id: input.feedbackId, teacherId: input.teacherId },
+          where: { id: input.feedbackId, teacherId: input.teacherId, deletedAtTs: null },
           select: { id: true },
         });
         if (!feedback) {

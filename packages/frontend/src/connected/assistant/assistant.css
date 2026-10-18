@@ -256,6 +256,11 @@ html[data-input-modality="keyboard"] .assistant-task-detail summary > svg { tran
 }
 
 /* In phone landscape the outer toolbar already names the assistant. */
+.assistant-confirmation-text { max-width: 100%; overflow-wrap: anywhere; line-height: 1.7; }
+.assistant-confirmation-text p { margin: .35rem 0; }
+.assistant-confirmation-text-actions { display: flex; gap: 1rem; }
+.assistant-confirmation-text-actions button { border: 0; padding: .1rem 0; background: transparent; color: var(--primary); text-decoration: underline; cursor: pointer; }
+.assistant-confirmation-text-actions button:disabled { opacity: .5; cursor: wait; }
 @media (pointer: coarse) and (max-height: 500px) {
   [data-chat-viewport] .assistant-topbar { display: none; }
   [data-chat-viewport] .assistant-composer textarea { min-height: 32px; }

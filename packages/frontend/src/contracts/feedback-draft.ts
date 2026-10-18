@@ -6,6 +6,7 @@ export interface GenerateFeedbackDraftRequest {
   classSize?: '1v1' | 'small' | 'large';
   parentType?: 'normal' | 'scores' | 'sensitive';
   focus?: 'highlight' | 'problem' | 'cooperation' | 'summary';
+  observationNotes?: string;
 }
 
 export interface FeedbackEvidenceItem {

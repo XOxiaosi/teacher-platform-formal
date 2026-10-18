@@ -4,9 +4,9 @@ import { err, internalError, notFound, ok, validationError, versionConflict, typ
 import { decryptJsonFieldValue, encryptFieldValue, encryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { memorySourcesCurrent } from './teaching-task-sources.js';
 import { taskDto } from './teaching-task-reader.js';
-import type { RuntimeAvailability, TaskError, TeachingTaskLease, TeachingTaskService } from './types.js';
+import type { RuntimeAvailability, TaskError, TeachingTaskLease, TeachingTaskService, TeachingSourceAccess } from './types.js';
 
-type Options = { getClient: () => Promise<PrismaClient>; cipher?: FieldCipher; availability: RuntimeAvailability; leaseMs: number };
+type Options = { getClient: () => Promise<PrismaClient>; cipher?: FieldCipher; availability: RuntimeAvailability; leaseMs: number; sourceAccess?: TeachingSourceAccess };
 type Locked = { task: TaskRuntime; at: Date; uncertain: boolean };
 class TaskFailure extends Error {
   constructor(readonly detail: CommonError) { super(detail.message); }
@@ -18,7 +18,7 @@ class MemorySourceFailure extends TaskFailure {
 }
 const conflict = (field: string): never => { throw new TaskFailure({ ...versionConflict(), field }); };
 
-async function lockOwned(tx: Prisma.TransactionClient, input: { taskId: string; teacherId: string }): Promise<Locked> {
+async function lockOwned(tx: Prisma.TransactionClient, input: { taskId: string; teacherId: string }, sourceAccess?: TeachingSourceAccess): Promise<Locked> {
   const target = await tx.taskRuntime.findFirst({ where: { id: input.taskId, teacherId: input.teacherId } });
   if (!target) throw new TaskFailure(notFound('教学任务不存在'));
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "Conversation" WHERE id = ${target.conversationId} AND "teacherId" = ${input.teacherId} FOR UPDATE`);
@@ -30,7 +30,7 @@ async function lockOwned(tx: Prisma.TransactionClient, input: { taskId: string; 
   if (!conversation) conflict('conversationId');
   const task = await tx.taskRuntime.findFirst({ where: { id: input.taskId, teacherId: input.teacherId, conversationId: target.conversationId } });
   if (!task) throw new TaskFailure(notFound('教学任务不存在'));
-  if (task.currentExecutionId && !(await memorySourcesCurrent(tx, input.teacherId, task.currentExecutionId))) {
+  if (task.currentExecutionId && !(await memorySourcesCurrent(tx, input.teacherId, task.currentExecutionId, sourceAccess))) {
     throw new MemorySourceFailure(task, at);
   }
   const uncertain = await tx.stepReceipt.count({ where: { taskId: task.id, teacherId: input.teacherId, status: 'uncertain' } }) > 0;
@@ -64,7 +64,7 @@ function budgetDisplayError(error: TaskError): TaskError | null {
   return message ? { code: error.code, message, retryable: false } : null;
 }
 
-export function createTeachingTaskLeaseMethods({ getClient, cipher, availability, leaseMs }: Options):
+export function createTeachingTaskLeaseMethods({ getClient, cipher, availability, leaseMs, sourceAccess }: Options):
   Pick<TeachingTaskService, 'claim' | 'heartbeat' | 'resume' | 'finish' | 'recoverInterrupted'> {
   const encrypted = (value: unknown) => encryptJsonFieldValue(cipher, value) as Prisma.InputJsonValue;
   async function run<T>(action: (tx: Prisma.TransactionClient) => Promise<T>): Promise<Result<T, CommonError>> {
@@ -85,7 +85,7 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
             } });
             if (changed.count !== 1) return;
             await tx.stepReceipt.updateMany({ where: { teacherId: task.teacherId, executionId: task.currentExecutionId!,
-              stepKey: { contains: ':conversation.memory.search:' } },
+              OR: [{ stepKey: { contains: ':conversation.memory.search:' } }, { stepKey: { contains: ':content.' } }] },
             data: { status: 'invalidated', resultRef: Prisma.DbNull, error: Prisma.DbNull, updatedAtTs: error.at } });
             await tx.agentExecution.updateMany({ where: { id: task.currentExecutionId!, teacherId: task.teacherId }, data: {
               status: 'failed', error: encrypted({ code: 'MEMORY_SOURCE_CHANGED', message: error.detail.message, retryable: false }),
@@ -115,7 +115,7 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
   return {
     recoverInterrupted(input) {
       return run(async tx => {
-        const { task, at } = await lockOwned(tx, input);
+        const { task, at } = await lockOwned(tx, input, sourceAccess);
         const expired = task.status === 'running' && task.leaseExpiresAtTs && task.leaseExpiresAtTs <= at;
         if (task.status !== 'queued' && !expired) return null;
         const unsettled = await tx.stepReceipt.count({ where: { taskId: task.id, teacherId: task.teacherId,
@@ -155,7 +155,7 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
     },
     claim(input) {
       return run(async (tx) => {
-        const locked = await lockOwned(tx, input);
+        const locked = await lockOwned(tx, input, sourceAccess);
         const { task, at, uncertain } = locked;
         if (availability === 'unavailable') return { task: taskDto(task, cipher, availability, uncertain), unavailable: true as const };
         if (uncertain) conflict('stepStatus');
@@ -190,7 +190,7 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
     },
     heartbeat(input) {
       return run(async (tx) => {
-        const locked = await lockOwned(tx, input);
+        const locked = await lockOwned(tx, input, sourceAccess);
         assertLease(locked, input);
         const updated = await tx.taskRuntime.update({ where: { id: locked.task.id }, data: {
           leaseExpiresAtTs: new Date(locked.at.getTime() + leaseMs), updatedAtTs: locked.at,
@@ -201,7 +201,7 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
     resume(input) {
       if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 0) return Promise.resolve(err(validationError('expectedVersion 必须是非负整数', 'expectedVersion')));
       return run(async (tx) => {
-        const { task, at, uncertain } = await lockOwned(tx, input);
+        const { task, at, uncertain } = await lockOwned(tx, input, sourceAccess);
         await assertExecution(tx, task, input.executionId);
         if (task.resumeFromVersion === input.expectedVersion && task.resumeExecutionId === input.executionId) {
           return { task: taskDto(task, cipher, availability, uncertain), replayed: true };
@@ -229,7 +229,7 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
       if (input.reply !== undefined && (typeof input.reply !== 'string' || !input.reply.trim())) return Promise.resolve(err(validationError('回复不能为空', 'reply')));
       if (input.error && (typeof input.error.code !== 'string' || typeof input.error.message !== 'string' || typeof input.error.retryable !== 'boolean')) return Promise.resolve(err(validationError('错误回执无效', 'error')));
       return run(async (tx) => {
-        const locked = await lockOwned(tx, input);
+        const locked = await lockOwned(tx, input, sourceAccess);
         assertLease(locked, input);
         const { task, at, uncertain } = locked;
         await assertExecution(tx, task, input.executionId);

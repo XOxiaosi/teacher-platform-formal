@@ -356,7 +356,7 @@ describe('lessonService.updateLessonStatus', () => {
     expect(revisionAfter.ledgerRevision).toBe(revisionBefore.ledgerRevision + 1);
   });
 
-  it('余额不足时 pending -> attended 被拒绝且课次保持 pending', async () => {
+  it('余额不足仍可登记真实出勤并保留并发流水版本', async () => {
     const student = await createTestStudent('无余额学生');
     const schedule = await createTestSchedule(student.id);
     const created = await service.createLesson({
@@ -367,13 +367,13 @@ describe('lessonService.updateLessonStatus', () => {
 
     const result = await service.updateLessonStatus({ lessonId: created.value.id, targetStatus: 'attended' });
 
-    expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+    expect(result).toMatchObject({ ok: true, value: { status: 'attended' } });
     const [persisted, revisionAfter] = await Promise.all([
       prisma.lesson.findUniqueOrThrow({ where: { id: created.value.id } }),
       prisma.student.findUniqueOrThrow({ where: { id: student.id }, select: { ledgerRevision: true } }),
     ]);
-    expect(persisted.status).toBe('pending');
-    expect(revisionAfter.ledgerRevision).toBe(revisionBefore.ledgerRevision);
+    expect(persisted.status).toBe('attended');
+    expect(revisionAfter.ledgerRevision).toBe(revisionBefore.ledgerRevision + 1);
   });
 
   it('没有注入余额保护时 pending -> attended fail closed', async () => {

@@ -361,6 +361,7 @@ export function createTeachingTaskService(options: CreateTeachingTaskServiceOpti
       cipher,
       availability,
       leaseMs,
+      sourceAccess: options.sourceAccess,
     }),
   };
 }

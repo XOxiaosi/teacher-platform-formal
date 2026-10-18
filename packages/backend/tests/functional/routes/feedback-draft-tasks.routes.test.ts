@@ -9,7 +9,7 @@ import { createFeedbackRouter } from '../../../src/app/routes/feedback.routes.js
 function dependencies(): FeedbackGenerateRouteDependencies {
   return {
     feedbackService: { createFeedback: vi.fn(), getFeedback: vi.fn(), listFeedbacks: vi.fn(), updateFeedbackContent: vi.fn(), updateFeedbackStatus: vi.fn(), getFeedbackSnapshot: vi.fn() },
-    feedbackDraftTasks: { create: vi.fn(), list: vi.fn(), get: vi.fn(), retry: vi.fn(), updateDraft: vi.fn() },
+    feedbackDraftTasks: { savePrepared: vi.fn(), create: vi.fn(), list: vi.fn(), get: vi.fn(), retry: vi.fn(), updateDraft: vi.fn() },
   };
 }
 
@@ -28,12 +28,12 @@ const task = { id: 'task-1', studentId: 'student-1', status: 'succeeded', versio
   request: {}, draft: { title: '标题', content: '正文' }, generation: null, error: null, savedFeedbackId: null, createdAt: new Date(), updatedAt: new Date() };
 
 describe('feedback draft task HTTP routes', () => {
-  it('requires explicit saving for new AI drafts even from an old client requesting auto-save', async () => {
+  it('automatically saves new AI feedback drafts without changing review or sending status', async () => {
     const deps = dependencies();
     (deps.feedbackDraftTasks.create as ReturnType<typeof vi.fn>).mockResolvedValue(ok({ task, replayed: false }));
     const body = { clientRequestId: 'auto-route', studentId: 'student-1', autoSave: true };
     expect((await invoke(deps, '/feedback/draft-tasks', 'post', { teacherId: 'teacher-a', body })).statusCode).toBe(201);
-    expect(deps.feedbackDraftTasks.create).toHaveBeenCalledWith(expect.objectContaining({ teacherId: 'teacher-a', autoSave: false }));
+    expect(deps.feedbackDraftTasks.create).toHaveBeenCalledWith(expect.objectContaining({ teacherId: 'teacher-a', autoSave: true }));
     expect((await invoke(deps, '/feedback/draft-tasks', 'post', { teacherId: 'teacher-a', body: { ...body, autoSave: 'true' } })).statusCode).toBe(400);
     expect(deps.feedbackDraftTasks.create).toHaveBeenCalledTimes(1);
   });

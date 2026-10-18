@@ -37,7 +37,7 @@ async function createFixture(teacherId = TEACHER_A) {
   return prisma.parentFeedback.create({
     data: {
       teacherId, studentId: student.id, title: '原反馈', content: '原内容',
-      status: 'reviewed', channel: 'wechat', parentName: '学生家长',
+      status: 'draft', channel: 'wechat', parentName: '学生家长',
       sentAtTs: new Date('2029-12-01T00:00:00.000Z'), updatedAtTs: BASE_TOKEN,
     },
   });
@@ -61,7 +61,7 @@ describe('ParentFeedbackContentEditor owner CAS', () => {
     expect(legacy.updateFeedbackStatus).toBeTypeOf('function');
   });
 
-  it('正文变化后把已核对反馈退回草稿并保留身份关系和渠道字段', async () => {
+  it('草稿修改后保留身份关系和渠道字段', async () => {
     const feedback = await createFixture();
     const clock = trustedClock();
     const result = await requireFactory()({ prisma, trustedClock: clock }).updateParentFeedbackContent({
@@ -81,7 +81,7 @@ describe('ParentFeedbackContentEditor owner CAS', () => {
     expect(await prisma.changeLog.count({ where: { targetId: feedback.id } })).toBe(0);
   });
 
-  it.each(['sent', 'archived'])('%s 后拒绝 content editor 修改，避免出站审核投影过期', async (status) => {
+  it.each(['reviewed', 'sent', 'archived'])('%s 后拒绝旧 content editor 原地修改，保留已核对与出站版本', async (status) => {
     const feedback = await createFixture();
     await prisma.parentFeedback.update({ where: { id: feedback.id }, data: { status } });
     const current = await prisma.parentFeedback.findUniqueOrThrow({ where: { id: feedback.id } });

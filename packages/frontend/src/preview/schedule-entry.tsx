@@ -24,7 +24,7 @@ export function completionAttendance(data: DemoData, schedule: Schedule, choices
     const student = data.students.find((item) => item.id === studentId);
     const choice = choices[studentId] ?? defaultCompletionChoice();
     const units = choice.status === 'absent' ? 0 : Number(choice.units);
-    if (!student || (choice.status === 'attended' && !/^\d+$/.test(choice.units)) || !Number.isSafeInteger(units) || units < 0 || units > 2_147_483_647 || units > student.balance) return null;
+    if (!student || (choice.status === 'attended' && !/^\d+$/.test(choice.units)) || !Number.isSafeInteger(units) || units < 0 || units > 2_147_483_647) return null;
     result.push({ studentId, status: choice.status, deductionUnits: units, expectedBalance: student.balance });
   }
   return result.length ? result : null;
@@ -44,7 +44,7 @@ export function HistoricalAttendance({ data, schedule, choices, onChange }: {
         <label>出勤<select aria-label={`${student?.name}出勤`} value={choice.status} onChange={(event) => onChange(id, { ...choice, status: event.target.value as CompletionChoice['status'] })}><option value="attended">已出勤</option><option value="absent">缺勤（不扣课）</option></select></label>
         <label>本次扣课次数<input aria-label={`${student?.name}本次扣课次数`} type="number" min="0" max="2147483647" step="1" value={choice.status === 'absent' ? '0' : choice.units} disabled={choice.status === 'absent'} onChange={(event) => onChange(id, { ...choice, units: event.target.value })} /></label>
         <p>{student && valid ? `调整前 ${student.balance} 次 → 本次 -${units} 次 → 保存后 ${student.balance - units} 次` : '请填写有效的扣课次数'}</p>
-        {student && valid && units > student.balance && <p role="alert">余额不足，请修改扣课次数。</p>}
+        {student && valid && units > student.balance && <p>保存后将欠 {units - student.balance} 次课时，可继续登记。</p>}
       </div>;
     })}
   </fieldset>;

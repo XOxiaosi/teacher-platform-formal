@@ -5,6 +5,7 @@ import { createFieldCipherFromEnv, decryptJsonFieldValue, encryptJsonFieldValue,
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { resolveFeedbackEvidence } from './feedback-evidence-resolver.js';
 import { createFeedbackWriter } from './create-feedback.js';
+import { writeFeedbackRevision } from './feedback-revision-writer.js';
 import type { CreateFeedbackDraftTaskInput, FeedbackDraftContextExecutor, FeedbackDraftGeneration, FeedbackDraftGeneratorExecutor, FeedbackDraftTaskData, FeedbackDraftTaskService, FeedbackDraftTaskStatus } from './types.js';
 
 type Client = PrismaClient | Prisma.TransactionClient;
@@ -12,13 +13,16 @@ type StoredRequest = Omit<CreateFeedbackDraftTaskInput, 'teacherId'> & {
   initialEvidence?: FeedbackDraftGeneration['evidence'];
   windowStart?: string;
   windowEnd?: string;
+  revisionOfFeedbackId?: string;
+  expectedUpdatedAt?: string;
+  newVersion?: boolean;
 };
 
 type TaskRow = {
   id: string; teacherId: string; studentId: string; clientRequestId: string; requestFingerprint: string;
   status: string; version: number; attemptCount: number; retryable: boolean; requestCiphertext: string;
   draftCiphertext: string | null; generationCiphertext: string | null; errorCiphertext: string | null;
-  savedFeedbackId: string | null; createdAtTs: Date; updatedAtTs: Date;
+  savedFeedbackId: string | null; resultFeedbackId?: string | null; createdAtTs: Date; updatedAtTs: Date;
 };
 const RUNNING_LEASE_MS = 5 * 60 * 1000;
 
@@ -52,10 +56,11 @@ export function createFeedbackDraftTaskService(options: {
   cipher?: FieldCipher;
   context: FeedbackDraftContextExecutor;
   generator: FeedbackDraftGeneratorExecutor;
+  writeGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
 }): FeedbackDraftTaskService {
   const getClient = options.getClient ?? (async () => options.prisma);
   const cipher = options.cipher ?? createFieldCipherFromEnv();
-  const saveFeedback = createFeedbackWriter({ prisma: options.prisma, getClient, cipher });
+  const saveFeedback = createFeedbackWriter({ prisma: options.prisma, getClient, cipher, writeGuard: options.writeGuard });
 
   function decode<T>(value: string | null): T | null {
     if (!value) return null;
@@ -66,11 +71,11 @@ export function createFeedbackDraftTaskService(options: {
     const request = decode<StoredRequest>(row.requestCiphertext) ?? {} as StoredRequest;
     // Completion polling needs only a receipt. Never reopen saved internal
     // payloads, which can contain source material deleted after generation.
-    if (row.savedFeedbackId && request.autoSave) return {
+    if ((row.savedFeedbackId || row.resultFeedbackId) && request.autoSave) return {
       id: row.id, studentId: row.studentId, status: 'saved', version: row.version,
       attemptCount: row.attemptCount, retryable: false, request: { studentId: row.studentId, autoSave: true },
       draft: { title: '', content: '' }, generation: null, error: null,
-      savedFeedbackId: row.savedFeedbackId, createdAt: row.createdAtTs, updatedAt: row.updatedAtTs,
+      savedFeedbackId: row.savedFeedbackId || row.resultFeedbackId!, createdAt: row.createdAtTs, updatedAt: row.updatedAtTs,
     };
     const draft = decode<{ title: string; content: string }>(row.draftCiphertext) ?? { title: request.title ?? '', content: request.content ?? '' };
     const generation = decode<FeedbackDraftGeneration>(row.generationCiphertext);
@@ -96,19 +101,26 @@ export function createFeedbackDraftTaskService(options: {
   async function saveGeneratedTask(client: Client, task: TaskRow): Promise<FeedbackDraftTaskData> {
     if (task.status !== 'succeeded' || !decode<StoredRequest>(task.requestCiphertext)?.autoSave) return dto(task);
     const draft = dto(task).draft;
+    const storedRequest = decode<StoredRequest>(task.requestCiphertext)!;
     let problem: CommonError | undefined;
     try {
-      const result = await saveFeedback({ teacherId: task.teacherId, studentId: task.studentId,
+      const request = decode<StoredRequest>(task.requestCiphertext)!;
+      const result = request.revisionOfFeedbackId
+        ? await writeFeedbackRevision({ prisma: await getClient(), cipher, teacherId: task.teacherId,
+          taskId: task.id, taskVersion: task.version, feedbackId: request.revisionOfFeedbackId,
+          expectedUpdatedAt: request.expectedUpdatedAt!, title: draft.title, content: draft.content, newVersion: request.newVersion, writeGuard: options.writeGuard })
+        : await saveFeedback({ teacherId: task.teacherId, studentId: task.studentId,
         title: draft.title, content: draft.content, generationTaskId: task.id,
         generationTaskVersion: task.version, clientRequestId: `feedback-draft:${task.id}` });
       if (!result.ok) problem = result.error;
     } catch { problem = internalError('保存服务暂不可用'); }
     if (problem) {
+      const evidenceChanged = !storedRequest.revisionOfFeedbackId && problem.code === 'VERSION_CONFLICT';
       const now = await taskUpdatedAt(client);
       if (now) await client.feedbackDraftTask.updateMany({
         where: { id: task.id, teacherId: task.teacherId, status: 'succeeded', version: task.version, savedFeedbackId: null },
-        data: { retryable: true, errorCiphertext: encryptJsonFieldValue(cipher, {
-          code: 'AUTOSAVE_FAILED', message: `反馈已生成，但自动保存未完成：${problem.message}。正文已保留，可重试保存。`,
+        data: { ...(evidenceChanged ? { status: 'evidence_changed' } : {}), retryable: !evidenceChanged, errorCiphertext: encryptJsonFieldValue(cipher, {
+          code: evidenceChanged ? 'EVIDENCE_CHANGED' : 'AUTOSAVE_FAILED', message: evidenceChanged ? '生成依据已变化，旧正文已保留供查看，请重新读取事实后成稿。' : `反馈已生成，但自动保存未完成：${problem.message}。正文已保留，可重试保存。`,
         }), version: { increment: 1 }, updatedAtTs: now },
       });
     }
@@ -219,7 +231,7 @@ export function createFeedbackDraftTaskService(options: {
         ? await client.feedbackDraftAttempt.findFirst({ where: { taskId: task.id }, orderBy: { createdAtTs: 'asc' }, select: { id: true } })
         : attempt;
       const generated = await options.generator.execute({ teacherId, studentId: task.studentId, ...evidenceSelection,
-        tone: request.tone, classSize: request.classSize, parentType: request.parentType, focus: request.focus,
+        tone: request.tone, classSize: request.classSize, parentType: request.parentType, focus: request.focus, observationNotes: request.observationNotes,
         runtime: { taskId: task.id, executionId: firstAttempt?.id ?? attempt.id, contextEpoch: 0,
           ...(task.attemptCount > 1 ? { resume: true } : {}) } });
       if (!generated.ok) return await finishFailure(client, task, runVersion, attempt.id, generated.error);
@@ -257,6 +269,37 @@ export function createFeedbackDraftTaskService(options: {
   }
 
   return {
+    async savePrepared(input) {
+      if (!input.clientRequestId?.trim() || input.clientRequestId.length > 128 || !input.title.trim() || !input.content.trim()) return err(validationError('请求编号、标题和正文不能为空'));
+      const client = await getClient();
+      const { generation, teacherId, evidenceChanged: alreadyChanged, ...raw } = input;
+      const request: StoredRequest = { ...raw, autoSave: true };
+      const hash = fingerprint(request);
+      try {
+        const prepared = await client.$transaction(async tx => {
+          await options.writeGuard?.(tx);
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`feedback-draft:${teacherId}:${input.clientRequestId}`}))`;
+          const existing = await tx.feedbackDraftTask.findUnique({ where: { teacherId_clientRequestId: { teacherId, clientRequestId: input.clientRequestId } } });
+          if (existing) return { task: existing, replayed: true };
+          if (!await tx.student.findFirst({ where: { id: input.studentId, teacherId }, select: { id: true } })) return null;
+          const now = await databaseNow(tx);
+          if (!now) throw new Error('TRUSTED_TIME_UNAVAILABLE');
+          const admitted = input.revisionOfFeedbackId ? null : await resolveFeedbackEvidence({ client: tx, teacherId,
+            studentId: input.studentId, references: generation.evidence, cipher, lock: true });
+          const changed = alreadyChanged || admitted?.ok === false;
+          const task = await tx.feedbackDraftTask.create({ data: { teacherId, studentId: input.studentId,
+            clientRequestId: input.clientRequestId, requestFingerprint: hash, status: changed ? 'evidence_changed' : 'succeeded', attemptCount: 0,
+            ...(changed ? { errorCiphertext: encryptJsonFieldValue(cipher, { code: 'EVIDENCE_CHANGED', message: '生成依据已变化，旧正文已保留供查看；请重新读取事实后成稿。' }) } : {}),
+            requestCiphertext: encryptJsonFieldValue(cipher, request), draftCiphertext: encryptJsonFieldValue(cipher, { title: input.title, content: input.content }),
+            generationCiphertext: encryptJsonFieldValue(cipher, generation), createdAtTs: now, updatedAtTs: now } });
+          return { task, replayed: false };
+        });
+        if (!prepared) return err(notFound('学生不存在'));
+        if (prepared.task.requestFingerprint !== hash) return err(versionConflict());
+        return ok({ task: await saveGeneratedTask(client, prepared.task), replayed: prepared.replayed });
+      } catch { return err(internalError('反馈正文暂未保存；请保留当前生成正文并重试'));
+      }
+    },
     async create(input) {
       const client = await getClient();
       if (!input.clientRequestId?.trim() || input.clientRequestId.length > 128) return err(validationError('clientRequestId 必填且不超过 128 个字符', 'clientRequestId'));
@@ -298,7 +341,7 @@ export function createFeedbackDraftTaskService(options: {
     },
     async list(input) {
       const client = await getClient();
-      const items = await client.feedbackDraftTask.findMany({ where: { teacherId: input.teacherId, savedFeedbackId: null, ...(input.studentId ? { studentId: input.studentId } : {}) }, orderBy: { updatedAtTs: 'desc' } });
+      const items = await client.feedbackDraftTask.findMany({ where: { teacherId: input.teacherId, savedFeedbackId: null, resultFeedbackId: null, ...(input.studentId ? { studentId: input.studentId } : {}) }, orderBy: { updatedAtTs: 'desc' } });
       return ok({ items: (await Promise.all(items.map(row => reconcileStaleRunning(client, row as TaskRow)))).map(dto) });
     },
     async get(input) {
@@ -317,7 +360,7 @@ export function createFeedbackDraftTaskService(options: {
       if (!task) return err(notFound('反馈草稿任务不存在'));
       task = await reconcileStaleRunning(client, task);
       if (decode<StoredRequest>(task.requestCiphertext)?.autoSave) {
-        if (task.savedFeedbackId) return ok({ task: dto(task), replayed: true });
+        if (task.savedFeedbackId || task.resultFeedbackId) return ok({ task: dto(task), replayed: true });
         if (task.status === 'succeeded') {
           if (task.version !== input.expectedVersion) return err(versionConflict());
           // Persistence retries never create a model attempt or call the provider.

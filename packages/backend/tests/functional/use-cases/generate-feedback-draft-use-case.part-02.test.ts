@@ -134,10 +134,13 @@ describe("generate-feedback-draft use-case", () => {
     expect(result.ok).toBe(true);
 
     const userContent = vi.mocked(runtimeDriver.run).mock.calls[0][0].message;
-    expect(userContent).toContain('该生近期历史反馈（避免雷同）');
-    expect(userContent).not.toContain('上次函数反馈');
-    expect(userContent).not.toContain('上上次几何反馈');
-    expect(userContent).not.toContain('几何证明步骤需加强');
+    expect(userContent).toContain('该生近期历史反馈（仅沟通背景和避免雷同，不是本次课堂事实）');
+    const [facts, history] = userContent.split('该生近期历史反馈');
+    expect(facts).not.toContain('上次函数反馈');
+    expect(facts).not.toContain('上上次几何反馈');
+    expect(facts).not.toContain('几何证明步骤需加强');
+    expect(history).toContain('上次函数反馈');
+    expect(history).toContain('上上次几何反馈');
   });
 
 
@@ -163,7 +166,7 @@ describe("generate-feedback-draft use-case", () => {
     expect(result.ok).toBe(true);
     const userContent = vi.mocked(runtimeDriver.run).mock.calls[0][0].message;
     // 匹配"该生近期历史反馈（避免雷同）："之后紧跟的是"无"
-    const match = userContent.match(/该生近期历史反馈（避免雷同）：\s*\n(\S+)/);
+    const match = userContent.match(/该生近期历史反馈（仅沟通背景和避免雷同，不是本次课堂事实）：\s*\n(\S+)/);
     expect(match).toBeTruthy();
     expect(match![1]).toBe('无');
   });
@@ -218,9 +221,13 @@ describe("generate-feedback-draft use-case", () => {
     expect(result.ok).toBe(true);
     const userContent = vi.mocked(runtimeDriver.run).mock.calls[0][0].message;
     // 3 条有效都在
-    expect(userContent).not.toContain('最新一条');
-    expect(userContent).not.toContain('第二条');
-    expect(userContent).not.toContain('第三条');
+    const [facts, history] = userContent.split('该生近期历史反馈');
+    expect(facts).not.toContain('最新一条');
+    expect(facts).not.toContain('第二条');
+    expect(facts).not.toContain('第三条');
+    expect(history).toContain('最新一条');
+    expect(history).toContain('第二条');
+    expect(history).toContain('第三条');
     // 归档的不在
     expect(userContent).not.toContain('归档的');
     // 第 4 条有效（take 3 截断）不在

@@ -23,6 +23,24 @@ const ALLOWED_FOCUSES: ReadonlySet<string> = new Set(['highlight', 'problem', 'c
 export function createFeedbackRouter(dependencies: FeedbackGenerateRouteDependencies): Router {
   const router = Router();
   if (dependencies.feedbackLifecycle) router.use(createFeedbackLifecycleRouter(dependencies.feedbackLifecycle));
+  router.post('/feedback/:feedbackId/delete', async (req, res) => {
+    const teacher = getTeacherId(req); if (!teacher.ok) return void sendTeacherError(res, teacher.error);
+    const body = isPlainObject(req.body) ? req.body : {};
+    if (!dependencies.feedbackV2) return void sendTeacherError(res, validationError('反馈管理暂未连接'));
+    if (Object.keys(body).some(key => !['clientRequestId', 'expectedUpdatedAt'].includes(key))
+      || typeof body.clientRequestId !== 'string' || typeof body.expectedUpdatedAt !== 'string') return void sendTeacherError(res, validationError('删除请求参数不完整'));
+    sendResult(res, await dependencies.feedbackV2.deleteDraft(teacher.value, req.params.feedbackId, { clientRequestId: body.clientRequestId, expectedUpdatedAt: body.expectedUpdatedAt }));
+  });
+  router.post('/feedback/:feedbackId/revise', async (req, res) => {
+    const teacher = getTeacherId(req); if (!teacher.ok) return void sendTeacherError(res, teacher.error);
+    const body = isPlainObject(req.body) ? req.body : {};
+    if (!dependencies.feedbackV2) return void sendTeacherError(res, validationError('反馈管理暂未连接'));
+    if (Object.keys(body).some(key => !['clientRequestId', 'expectedUpdatedAt', 'title', 'content', 'newVersion'].includes(key))
+      || typeof body.clientRequestId !== 'string' || typeof body.expectedUpdatedAt !== 'string'
+      || typeof body.title !== 'string' || typeof body.content !== 'string' || body.newVersion !== undefined && typeof body.newVersion !== 'boolean') return void sendTeacherError(res, validationError('反馈修改参数不完整'));
+    sendResult(res, await dependencies.feedbackV2.reviseDraft({ teacherId: teacher.value, feedbackId: req.params.feedbackId,
+      clientRequestId: body.clientRequestId, expectedUpdatedAt: body.expectedUpdatedAt, title: body.title, content: body.content, newVersion: body.newVersion as boolean | undefined }));
+  });
 
   // 创建家长反馈（可带 evidence 快照）
   router.post('/feedback', async (req, res) => {
@@ -101,9 +119,8 @@ export function createFeedbackRouter(dependencies: FeedbackGenerateRouteDependen
   router.post('/feedback/draft-tasks', async (req, res) => {
     const teacher = getTeacherId(req); if (!teacher.ok) return void sendTeacherError(res, teacher.error);
     const parsed = parseDraftTaskBody(req.body, true); if (!parsed.ok) return void sendTeacherError(res, parsed.error);
-    // New AI drafts always wait for the teacher's explicit save. Persisted
-    // historical tasks keep their recovery semantics in get/retry.
-    sendResult(res, await dependencies.feedbackDraftTasks.create({ teacherId: teacher.value, ...parsed.value, autoSave: false }), 201);
+    // Feedback 2.0 automatically saves generated text as a draft; review/send remain manual.
+    sendResult(res, await dependencies.feedbackDraftTasks.create({ teacherId: teacher.value, ...parsed.value, autoSave: true }), 201);
   });
   router.get('/feedback/draft-tasks', async (req, res) => {
     const teacher = getTeacherId(req); if (!teacher.ok) return void sendTeacherError(res, teacher.error);
@@ -134,6 +151,10 @@ export function createFeedbackRouter(dependencies: FeedbackGenerateRouteDependen
       expectedVersion: Number(body.expectedVersion), title: body.title, content: body.content }), 200);
   });
 
+  router.get('/feedback/:feedbackId', async (req, res) => {
+    const teacher = getTeacherId(req); if (!teacher.ok) return void sendTeacherError(res, teacher.error);
+    sendResult(res, await dependencies.feedbackService.getFeedback({ teacherId: teacher.value, feedbackId: req.params.feedbackId }));
+  });
   return router;
 }
 
@@ -231,10 +252,12 @@ function parseCreateFeedbackBody(body: unknown): Result<
 function parseDraftTaskBody(body: unknown, requireRequestId: boolean): Result<{
   clientRequestId: string; studentId: string; lessonIds?: string[]; recordIds?: string[]; autoSave?: boolean;
   tone?: FeedbackDraftTone; classSize?: FeedbackClassSize; parentType?: FeedbackParentType; focus?: FeedbackFocus; title?: string; content?: string;
+  observationNotes?: string;
 }, CommonError> {
   const parsed = parseBody(body, { requireLessonIds: true }); if (!parsed.ok) return parsed;
   const record = isPlainObject(body) ? body : {};
   const clientRequestId = record.clientRequestId;
+  if (record.observationNotes !== undefined && (typeof record.observationNotes !== 'string' || record.observationNotes.length > 1000)) return { ok: false, error: validationError('观察方向须为不超过1000字的文本', 'observationNotes') };
   if (record.autoSave !== undefined && typeof record.autoSave !== 'boolean') {
     return { ok: false, error: validationError('autoSave 必须是布尔值', 'autoSave') };
   }
@@ -246,7 +269,8 @@ function parseDraftTaskBody(body: unknown, requireRequestId: boolean): Result<{
   }
   return { ok: true, value: { ...parsed.value, clientRequestId: typeof clientRequestId === 'string' ? clientRequestId.trim() : '',
     ...(typeof record.autoSave === 'boolean' ? { autoSave: record.autoSave } : {}),
-    title: typeof record.title === 'string' ? record.title : undefined, content: typeof record.content === 'string' ? record.content : undefined } };
+    title: typeof record.title === 'string' ? record.title : undefined, content: typeof record.content === 'string' ? record.content : undefined,
+    observationNotes: typeof record.observationNotes === 'string' ? record.observationNotes : undefined } };
 }
 
 function parseListFeedbackQuery(query: unknown): Result<

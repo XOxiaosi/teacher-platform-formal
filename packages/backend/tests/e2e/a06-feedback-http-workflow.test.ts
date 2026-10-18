@@ -84,7 +84,7 @@ afterAll(async () => {
 });
 
 describe('A06 反馈正式认证 HTTP 合成闭环', () => {
-  it('认证登录 → 生成待核对草稿 → 明确保存 → 幂等重放 → 读取依据快照', async () => {
+  it('认证登录 → 自动保存待核对草稿 → 同稿手改 → 幂等重放 → 读取依据快照', async () => {
     const email = `a06-http-${randomBytes(6).toString('hex')}@example.com`;
     const accepted = await acceptInvitation(app, prisma, {
       email,
@@ -146,46 +146,55 @@ describe('A06 反馈正式认证 HTTP 合成闭环', () => {
     expect(generated.body.data.task.error).toBeNull();
     expect(generated.body.data).toMatchObject({ replayed: false, task: {
       studentId,
-      status: 'succeeded',
-      draft: { title: '本次课堂的主动验算' },
-      generation: { lessonIds: [lesson.id] },
+      status: 'saved',
+      savedFeedbackId: expect.any(String),
+      draft: { title: '', content: '' },
+      generation: null,
     } });
-    expect(generated.body.data.task.generation.evidence.map((item: { id: string }) => item.id)).toEqual([record.id]);
-    expect(await prisma.parentFeedback.count({ where: { teacherId, studentId } })).toBe(0);
+    const feedbackId = generated.body.data.task.savedFeedbackId as string;
+    expect(await prisma.parentFeedback.count({ where: { teacherId, studentId } })).toBe(1);
+    const automatic = await request(app).get(`/api/v1/feedback/${feedbackId}`).set('Cookie', cookie);
+    expect(automatic.status).toBe(200);
+    expect(automatic.body.data).toMatchObject({ id: feedbackId, teacherId, studentId, lessonId: lesson.id, status: 'draft',
+      title: '本次课堂的主动验算', content: expect.stringContaining('独立完成三道计算题'), sentAt: null });
+    const generateReplay = await request(app).post('/api/v1/feedback/draft-tasks').set('Cookie', cookie)
+      .send({ clientRequestId: 'a06-http-generate-0001', studentId, lessonIds: [lesson.id], focus: 'highlight' });
+    expect(generateReplay.status).toBe(201);
+    expect(generateReplay.body.data).toMatchObject({ replayed: true, task: { status: 'saved', savedFeedbackId: feedbackId } });
+    expect((await request(app).get(`/api/v1/feedback/${feedbackId}/snapshot`)).status).toBe(401);
 
     const saveBody = {
-      studentId,
-      title: generated.body.data.task.draft.title,
+      title: automatic.body.data.title,
       content: '老师核对后的反馈：小雨主动验算，下一次继续保持。',
-      channel: 'manual-copy',
-      parentName: '合成家长',
       clientRequestId: 'a06-http-save-0001',
-      generationTaskId: generated.body.data.task.id,
+      expectedUpdatedAt: automatic.body.data.updatedAt,
     };
     const saved = await request(app)
-      .post('/api/v1/feedback')
+      .post(`/api/v1/feedback/${feedbackId}/revise`)
       .set('Cookie', cookie)
       .send(saveBody);
-    expect(saved.status).toBe(201);
+    expect(saved.status).toBe(200);
     expect(saved.body.data).toMatchObject({
-      teacherId,
-      studentId,
-      lessonId: lesson.id,
-      status: 'draft',
-      channel: 'manual-copy',
-      parentName: '合成家长',
-      sentAt: null,
-      replayed: false,
+      saved: true,
+      sent: false,
+      feedback: {
+        id: feedbackId,
+        teacherId,
+        studentId,
+        lessonId: lesson.id,
+        status: 'draft',
+        content: saveBody.content,
+        sentAt: null,
+      },
     });
-    const feedbackId = saved.body.data.id as string;
     expect(await prisma.parentFeedback.count({ where: { teacherId, studentId } })).toBe(1);
 
     const replay = await request(app)
-      .post('/api/v1/feedback')
+      .post(`/api/v1/feedback/${feedbackId}/revise`)
       .set('Cookie', cookie)
       .send(saveBody);
-    expect(replay.status).toBe(201);
-    expect(replay.body.data).toMatchObject({ id: feedbackId, replayed: true });
+    expect(replay.status).toBe(200);
+    expect(replay.body.data).toMatchObject({ saved: true, feedback: { id: feedbackId, content: saveBody.content, updatedAt: saved.body.data.feedback.updatedAt } });
     expect(await prisma.parentFeedback.count({ where: { teacherId, studentId } })).toBe(1);
 
     const snapshot = await request(app)
@@ -195,6 +204,12 @@ describe('A06 反馈正式认证 HTTP 合成闭环', () => {
     expect(snapshot.body.data.evidence).toHaveLength(1);
     expect(snapshot.body.data.evidence[0]).toMatchObject({ id: record.id, sourceVersion: expect.any(String) });
     expect(snapshot.body.data.evidence[0].summary).toContain('独立完成三道计算题');
+    const another = await acceptInvitation(app, prisma, { email: `a06-http-other-${randomBytes(6).toString('hex')}@example.com`, password: 'password123', displayName: '其他合成教师' });
+    expect(another.response.status).toBe(201); teacherIds.push(another.response.body.data.teacher.id);
+    const otherCookie = another.response.headers['set-cookie'][0].split(';')[0];
+    expect((await request(app).get(`/api/v1/feedback/${feedbackId}/snapshot`).set('Cookie', otherCookie)).status).toBe(404);
+    expect((await request(app).post(`/api/v1/feedback/${feedbackId}/revise`).set('Cookie', otherCookie).send(saveBody)).status).toBe(404);
+    expect((await request(app).get(`/api/v1/feedback/${feedbackId}`).set('Cookie', cookie)).body.data.content).toBe(saveBody.content);
   });
 
   it('材料确认时显式允许家长表达后可直接生成反馈，确认和保存重放均不重复写入', async () => {
@@ -291,24 +306,18 @@ describe('A06 反馈正式认证 HTTP 合成闭环', () => {
       .send({ clientRequestId: 'a06-capture-generate-0001', studentId, recordIds: [recordId], focus: 'highlight' });
     expect(generated.status).toBe(201);
     expect(generated.body.data.task.error).toBeNull();
-    expect(generated.body.data.task.status).toBe('succeeded');
-    expect(generated.body.data.task.generation.evidence.map((item: { id: string }) => item.id)).toEqual([recordId]);
-    expect(await prisma.parentFeedback.count({ where: { teacherId, studentId } })).toBe(0);
+    expect(generated.body.data.task).toMatchObject({ status: 'saved', savedFeedbackId: expect.any(String), generation: null });
+    const feedbackId = generated.body.data.task.savedFeedbackId as string;
+    expect(await prisma.parentFeedback.count({ where: { teacherId, studentId } })).toBe(1);
+    const automatic = await request(app).get(`/api/v1/feedback/${feedbackId}`).set('Cookie', cookie);
+    expect(automatic.status).toBe(200);
+    expect(automatic.body.data).toMatchObject({ studentId, status: 'draft', title: '本次课堂的主动验算',
+      content: expect.stringContaining('主动检查了每一步'), sentAt: null });
 
-    const saveBody = {
-      studentId,
-      title: generated.body.data.task.draft.title,
-      content: generated.body.data.task.draft.content,
-      channel: 'manual-copy',
-      clientRequestId: 'a06-capture-feedback-save-0001',
-      generationTaskId: generated.body.data.task.id,
-    };
-    const saved = await request(app).post('/api/v1/feedback').set('Cookie', cookie).send(saveBody);
-    expect(saved.status).toBe(201);
-    const feedbackId = saved.body.data.id as string;
-    const savedReplay = await request(app).post('/api/v1/feedback').set('Cookie', cookie).send(saveBody);
+    const saveBody = { clientRequestId: 'a06-capture-generate-0001', studentId, recordIds: [recordId], focus: 'highlight' };
+    const savedReplay = await request(app).post('/api/v1/feedback/draft-tasks').set('Cookie', cookie).send(saveBody);
     expect(savedReplay.status).toBe(201);
-    expect(savedReplay.body.data).toMatchObject({ id: feedbackId, replayed: true });
+    expect(savedReplay.body.data).toMatchObject({ replayed: true, task: { status: 'saved', savedFeedbackId: feedbackId } });
     expect(await prisma.parentFeedback.count({ where: { teacherId, studentId } })).toBe(1);
 
     const snapshot = await request(app)

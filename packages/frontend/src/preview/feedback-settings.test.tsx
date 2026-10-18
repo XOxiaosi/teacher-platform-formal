@@ -27,21 +27,47 @@ function EvidenceHarness({ loadSnapshot }: { loadSnapshot: () => Promise<unknown
 }
 
 describe('feedback settings', () => {
-  it('previews generated content and only saves after the teacher explicitly confirms it', async () => {
-    const generated = { ...generatedTask(), request: { studentId: 's2', autoSave: false } };
+  it('copies only the parent-facing body without the title or internal explanation', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const data = createDemoData();
+    render(<Harness empty={false} />);
+    fireEvent.click(screen.getByRole('button', { name: '复制草稿' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(data.feedbacks[0].content));
+    expect(writeText.mock.calls[0][0]).not.toContain(data.feedbacks[0].title);
+  });
+
+  it('deletes an unwanted draft and leaves the card intact when the server rejects deletion', async () => {
+    const remove = vi.fn().mockRejectedValue(new Error('删除未保存，请重试'));
+    render(<Harness empty={false} taskActions={{ connected: true, deleteFeedback: remove }} />);
+    fireEvent.click(screen.getByRole('button', { name: '删除草稿' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '删除草稿' })[1]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('删除未保存');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText(createDemoData().feedbacks[0].title)).toBeInTheDocument();
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes a deleted preview draft from the list after confirmation', async () => {
+    render(<Harness empty={false} />);
+    fireEvent.click(screen.getByRole('button', { name: '删除草稿' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '删除草稿' })[1]);
+    await screen.findByText('还没有反馈草稿');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('automatically saves generated text as an unreviewed draft without another save confirmation', async () => {
+    const generated = { ...generatedTask(), status: 'saved' as const, savedFeedbackId: 'saved-s2', request: { studentId: 's2', autoSave: true } };
     const create = vi.fn().mockResolvedValue({ task: generated, replayed: false });
     const save = vi.fn(); const status = vi.fn(); const toast = vi.fn();
     render(<Harness taskActions={{ createFeedbackDraftTask: create, saveFeedback: save, changeFeedbackStatus: status, toast }} />);
     fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
     fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
-    await screen.findByDisplayValue(generated.draft!.content);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', autoSave: false }));
-    expect(save).not.toHaveBeenCalled(); expect(status).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ generationTaskId: generated.id, content: generated.draft!.content }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', autoSave: true }));
+    expect(save).not.toHaveBeenCalled(); expect(status).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
     expect(status).not.toHaveBeenCalled();
   });
 

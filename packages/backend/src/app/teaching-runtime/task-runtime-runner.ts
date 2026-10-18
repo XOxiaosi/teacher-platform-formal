@@ -1,4 +1,5 @@
 import { deferredIntentRegistry } from './deferred-intent.js';
+import { workspaceWriteGuard } from './workspace-write-guard.js';
 import { registerTeachingProposals } from './teaching-proposals.js';
 import type { ActionTokenSigner } from '../../features/pending-action/index.js';
 import { createHash } from 'node:crypto';
@@ -23,7 +24,11 @@ import { sourceRefsFromQuery } from '../../features/teaching-tasks/teaching-task
 import { createTeacherPreferencesService } from '../../features/teacher-preferences/teacher-preferences-service.js';
 import { classifyTeachingFunction, resolveTeachingUsageChannel } from '../../features/usage-reporting/usage-metadata.js';
 import type { TeacherServiceQueryDependencies } from './teacher-service-query-tools.js';
+import type { ContentServiceOptions } from '../../features/teaching-content/types.js';
+import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 export interface TeachingTaskRuntimeRunnerOptions {
+  contentAccess?: Pick<ContentServiceOptions, 'registryClient' | 'getOwnerClient'>;
+  sourceAccess?: TeachingSourceAccess;
   prisma: PrismaClient;
   getClient?: () => Promise<PrismaClient>;
   tasks: TeachingTaskService;
@@ -343,12 +348,17 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         // a frozen draft; natural-language field matching never grants write tools.
         const teacherServiceQueries = options.teacherServiceQueries?.();
         const registry = createTeachingRegistry(getClient, {
+          contentAccess: options.contentAccess,
+          cipher: options.cipher, requestScope: `${execution.id}:${userTurn.id}`,
+          writeGuard: workspaceWriteGuard({ teacherId: input.teacherId, conversationId: snapshot.conversationId,
+            taskId: snapshot.id, executionId: execution.id, leaseToken: claimed.lease.leaseToken, leaseEpoch: claimed.lease.leaseEpoch }, options.sourceAccess),
           ...(teacherServiceQueries ? { teacherServiceQueries } : {}),
           memoryScope: { conversationId: snapshot.conversationId, currentTurnId: userTurn.id,
-            currentSeq: userTurn.seq, currentCreatedAtTs: userTurn.createdAtTs, cipher: options.cipher },
+            currentSeq: userTurn.seq, currentCreatedAtTs: userTurn.createdAtTs, cipher: options.cipher, sourceAccess: options.sourceAccess },
         });
         const executionRegistry = options.actionTokenSigner ? deferredIntentRegistry(registry, {
           getClient, cipher: options.cipher, signer: options.actionTokenSigner,
+          sourceAccess: options.sourceAccess,
           teacherId: input.teacherId, conversationId: snapshot.conversationId,
           taskId: snapshot.id, executionId: execution.id, sourceTurnId: userTurn.id,
           leaseToken: claimed.lease.leaseToken, leaseEpoch: claimed.lease.leaseEpoch, recordIntent,

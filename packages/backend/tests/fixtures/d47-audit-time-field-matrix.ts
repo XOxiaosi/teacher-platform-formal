@@ -198,6 +198,16 @@ export const D47_AUDIT_TIME_FIELD_MATRIX = [
   { key: 'FeedbackDraftAttempt.modelCallEndedAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
   { key: 'FeedbackDraftAttempt.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
   { key: 'FeedbackDraftAttempt.updatedAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
+  // A22: draft deletion tombstones and new encrypted teaching-content envelopes.
+  // Updates derive a monotonic version from the DB clock; restores preserve exported instants.
+  { key: 'ParentFeedback.deletedAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'HIGH' },
+  { key: 'TeachingContentDocument.deletedAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
+  { key: 'TeachingContentDocument.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
+  { key: 'TeachingContentDocument.updatedAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
+  { key: 'TeachingContentVersion.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
+  { key: 'TeachingContentReceipt.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
+  { key: 'TeachingContentGrant.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
+  { key: 'TeachingContentGrant.updatedAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
 ] as const satisfies readonly D47AuditTimeFieldEntry[];
 
 export interface D47AuditTimeFieldEvidence {
@@ -231,4 +241,12 @@ export const D47_NEW_TIME_FIELD_EVIDENCE = [
   { key: 'FeedbackDraftAttempt.modelCallEndedAtTs', source: 'TRUSTED_DB', purpose: '模型尝试终态审计时刻', path: 'packages/backend/src/features/feedback/feedback-draft-task-service.ts' },
   { key: 'FeedbackDraftAttempt.createdAtTs', source: 'TRUSTED_DB', purpose: '反馈生成尝试创建审计时刻', path: 'packages/contracts/prisma/student-feedback.prisma' },
   { key: 'FeedbackDraftAttempt.updatedAtTs', source: 'TRUSTED_DB', purpose: '反馈生成尝试状态版本时刻', path: 'packages/contracts/prisma/student-feedback.prisma' },
+  { key: 'ParentFeedback.deletedAtTs', source: 'TRUSTED_DB', purpose: '草稿删除墓碑由事务数据库可信时刻写入；已核对或发送内容禁止删除，迁移必须保留墓碑避免恢复已删草稿', path: 'packages/backend/src/features/feedback/feedback-v2-service.ts' },
+  { key: 'TeachingContentDocument.deletedAtTs', source: 'TRUSTED_DB', purpose: '回收区24小时恢复期限和物理清理起点来自数据库可信时刻；恢复时清空，不接受浏览器或模型指定', path: 'packages/backend/src/features/teaching-content/documents.ts' },
+  { key: 'TeachingContentDocument.createdAtTs', source: 'TRUSTED_DB', purpose: '资料、成果及协作备注首次保存时使用事务数据库可信时刻；迁移保留导出的原创建时刻', path: 'packages/backend/src/features/teaching-content/documents.ts' },
+  { key: 'TeachingContentDocument.updatedAtTs', source: 'TRUSTED_DB', purpose: '正文修改、删除与恢复以max(数据库时刻,旧版本加1毫秒)保持单调版本；用于来源失效检测，禁止输入覆盖', path: 'packages/backend/src/features/teaching-content/documents.ts' },
+  { key: 'TeachingContentVersion.createdAtTs', source: 'TRUSTED_DB', purpose: '每个不可变正文快照绑定该次保存事务取得的数据库可信时刻；历史读取不会重写，导入保留原时刻', path: 'packages/backend/src/features/teaching-content/runtime.ts' },
+  { key: 'TeachingContentReceipt.createdAtTs', source: 'TRUSTED_DB', purpose: '幂等收据在成功变更同一事务中绑定数据库可信时刻，重放不会重新创建或更新时间', path: 'packages/backend/src/features/teaching-content/runtime.ts' },
+  { key: 'TeachingContentGrant.createdAtTs', source: 'TRUSTED_DB', purpose: '共享注册库显式协作授权的首次登记使用该库事务的数据库可信时刻；恢复不重新激活授权', path: 'packages/backend/src/features/teaching-content/collaboration.ts' },
+  { key: 'TeachingContentGrant.updatedAtTs', source: 'TRUSTED_DB', purpose: '共享注册库授权范围变更和撤权时使用该库事务的数据库可信时刻；访问始终核对当前有效授权', path: 'packages/backend/src/features/teaching-content/collaboration.ts' },
 ] as const satisfies readonly D47AuditTimeFieldEvidence[];

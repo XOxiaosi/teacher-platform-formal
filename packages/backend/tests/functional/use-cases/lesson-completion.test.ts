@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { err, internalError } from '@teacher-platform/contracts';
 import { createLessonCompletionUseCase } from '../../../src/app/use-cases/lesson-completion/index.js';
 import { createSchedulingCommandService } from '../../../src/features/scheduling-commands/index.js';
+import { createLessonLedgerService } from '../../../src/features/payments/index.js';
 import type { ChangelogFactory } from '../../../src/shared/changelog/index.js';
 import { createFieldCipher, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
 
@@ -51,6 +52,20 @@ afterEach(cleanup);
 afterAll(async () => { await cleanup(); await prisma.$disconnect(); });
 
 describe('lesson completion atomicity and explicit attendance', () => {
+  it('records debt with no prepaid lessons, replays once, and later purchases offset that debt', async () => {
+    const { students, schedule } = await createFixture(1);
+    const service = createLessonCompletionUseCase({ getClient: async () => prisma, cipher });
+    const request = { teacherId: TEACHER_ID, scheduleId: schedule.id,
+      attendance: [{ studentId: students[0].id, status: 'attended' as const, deductionUnits: 3, expectedBalance: 0 }] };
+    const result = await service.completeLesson(request);
+    expect(result).toMatchObject({ ok: true, value: { participants: [{ balanceBefore: 0, balanceAfter: -3, deductionUnits: 3 }] } });
+    const ledger = createLessonLedgerService({ getClient: async () => prisma, cipher });
+    expect(await ledger.calculateBalance({ teacherId: TEACHER_ID, studentId: students[0].id })).toMatchObject({ ok: true, value: { remaining: -3 } });
+    await service.completeLesson(request);
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: TEACHER_ID, entryType: 'attendance_deduction' } })).toBe(1);
+    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 4000, lessonCount: 4, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
+    expect(await ledger.calculateBalance({ teacherId: TEACHER_ID, studentId: students[0].id })).toMatchObject({ ok: true, value: { remaining: 1 } });
+  });
   it('records explicit deductions, zero-deduction attended lessons and absences without duration conversion', async () => {
     const { students, schedule } = await createFixture(3);
     await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 5000, lessonCount: 5, paidAtTs: new Date('2032-02-01T00:00:00Z') } });

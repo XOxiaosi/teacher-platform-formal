@@ -16,6 +16,7 @@ model ParentFeedback {
   moderationReasons Json?
   createdAtTs DateTime  @default(now()) @db.Timestamptz(3)
   updatedAtTs DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAtTs DateTime? @db.Timestamptz(3)
 
   student Student @relation(fields: [studentId], references: [id])
   lesson  Lesson? @relation(fields: [lessonId], references: [id])
@@ -25,6 +26,7 @@ model ParentFeedback {
   @@unique([teacherId, clientRequestId])
   @@index([studentId])
   @@index([lessonId])
+  @@index([teacherId, deletedAtTs])
 }
 
 // Durable, teacher-owned feedback generation work.  Input, draft, generation
@@ -45,6 +47,7 @@ model FeedbackDraftTask {
   generationCiphertext String?
   errorCiphertext    String?
   savedFeedbackId    String?  @unique
+  resultFeedbackId   String? // Revision result; several tasks may revise one draft.
   createdAtTs        DateTime @default(now()) @db.Timestamptz(3)
   updatedAtTs        DateTime @updatedAt @db.Timestamptz(3)
 

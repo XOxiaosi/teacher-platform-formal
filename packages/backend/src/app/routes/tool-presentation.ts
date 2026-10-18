@@ -6,6 +6,18 @@ export interface ToolPresentation {
 }
 
 const PRESENTATIONS: Record<string, ToolPresentation> = {
+  'content.list': { displayName: '查询教学资料与成果', sideEffect: 'read' },
+  'content.get': { displayName: '读取教学资料正文', sideEffect: 'read' },
+  'content.context': { displayName: '整理可引用教学资料', sideEffect: 'read' },
+  'content.classify': { displayName: '建议资料分类', sideEffect: 'read' },
+  'content.analytics': { displayName: '统计学生学情', sideEffect: 'read' },
+  'content.save': { displayName: '保存教学成果草稿', sideEffect: 'create' },
+  'content.update': { displayName: '修订教学成果草稿', sideEffect: 'update' },
+  'feedback.methodology': { displayName: '查阅反馈方法论', sideEffect: 'read' },
+  'feedback.prepare': { displayName: '查询本次反馈事实', sideEffect: 'read' },
+  'feedback.read': { displayName: '读取反馈草稿', sideEffect: 'read' },
+  'feedback.saveDraft': { displayName: '保存反馈草稿', sideEffect: 'create' },
+  'feedback.reviseDraft': { displayName: '润色反馈草稿', sideEffect: 'update' },
   'assistant.intent': { displayName: '执行已确认意图', sideEffect: 'update' },
   'confirmation.result': { displayName: '确认操作结果', sideEffect: 'read' },
   'students.get': { displayName: '查询学生详情', sideEffect: 'read' },

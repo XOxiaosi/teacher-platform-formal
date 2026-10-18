@@ -83,7 +83,6 @@ export async function buildSharedHistoryCandidate(db: HistoryDb, teacherId: stri
   for (const student of rows) {
     const balance = await ledger.calculateBalance({ teacherId, studentId: student.id }); if (!balance.ok) return balance;
     const units = request.sessions.reduce((sum, s, i) => sum + (snapshots[i]?.status === 'completed' ? 0 : s.attendances.find(a => a.studentId === student.id)?.deductionUnits ?? 0), 0);
-    if (balance.value.remaining < units) return invalidSharedHistory(`${student.name}剩余 ${balance.value.remaining} 次，不足以扣减 ${units} 次`);
     students.push({ id: student.id, name: student.name, updatedAt: student.updatedAtTs.toISOString(), before: balance.value,
       after: { ...balance.value, attended: balance.value.attended + units, remaining: balance.value.remaining - units } });
   }

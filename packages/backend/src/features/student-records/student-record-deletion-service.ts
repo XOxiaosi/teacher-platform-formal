@@ -36,6 +36,7 @@ interface DraftTaskRow {
   requestCiphertext: string;
   generationCiphertext: string | null;
   savedFeedbackId: string | null;
+  resultFeedbackId: string | null;
   version: number;
 }
 interface DraftAttemptRow { id: string; resultCiphertext: string | null }
@@ -120,7 +121,7 @@ export function createStudentRecordDeletionService(dependencies: {
     if (ids.size === 0 || studentIds.length === 0) return;
     const tasks = await tx.feedbackDraftTask.findMany({
       where: { teacherId, studentId: { in: studentIds } },
-      select: { id: true, requestCiphertext: true, generationCiphertext: true, savedFeedbackId: true, version: true },
+      select: { id: true, requestCiphertext: true, generationCiphertext: true, savedFeedbackId: true, resultFeedbackId: true, version: true },
       orderBy: { id: 'asc' },
     }) as DraftTaskRow[];
     for (const task of tasks) {
@@ -133,18 +134,19 @@ export function createStudentRecordDeletionService(dependencies: {
         decryptJsonFieldValue(cipher, attempt.resultCiphertext), ids,
       ));
       if (!refersToAnyRecord(request, ids) && !refersToAnyRecord(generation, ids) && !attemptUsesDeletedEvidence) continue;
+      const finalSaved = Boolean(task.savedFeedbackId || task.resultFeedbackId);
 
       const changed = await tx.feedbackDraftTask.updateMany({
-        where: { id: task.id, teacherId, version: task.version, savedFeedbackId: task.savedFeedbackId },
+        where: { id: task.id, teacherId, version: task.version, savedFeedbackId: task.savedFeedbackId, resultFeedbackId: task.resultFeedbackId },
         data: {
           // A saved report remains in ParentFeedback with its original evidence snapshot.
           // The task is only a duplicate of its private generation material, so scrub
           // that copy while keeping the saved linkage and status intact.
-          status: task.savedFeedbackId ? 'saved' : 'evidence_changed', retryable: false,
+          status: finalSaved ? 'saved' : 'evidence_changed', retryable: false,
           version: { increment: 1 }, updatedAtTs: at,
           requestCiphertext: encryptJsonFieldValue(cipher, { invalidated: true, reason: 'evidence_deleted' }),
           draftCiphertext: null, generationCiphertext: null,
-          errorCiphertext: task.savedFeedbackId ? null : encryptJsonFieldValue(cipher, { message: DRAFT_INVALIDATED_MESSAGE, code: 'EVIDENCE_CHANGED' }),
+          errorCiphertext: finalSaved ? null : encryptJsonFieldValue(cipher, { message: DRAFT_INVALIDATED_MESSAGE, code: 'EVIDENCE_CHANGED' }),
         },
       });
       if (changed.count !== 1) throw new Error('FeedbackDraftTask changed while deleting its evidence');

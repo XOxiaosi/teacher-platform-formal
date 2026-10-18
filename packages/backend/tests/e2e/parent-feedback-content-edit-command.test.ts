@@ -43,7 +43,7 @@ async function createFixture(teacherId = TEACHER_A) {
   });
   return prisma.parentFeedback.create({
     data: {
-      teacherId, studentId: student.id, title: '原反馈', content: '原内容', status: 'reviewed',
+      teacherId, studentId: student.id, title: '原反馈', content: '原内容', status: 'draft',
       channel: 'wechat', parentName: '学生家长', sentAtTs: new Date('2029-12-01T00:00:00.000Z'),
       updatedAtTs: BASE_TOKEN,
     },
@@ -64,7 +64,7 @@ async function cleanup() {
 
 async function expectUnchanged(feedbackId: string) {
   expect(await prisma.parentFeedback.findUniqueOrThrow({ where: { id: feedbackId } })).toMatchObject({
-    title: '原反馈', content: '原内容', status: 'reviewed', channel: 'wechat',
+    title: '原反馈', content: '原内容', status: 'draft', channel: 'wechat',
     parentName: '学生家长', updatedAtTs: BASE_TOKEN,
   });
   expect(await prisma.changeLog.count({ where: { targetId: feedbackId } })).toBe(0);
@@ -95,7 +95,7 @@ describe('ParentFeedback content edit command raw transaction', () => {
     });
     // P8 phase-3 批4：changelog before/after 整体加密落库，解密后断言
     expect(cipher.decryptJson<unknown>(logs[0].before as unknown as string)).toEqual({
-      title: '原反馈', content: '原内容', status: 'reviewed', sentAt: feedback.sentAtTs?.toISOString() ?? null, updatedAt: BASE_TOKEN.toISOString(),
+      title: '原反馈', content: '原内容', status: 'draft', sentAt: feedback.sentAtTs?.toISOString() ?? null, updatedAt: BASE_TOKEN.toISOString(),
     });
     expect(cipher.decryptJson<unknown>(logs[0].after as unknown as string)).toEqual({
       title: '新反馈', content: '新内容', status: 'draft', sentAt: feedback.sentAtTs?.toISOString() ?? null, updatedAt: result.value.value.updatedAt.toISOString(),

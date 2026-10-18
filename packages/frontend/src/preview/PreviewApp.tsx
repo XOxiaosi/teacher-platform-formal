@@ -41,6 +41,7 @@ export type FeedbackSaveInput = {
   windowStart?: string;
   windowEnd?: string;
   generationTaskId?: string;
+  expectedUpdatedAt?: string;
 };
 export type FeedbackSnapshot = {
   feedbackId: string;
@@ -64,6 +65,7 @@ export type PreviewActions = {
   retryFeedbackDraftTask?: (taskId: string, input: RetryFeedbackDraftTaskBody) => Promise<FeedbackDraftTaskReceipt>;
   updateFeedbackDraftTask?: (taskId: string, input: UpdateFeedbackDraftTaskBody) => Promise<FeedbackDraftTask>;
   saveFeedback?: (feedback: FeedbackSaveInput) => Promise<void>;
+  deleteFeedback?: (feedback: import('./data').Feedback) => Promise<void>;
   viewFeedbackSnapshot?: (feedbackId: string) => Promise<FeedbackSnapshot>;
   viewFeedbackHistory?: (feedbackId: string, page: number) => Promise<import('../contracts/feedback-lifecycle').FeedbackHistory>;
   changeFeedbackStatus?: (feedback: import('./data').Feedback, status: 'reviewed' | 'sent' | 'archived', sentAt?: string) => Promise<void>;

@@ -86,6 +86,7 @@ export interface ConfirmationTargetDto {
 
 export interface ConfirmationTurnDto extends BaseTurnDto {
   kind: 'confirmation';
+  presentationStyle?: 'text';
   actionId: string;
   actionName: string;
   target: ConfirmationTargetDto;

@@ -17,8 +17,17 @@ import { parsePageArg } from '../tools/tool-arg-parsers.js';
 import { registerTeacherServiceQueryTools, type TeacherServiceQueryDependencies } from './teacher-service-query-tools.js';
 
 import { registerConversationMemoryTool, type ConversationMemoryScope } from './conversation-memory-tool.js';
+import { registerFeedbackV2Tools } from './feedback-v2-tools.js';
+import { registerTeachingContentTools } from '../../features/teaching-content/index.js';
+import type { FieldCipher } from '../../shared/field-encryption/index.js';
+import type { Prisma } from '@prisma/client';
+import type { ContentServiceOptions } from '../../features/teaching-content/types.js';
 
 export interface CreateTeachingRegistryOptions {
+  contentAccess?: Pick<ContentServiceOptions, 'registryClient' | 'getOwnerClient'>;
+  cipher?: FieldCipher;
+  requestScope?: string;
+  writeGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
   memoryScope?: ConversationMemoryScope;
   teacherServiceQueries?: TeacherServiceQueryDependencies;
 }
@@ -31,6 +40,8 @@ function isFeedbackStatus(value: unknown): value is FeedbackStatus {
  * every business write is exposed separately through confirmation proposals. */
 export function createTeachingRegistry(getClient: () => Promise<PrismaClient>, options: CreateTeachingRegistryOptions = {}) {
   const registry = createToolRegistry();
+  registerFeedbackV2Tools(registry, { getClient, cipher: options.cipher, requestScope: options.requestScope, writeGuard: options.writeGuard });
+  registerTeachingContentTools(registry, { getClient, ...options.contentAccess, cipher: options.cipher, requestScope: options.requestScope, writeGuard: options.writeGuard });
   if (options.memoryScope) registerConversationMemoryTool(registry, getClient, options.memoryScope);
   registerP0ReadTools(registry, { getClient }, { compactStudentsList: true });
   if (options.teacherServiceQueries) registerTeacherServiceQueryTools(registry, {

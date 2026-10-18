@@ -8,12 +8,14 @@ import { isTeachingProposal } from './teaching-capabilities.js';
 import { memorySourcesCurrent } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { deferredDefinition, intentHash, intentSummary, INTENT_ACTION, jsonArguments, MAX_INTENT_SUMMARY, object } from './deferred-intent-format.js';
 import { intentStudentNames } from './deferred-intent-student-names.js';
+import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 
 export interface DeferredIntentOptions {
   getClient: () => Promise<PrismaClient>; cipher: FieldCipher; signer: ActionTokenSigner;
   teacherId: string; conversationId: string; taskId: string; executionId: string; sourceTurnId: string;
   leaseToken: string; leaseEpoch: number;
   recordIntent?: { studentId: string; originalText: string };
+  sourceAccess?: TeachingSourceAccess;
 }
 export interface DeferredIntentPlan {
   version: 1; toolName: string; args: Record<string, unknown>; intent: string;
@@ -62,7 +64,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             role: 'user', seq: { gt: source.seq ?? 0 }, redactedAtTs: null, invalidatedAtTs: null }, select: { id: true } });
           if (!conversation || !task || !execution || !source || source.seq === null || newer)
             return err(notFound('当前意图任务已结束或已被新消息替代'));
-          if (!await memorySourcesCurrent(tx, options.teacherId, options.executionId))
+          if (!await memorySourcesCurrent(tx, options.teacherId, options.executionId, options.sourceAccess))
             return err(validationError('历史记忆来源已删除或更改，请发送新消息重新整理意图', 'memorySource'));
           if (options.recordIntent && !await tx.student.findFirst({ where: { id: options.recordIntent.studentId, teacherId: options.teacherId }, select: { id: true } }))
             return err(notFound('学生不存在'));

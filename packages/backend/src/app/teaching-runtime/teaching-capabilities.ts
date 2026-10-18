@@ -4,11 +4,23 @@
  * `proposal` creates only a pending confirmation. `direct` is reserved for
  * narrow, server-authorized exceptions whose request scope is checked again
  * by the registered handler. */
-export type TeachingCapabilityDomain = 'students' | 'scheduling' | 'records' | 'payments' | 'feedback' | 'memos' | 'materials' | 'teacher';
-type Capability = Readonly<{ name: string; kind: 'query' | 'proposal' | 'direct'; domain: TeachingCapabilityDomain;
+export type TeachingCapabilityDomain = 'students' | 'scheduling' | 'records' | 'payments' | 'feedback' | 'memos' | 'materials' | 'teacher' | 'content';
+type Capability = Readonly<{ name: string; kind: 'query' | 'proposal' | 'direct' | 'workspace'; domain: TeachingCapabilityDomain;
   sideEffect?: string; confirmation?: string }>;
 
 export const TEACHING_CAPABILITIES: readonly Capability[] = Object.freeze([
+  { name: 'content.list', kind: 'query', domain: 'content' },
+  { name: 'content.get', kind: 'query', domain: 'content' },
+  { name: 'content.context', kind: 'query', domain: 'content' },
+  { name: 'content.analytics', kind: 'query', domain: 'content' },
+  { name: 'content.classify', kind: 'query', domain: 'content' },
+  { name: 'content.save', kind: 'workspace', domain: 'content', sideEffect: 'create' },
+  { name: 'content.update', kind: 'workspace', domain: 'content', sideEffect: 'update' },
+  { name: 'feedback.methodology', kind: 'query', domain: 'feedback' },
+  { name: 'feedback.prepare', kind: 'query', domain: 'feedback' },
+  { name: 'feedback.read', kind: 'query', domain: 'feedback' },
+  { name: 'feedback.saveDraft', kind: 'workspace', domain: 'feedback', sideEffect: 'create' },
+  { name: 'feedback.reviseDraft', kind: 'workspace', domain: 'feedback', sideEffect: 'update' },
   { name: 'students.get', kind: 'query', domain: 'students' },
   { name: 'students.list', kind: 'query', domain: 'students' },
   { name: 'students.balance', kind: 'query', domain: 'payments' },

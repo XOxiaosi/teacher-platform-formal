@@ -76,18 +76,14 @@ export function LessonCompletion({
     const choice = choices[id];
     if (!choice?.status) return true;
     if (choice.status === 'absent') return false;
-    return choice.units.trim() === '' || !/^\d+$/.test(choice.units) || !Number.isSafeInteger(Number(choice.units));
-  });
-  const overBalance = schedule.participants.some((id) => {
-    const choice = choices[id]; const balance = balances[id];
-    return choice?.status === 'attended' && choice.units !== '' && Number.isSafeInteger(Number(choice.units)) && !!balance && Number(choice.units) > balance.remaining;
+    return choice.units.trim() === '' || !/^\d+$/.test(choice.units) || !Number.isSafeInteger(Number(choice.units)) || Number(choice.units) > 2_147_483_647;
   });
   const ready = !loading && !loadError && participants.every(Boolean) && schedule.participants.every((id) => balances[id] !== undefined);
   const readbackVerified = readbackStatus === 'verified';
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || incomplete || overBalance || saving || saveCommitted) return;
+    if (!ready || incomplete || saving || saveCommitted) return;
     const attendance: LessonCompletionAttendance[] = schedule.participants.map((studentId) => {
       const choice = choices[studentId]!;
       return {
@@ -156,7 +152,7 @@ export function LessonCompletion({
                   : `当前余额 ${balance.remaining} 次；选择出勤并填写扣课次数后显示变化。`
                 : '当前余额不可用，暂不能确认。'}
             </p>
-            {!saveCommitted && choice.status === 'attended' && balance && units > balance.remaining && <p role="alert" className="lesson-completion__error">余额不足，不能确认这项扣课。</p>}
+            {!saveCommitted && choice.status === 'attended' && balance && units > balance.remaining && <p>保存后将欠 {units - balance.remaining} 次课时，可继续确认。</p>}
           </fieldset>;
         })}
       </div>
@@ -165,10 +161,10 @@ export function LessonCompletion({
         <button type="button" className="button secondary" onClick={onClose} disabled={saving}>{saveCommitted ? '关闭' : '取消'}</button>
         {!readbackVerified && <>
           {(loadError || saveCommitted) && <button type="button" className="button secondary" onClick={() => void readBalances(true, committedBalances ?? undefined)} disabled={refreshing}>{refreshing ? '正在重读…' : '重新读取余额'}</button>}
-          {!saveCommitted && <button type="submit" className="button primary" disabled={!ready || incomplete || overBalance || saving}>{saving ? '正在保存…' : '确认完课并保存'}</button>}
+          {!saveCommitted && <button type="submit" className="button primary" disabled={!ready || incomplete || saving}>{saving ? '正在保存…' : '确认完课并保存'}</button>}
         </>}
       </div>
-      {ready && (incomplete || overBalance) && !saveCommitted && <p className="lesson-completion__hint" role="note">请完成所有出勤选择和明确扣课数量；缺勤默认不扣课，出勤也必须填写本次数量。</p>}
+      {ready && incomplete && !saveCommitted && <p className="lesson-completion__hint" role="note">请完成所有出勤选择和明确扣课数量；缺勤默认不扣课，出勤也必须填写本次数量。</p>}
     </form>
   </Dialog>;
 }

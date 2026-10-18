@@ -37,6 +37,7 @@ export interface ConfirmationTurnDto {
   expiresAt: string;
   actionToken: string | null;
   error: CommonError | null;
+  presentationStyle?: 'text';
 }
 
 function parameterSummary(value: unknown): PendingActionDto['parameterSummary'] {
@@ -73,6 +74,9 @@ export function toPendingActionDto(data: PendingActionWithToken): PendingActionD
 
 export function toConfirmationTurnDto(data: PendingActionWithToken): ConfirmationTurnDto {
   const dto = toPendingActionDto(data);
+  const parameters = data.pendingAction.parameters as { toolName?: unknown } | null;
+  const sourceTool = typeof parameters?.toolName === 'string' ? parameters.toolName : dto.actionName;
+  const textConfirmation = /^(?:memos|students)\./u.test(sourceTool);
   return {
     id: dto.id,
     conversationId: dto.conversationId,
@@ -88,5 +92,6 @@ export function toConfirmationTurnDto(data: PendingActionWithToken): Confirmatio
     expiresAt: dto.expiresAt,
     actionToken: dto.actionToken,
     error: dto.error,
+    ...(textConfirmation ? { presentationStyle: 'text' as const } : {}),
   };
 }

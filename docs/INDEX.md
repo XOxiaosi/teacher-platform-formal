@@ -16,6 +16,21 @@
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 
+## A22 教学内容、反馈2.0、负课时与文字确认
+
+| 需求 / 责任 | 代码与接口入口 | 验证入口 |
+|---|---|---|
+| 原布局内资料与成果管理 | `connected/ResourceLibraryEntry.tsx`、`connected/teaching-content/`；`/teaching-content/documents` | `ContentWorkbench.test.tsx`及独审异步/权限回归 |
+| 资料加密、原件、版本、24小时回收、助教范围 | `features/teaching-content/`；授权在共享库，业务读写在已授权主教师库 | `teaching-content.test.ts`、分库/回收与ops portability/recovery测试 |
+| 逐题试卷/得分、知识点/题型/错因/历次统计 | `teaching-content/assessments.ts`、`AssessmentPanel.tsx`；`/assessments/import`、`/analytics` | 教学内容核心与浏览器合成9/15得分率60%回读 |
+| 真实文档读取、识别队列、导出 | `features/teaching-documents/`、`teaching-document-io.routes.ts`、`teaching-document-recognition.routes.ts` | 文档/数学/识别/真实PG HTTP；PDF与DOCX实际栅格。依赖/许可/限制见该模块`SOURCES.md` |
+| DSH插件互调与来源失效保护 | `register-tools.ts`、`teaching-capabilities.ts`、`workspace-write-guard.ts`、`teaching-task-sources.ts`、`dsh-teaching-content-prompt.ts` | 正式leased runner、三库shared source与记忆/撤权回归；仅生成成果草稿可自动写入 |
+| 反馈2.0的方法论、事实范围、自动草稿与润色 | `feedback-v2-service.ts`、`feedback-revision-writer.ts`、`feedback-v2-tools.ts`、`feedback-services-assembly.ts`、原反馈页面 | `feedback-v2.test.ts`及反馈任务/手编/删除/生命周期回归；原《平台任务计划2.0.md》转为现行实施项 |
+| 负课时与简短文字确认 | 原completion/status-fix/lesson-service、`LessonCompletion.tsx`、`schedule-entry.tsx`；`pending-action-response.ts`及`TurnContent.tsx` | 完课/补录/并发与正式充值HTTP，文字确认组件；原账本和确认边界保留 |
+| 导出/恢复/注销不漏新资料 | `ops/lib/teacher-export-policy.mjs`、`restore-teaching-content.mjs`、`restore-derived-privacy.mjs`与注销入口 | 新账号ID重映射/重加密、原件/识别清单/版本、权威删除不复活、授权不恢复 |
+
+新增模块分别承担原服务没有的内容版本/跨库授权、格式读写和识别状态职责；`teaching-content-access.ts`统一主教师连接生命周期与来源核验，`teaching-content-assembly.ts`装配窄路由并保持core.routes边界；`feedback-services-assembly.ts`统一即时/异步生成依据，反馈域通过上下文端口获取事实。文档域自有识别媒体端口，不依赖其他feature。没有复制对标网站后台或业务源码，没有新增备课/教案/PPT生成功能。实际检查、成品入口和发布状态以唯一账本为准。
+
 ## A21 轻量运行、确认显示与跨端确认
 
 - `dsh-host-budget.ts`使用可核验的供应商用量和严格前缀增量估算；`dsh-teaching-compaction.ts`仅在需要时压缩，`dsh-teaching-host.ts`限制无进展的恢复循环。对应预算、压缩和预检测试验证回退边界。

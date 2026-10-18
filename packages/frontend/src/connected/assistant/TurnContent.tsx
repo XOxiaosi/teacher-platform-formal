@@ -7,6 +7,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { CheckCircle2, FileCheck2, Pencil } from 'lucide-react';
 import { confirmationDestination, isConfirmableActionName } from './confirmation-actions';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 
 function collapseRepeatedBlocks(content: string): string {
   const normalized = content.replace(/\r\n/g, '\n');
@@ -30,14 +32,20 @@ function collapseRepeatedBlocks(content: string): string {
 }
 
 function inlineText(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean).map((part, index) => {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\])/g).filter(Boolean).map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>;
     if (part.startsWith('`') && part.endsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>;
+    if ((part.startsWith('$') && part.endsWith('$')) || (part.startsWith('\\(') && part.endsWith('\\)')) || (part.startsWith('\\[') && part.endsWith('\\]'))) {
+      const displayMode = part.startsWith('$$') || part.startsWith('\\[');
+      const delimiter = part.startsWith('\\') || displayMode ? 2 : 1;
+      try { return <span key={index} className="teaching-math" dangerouslySetInnerHTML={{ __html: katex.renderToString(part.slice(delimiter, -delimiter), { displayMode, throwOnError: false, trust: false, strict: 'ignore', maxExpand: 1000, maxSize: 10 }) }} />; }
+      catch { return <span key={index}>{part}</span>; }
+    }
     return <span key={index}>{part}</span>;
   });
 }
 
-function MarkdownContent({ content, collapseDuplicates = true }: { content: string; collapseDuplicates?: boolean }) {
+export function MarkdownContent({ content, collapseDuplicates = true }: { content: string; collapseDuplicates?: boolean }) {
   const lines = (collapseDuplicates ? collapseRepeatedBlocks(content) : content).split('\n');
   const blocks: ReactNode[] = [];
   for (let index = 0; index < lines.length;) {
@@ -128,6 +136,25 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
   const destination = confirmationDestination(turn);
   const beforeSummary = intake ? intakeBeforeDisplay(turn.beforeSummary) : turn.beforeSummary;
   const description = cannotVerifyTestOnlyResult ? '当前教学 AI 未启用正式服务，无法核实此项变更是否已保存。请在课表或相关资料中确认实际状态。' : demoMode ? '演示确认仅改变本页状态，不写入正式资料。' : null;
+  if (turn.presentationStyle === 'text' || /^(?:memos|students)\./u.test(turn.actionName)) {
+    const complete = intake ? intakeSummaryDisplay(turn.afterSummary) : turn.afterSummary;
+    const noteStart = complete.indexOf('核对附注（系统定位信息）：');
+    const noteEnd = complete.lastIndexOf('\n尚未保存。');
+    const hasNote = noteStart >= 0 && noteEnd > noteStart;
+    const note = hasNote ? complete.slice(noteStart, noteEnd) : '';
+    const summary = (hasNote ? `${complete.slice(0, noteStart)}${complete.slice(noteEnd)}` : complete).replace(/\n+/gu, '；').replace(/；\s*；/gu, '；');
+    return <div className="assistant-confirmation-text" aria-label="操作确认">
+      <p>{description || (saved ? action?.receipt || `已保存：${summary}` : cancelled ? '该操作已取消。' : summary)} {saved && destination && <a href={destination.href}>{destination.label}</a>}</p>
+      {note && <details><summary>核对附注</summary><p style={{ whiteSpace: 'pre-wrap' }}>{note}</p></details>}
+      {eligible && <p className="assistant-confirmation-text-actions">
+        <button type="button" disabled={action?.busy} onClick={action?.onConfirm}>{action?.busy && !action.cancelling && !action.modifying ? '正在保存…' : '确认'}</button>
+        <button type="button" disabled={action?.busy || action?.modifying} onClick={action?.onModify}>修改</button>
+        {action?.onCancel && <button type="button" disabled={action.busy || action.modifying} onClick={action.onCancel}>{action.cancelling ? '正在取消…' : '取消'}</button>}
+      </p>}
+      {action?.error && <p role="alert">{action.error}</p>}
+      {!cannotVerifyTestOnlyResult && !eligible && !saved && !cancelled && <p>{confirmationIsExpired(turn) ? '这项确认已过期，请重新提出。' : '暂时无法确认，请重新核对。'}</p>}
+    </div>;
+  }
   return <Card className="assistant-confirmation"><CardContent>
     <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : intent ? '确认执行意图' : intake ? '确认本次完整安排' : batch ? '确认以下安排' : '确认变更' : saved ? demoMode ? '演示已确认' : intent ? '操作已完成' : '变更已保存' : '变更记录'}</h3>{description && <p>{description}</p>}</div></div>
     {beforeSummary && <p className="assistant-change-before">原有内容：{beforeSummary}</p>}

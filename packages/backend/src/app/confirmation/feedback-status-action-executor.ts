@@ -128,7 +128,7 @@ export function createFeedbackStatusActionExecutor(
 
       // 教师归属：只读当前 teacher 的反馈；跨 teacher 与不存在统一 NOT_FOUND，不修改状态。
       const existing = await tx.parentFeedback.findFirst({
-        where: { id: input.target.id, teacherId: input.teacherId },
+        where: { id: input.target.id, teacherId: input.teacherId, deletedAtTs: null },
       });
       if (!existing) return err(notFound('家长反馈不存在'));
       if (!isFeedbackStatus(existing.status)) {
@@ -192,6 +192,7 @@ export function createFeedbackStatusActionExecutor(
           id: input.target.id,
           teacherId: input.teacherId,
           status: currentStatus,
+          deletedAtTs: null,
           updatedAtTs: expectedUpdatedAt,
         },
         data: {
@@ -206,7 +207,7 @@ export function createFeedbackStatusActionExecutor(
       });
       if (updated.count === 0) {
         const current = await tx.parentFeedback.findFirst({
-          where: { id: input.target.id, teacherId: input.teacherId },
+          where: { id: input.target.id, teacherId: input.teacherId, deletedAtTs: null },
           select: { id: true },
         });
         return current ? err(versionConflict()) : err(notFound('家长反馈不存在'));

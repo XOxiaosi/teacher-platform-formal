@@ -120,7 +120,7 @@ describe('A05 generation uses only current server evidence', () => {
     expect(runtimeDriver.run).not.toHaveBeenCalled();
   });
 
-  it('decrypts student identity but excludes historic feedback and unconfirmed profile facts', async () => {
+  it('decrypts identity, excludes unconfirmed facts and separates historic feedback from current evidence', async () => {
     const { student } = await fixture();
     await prisma.student.update({ where: { id: student.id }, data: { name: encryptFieldValue(cipher, '加密姓名'),
       grade: encryptFieldValue(cipher, '五年级'), stageGoal: encryptFieldValue(cipher, '未确认画像目标') } });
@@ -130,7 +130,12 @@ describe('A05 generation uses only current server evidence', () => {
     expect((await useCase.execute({ teacherId: TEACHER_A, studentId: student.id })).ok).toBe(true);
     const prompt = vi.mocked(runtimeDriver.run).mock.calls[0][0].message;
     expect(prompt).toContain('加密姓名'); expect(prompt).toContain('五年级');
-    for (const text of ['未确认画像目标', '历史生成内容不能成为事实', '旧反馈生成事实', 'enc:v1']) expect(prompt).not.toContain(text);
+    for (const text of ['未确认画像目标', 'enc:v1']) expect(prompt).not.toContain(text);
+    const [facts, history] = prompt.split('该生近期历史反馈');
+    expect(facts).not.toContain('历史生成内容不能成为事实');
+    expect(facts).not.toContain('旧反馈生成事实');
+    expect(history).toContain('历史生成内容不能成为事实');
+    expect(history).toContain('不是本次课堂事实');
   });
 
   it.each(['', '标题：空内容\n内容：\n所以这样写：无正文', '标题：只有标题'])('rejects incomplete model content %j', async content => {

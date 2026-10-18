@@ -12,7 +12,7 @@ import { createConversationService } from '../../features/conversation/index.js'
 import { createAgentExecutionService } from '../../features/agent-execution/index.js';
 import { createTeachingTaskService } from '../../features/teaching-tasks/index.js';
 import { createMemoService } from '../../features/memos/index.js';
-import { createFeedbackDraftTaskService, createFeedbackService } from '../../features/feedback/index.js';
+import { createFeedbackService } from '../../features/feedback/index.js';
 import { createFeedbackLifecycle } from '../use-cases/feedback-lifecycle.js';
 import {
   createPendingActionAgendaReader,
@@ -45,9 +45,7 @@ import { createUpdateLessonRecordUseCase } from '../use-cases/update-lesson-reco
 import { createUpdatePaymentUseCase } from '../use-cases/update-payment/index.js';
 import { createUpdateMemoUseCase } from '../use-cases/update-memo/index.js';
 import { createUpdateParentFeedbackContentUseCase } from '../use-cases/update-parent-feedback-content/index.js';
-import { createGenerateFeedbackDraftUseCase } from '../use-cases/generate-feedback-draft/index.js';
 import { createLessonStatusFixUseCase } from '../use-cases/lesson-status-fix/index.js';
-import { createAssembleParentFeedbackContextUseCase } from '../use-cases/assemble-parent-feedback-context/index.js';
 import { createCaptureScoreFromTextUseCase } from '../use-cases/capture-score-from-text/index.js';
 import { createCommunicationService } from '../../features/student-communications/index.js';
 import { redactCommunicationCreateReceipts } from '../../features/student-communications/communication-receipts.js';
@@ -68,6 +66,9 @@ import {
 } from '../../features/media/index.js';
 import { createCaptureCommunicationFromTextUseCase } from '../use-cases/capture-communication-from-text/index.js';
 import { createFieldCipherFromEnv } from '../../shared/field-encryption/index.js';
+import { createFeedbackServices } from './feedback-services-assembly.js';
+import { createContentSourceAccess, createTeachingContentAccess } from './teaching-content-access.js';
+import { createTeachingContentRoutes } from './teaching-content-assembly.js';
 import {
   createConfirmationTransactionPort,
   createDatabaseConfirmableActionRegistry,
@@ -78,7 +79,7 @@ import { createTeachingTaskRuntimeWorker } from '../teaching-runtime/teaching-ta
 import { createTeachingTaskRuntimeRecovery } from '../teaching-runtime/teaching-task-runtime-recovery.js';
 import { createAppStorageForMode, createPlatformServicesForMode } from './platform-services-assembly.js';
 import { createMediaTenantClientRunner } from './media-tenant-context.js';
-import { createUnavailableTeachingRuntime, toTaskRuntimeAvailability } from '../teaching-runtime/runtime-driver.js';
+import { toTaskRuntimeAvailability } from '../teaching-runtime/runtime-driver.js';
 import type {
   CoreRouteDependencies,
   CoreRouterOptions,
@@ -102,6 +103,8 @@ export function createCoreRouteDependencies(
     : undefined;
   // S2/S3：业务服务使用请求期 getClient（databaseRouter 注入），单库回退装配期 client
   const clientProvider = createClientProvider(prisma);
+  const contentAccess = createTeachingContentAccess(prisma, options);
+  const sourceAccess = createContentSourceAccess(clientProvider.getClient, contentAccess);
   // P8 phase-3 批1：字段加密 cipher 统一装配（ENCRYPTION_KEY env；未配置 → undefined 惰性 SAFETY_BLOCK）
   const fieldCipher = createFieldCipherFromEnv();
   let providerUsageService: ProviderUsageService | undefined;
@@ -118,6 +121,7 @@ export function createCoreRouteDependencies(
     prisma,
     getClient: clientProvider.getClient,
     cipher: fieldCipher,
+    sourceAccess,
     runtimeAvailability: teachingRuntimeAvailability,
   });
   if (configuredTeachingDriver && options?.dbRouter && !options.dbPool) {
@@ -139,6 +143,8 @@ export function createCoreRouteDependencies(
           getClient: clientProvider.getClient,
           tasks: teachingTasks,
           cipher: fieldCipher,
+          contentAccess,
+          sourceAccess,
           actionTokenSigner: options?.confirmation?.actionTokenSigner,
           teacherServiceQueries: () => providerUsageService ? {
             providerUsage: providerUsageService,
@@ -231,15 +237,7 @@ export function createCoreRouteDependencies(
       ? { prisma, allowedCidrs: [], endpointValidation: 'static', runtimeEnabled: false }
       : { prisma },
   );
-  const assembleParentFeedbackContext = createAssembleParentFeedbackContextUseCase({ prisma, getClient: clientProvider.getClient, cipher: fieldCipher });
-  const generateFeedbackDraft = createGenerateFeedbackDraftUseCase({
-    prisma,
-    runtimeDriver: configuredTeachingDriver ?? createUnavailableTeachingRuntime(),
-    context: assembleParentFeedbackContext,
-    getClient: clientProvider.getClient,
-  });
-  const feedbackDraftTasks = createFeedbackDraftTaskService({ prisma, getClient: clientProvider.getClient, cipher: fieldCipher,
-    context: assembleParentFeedbackContext, generator: generateFeedbackDraft });
+  const { feedbackV2, feedbackDraftTasks } = createFeedbackServices(prisma, clientProvider.getClient, fieldCipher, configuredTeachingDriver);
   const captureScoreFromText = aiClient
     ? createCaptureScoreFromTextUseCase({ prisma, aiClient, assessments, getClient: clientProvider.getClient })
     : undefined;
@@ -403,6 +401,7 @@ export function createCoreRouteDependencies(
       getClient: confirmationClientProvider.getClient,
       cipher: fieldCipher,
       registryFactory: (tx) => createDatabaseConfirmableActionRegistry(tx, {
+        sourceAccess,
         cipher: fieldCipher,
         moderation: platformServices.moderation?.provider === 'local'
           ? platformServices.moderation
@@ -447,6 +446,7 @@ export function createCoreRouteDependencies(
 
   return {
     agenda: { agenda },
+    teachingContent: createTeachingContentRoutes(prisma, options, media),
     teachingTasks,
     teachingRuntimeWorker,
     edits,
@@ -475,6 +475,7 @@ export function createCoreRouteDependencies(
     capture: { capture },
     ...(legacyAgent ? { agent: legacyAgent } : {}),
     feedback: {
+      feedbackV2,
       feedbackLifecycle: createFeedbackLifecycle({ getClient: (editClientProvider ?? clientProvider).getClient, cipher: fieldCipher, moderation: platformServices.moderation }),
       feedbackDraftTasks,
       feedbackService: createFeedbackService({

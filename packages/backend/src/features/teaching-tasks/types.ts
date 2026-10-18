@@ -11,6 +11,10 @@ export type StepKind = 'query';
 
 export interface TaskError { code: string; message: string; retryable: boolean; }
 export interface SourceRef { type: string; id: string; version: string; }
+/** Permission-aware access to content stored outside the caller's database. */
+export interface TeachingSourceAccess {
+  contentVersion(teacherId: string, id: string): Promise<string | null>;
+}
 export interface TaskDTO {
   id: string; conversationId: string; currentExecutionId: string | null;
   title: string | null; status: TaskStatus; version: number;
@@ -40,6 +44,7 @@ export interface CreateTeachingTaskServiceOptions {
   /** Internal integration/test switch. It is never derived from an HTTP request. */
   runtimeAvailability?: RuntimeAvailability;
   leaseMs?: number;
+  sourceAccess?: TeachingSourceAccess;
 }
 
 export interface TeachingTaskService {

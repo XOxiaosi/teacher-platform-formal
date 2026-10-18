@@ -24,7 +24,7 @@ describe('A05 feedback context admission', () => {
     expect(definitions.map(tool => tool.name)).not.toContain('feedback.updateStatus');
   });
 
-  it('feedback.list 固定 teacherId 并透传状态与分页过滤', async () => {
+  it('feedback.list 固定 teacherId、排除已删除草稿并透传状态与分页过滤', async () => {
     const { findMany, count, getClient, registry } = fixture();
     const result = await registry.execute('feedback.list', {
       studentId: 'student-a', status: 'draft', page: 2, pageSize: 5,
@@ -32,10 +32,10 @@ describe('A05 feedback context admission', () => {
     expect(result).toEqual({ ok: true, value: { items: [], total: 0 } });
     expect(getClient).toHaveBeenCalled();
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { teacherId: 'teacher-a', studentId: 'student-a', status: 'draft' },
+      where: { teacherId: 'teacher-a', studentId: 'student-a', status: 'draft', deletedAtTs: null },
       skip: 5, take: 5,
     }));
-    expect(count).toHaveBeenCalledWith({ where: { teacherId: 'teacher-a', studentId: 'student-a', status: 'draft' } });
+    expect(count).toHaveBeenCalledWith({ where: { teacherId: 'teacher-a', studentId: 'student-a', status: 'draft', deletedAtTs: null } });
   });
 
   it('教学工具端口只暴露已审计的反馈读取，不能执行 feedback.create', async () => {

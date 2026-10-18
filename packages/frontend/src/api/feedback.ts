@@ -84,6 +84,13 @@ export function updateFeedbackContent(
   });
 }
 
+export function deleteFeedbackDraft(teacherId: string, feedbackId: string, body: { clientRequestId: string; expectedUpdatedAt: string }): Promise<unknown> {
+  return apiRequest(`/feedback/${encodeURIComponent(feedbackId)}/delete`, { method: 'POST', teacherId, body });
+}
+export function reviseFeedbackDraft(teacherId: string, feedbackId: string, body: { clientRequestId: string; expectedUpdatedAt: string; title: string; content: string; newVersion?: boolean }): Promise<{ saved: boolean; error?: { message: string } }> {
+  return apiRequest(`/feedback/${encodeURIComponent(feedbackId)}/revise`, { method: 'POST', teacherId, body });
+}
+
 // ---- 保存与列表 ----
 
 export interface FeedbackSnapshotData {

@@ -225,6 +225,7 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
   // Default remains same-host nginx. Containers must name the exact proxy CIDR;
   // never enable trust-all or hop-count trust for forwarded IP/HTTPS headers.
   app.set('trust proxy', trustedProxyCidrs);
+  app.use('/api/v1/teaching-content', express.json({ limit: '1mb' }));
   app.use(express.json());
   app.use(createRequestIdMiddleware());
   app.use(createRequestLogMiddleware(logger));

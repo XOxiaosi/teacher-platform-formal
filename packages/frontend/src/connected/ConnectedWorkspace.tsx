@@ -14,7 +14,8 @@ import {
   getFeedbackSnapshot,
   listFeedbackDraftTasks,
   retryFeedbackDraftTask,
-  updateFeedbackContent,
+  deleteFeedbackDraft,
+  reviseFeedbackDraft,
   updateFeedbackDraftTask,
 } from '../api/feedback';
 import { Dialog, Shell } from '../preview/Chrome';
@@ -202,9 +203,24 @@ export function ConnectedWorkspace() {
         keys.current.delete(intent);
       });
     },
-    saveFeedback: async ({ id, studentId, title, content, lessonId, evidence, windowStart, windowEnd, generationTaskId }) => {
+    deleteFeedback: async (feedback) => {
+      const expectedUpdatedAt = feedback.version;
+      if (!expectedUpdatedAt) throw new Error('反馈版本缺失，请刷新后重试。');
+      const intent = `feedback-delete:${feedback.id}:${expectedUpdatedAt}`;
+      await transaction(async () => {
+        await deleteFeedbackDraft(auth.teacherId!, feedback.id, { clientRequestId: requestKey(intent), expectedUpdatedAt });
+        keys.current.delete(intent);
+      });
+    },
+    saveFeedback: async ({ id, studentId, title, content, lessonId, evidence, windowStart, windowEnd, generationTaskId, expectedUpdatedAt: originalVersion }) => {
       if (id) {
-        await transaction(() => updateFeedbackContent(auth.teacherId!, id, { expectedUpdatedAt: snapshotRef.current!.feedbackVersions[id], changes: { title, content } }));
+        const expectedUpdatedAt = originalVersion ?? snapshotRef.current!.feedbackVersions[id];
+        const intent = `feedback-revise:${JSON.stringify({ id, expectedUpdatedAt, title, content })}`;
+        await transaction(async () => {
+          const result = await reviseFeedbackDraft(auth.teacherId!, id, { clientRequestId: requestKey(intent), expectedUpdatedAt, title, content });
+          if (!result.saved) throw new Error(result.error?.message || '修改正文已保留，但尚未保存，请在反馈库重试。');
+          keys.current.delete(intent);
+        });
         return;
       }
       const intent = `feedback:${JSON.stringify({ studentId, lessonId, title, content, evidence, windowStart, windowEnd, generationTaskId })}`;
@@ -258,7 +274,7 @@ export function ConnectedWorkspace() {
   const normalized = page === 'schedule' ? 'schedules' : page === 'ai' ? 'agent' : page;
   const content = page === 'daily-review' ? <DailyWorkspace teacherId={auth.teacherId!} data={snapshot.data} onChanged={reload} /> : page === 'captures' ? <CaptureInbox key={auth.teacherId} teacherId={auth.teacherId!} onRecordsChanged={reload} students={snapshot.data.students} /> : page === 'students' ? <StudentPages actions={actions} studentId={route[1]} communicationPanel={(studentId) => <CommunicationPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} recordPanel={(studentId) => <StudentRecordPanel teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onRecordsChanged={reload} />} timelinePanel={(studentId) => <StudentTimelineReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} />} ledgerPanel={(studentId) => <StudentLedgerReadback teacherId={auth.teacherId!} studentId={studentId} refreshToken={snapshot} onLedgerChanged={reload} />} /> : ['agent', 'schedules', 'finance', 'feedback', 'settings'].includes(normalized) ? <Workflows page={normalized} actions={actions} assistantContent={<AssistantWorkspace teacherId={auth.teacherId!} transport={assistantTransport} presentationMode="formal" onWorkspaceRefresh={reload} runtimeCheckState={runtimeCheckState} onRuntimeRefresh={refreshRuntime} />} wechatSettings={<WechatConnection key={auth.teacherId} embedded />} dataImport={<DataImportPanel onImported={reload} />} connectedTeachingPreferences={<ConnectedTeachingPreferences />} connectedSupportFeedback={<SupportFeedback actions={actions} />} desktopSettings={<DesktopAppSettings />} accountProfile={<AccountProfile onSaved={auth.syncDisplayNameFromSavedProfile} />} /> : <TodayPage actions={actions} />;
   return <><div inert={busy || undefined} aria-busy={busy}>
-    <Shell headerActions={<><ResourceLibraryEntry /><SupportFeedbackEntry pageName={feedbackPageName(route)} actions={actions} /></>} page={normalized} studioName={snapshot.data.studioName} displayName={auth.displayName || '教师'} accountActions={<><a className="button secondary small" href="#/settings/account">个人资料</a><a className="button secondary small" href="#/captures">待核对材料</a><span>{auth.email}</span><button className="button secondary small" onClick={retry}>刷新资料</button><button className="button secondary small" onClick={() => void auth.logout()}>退出登录</button></>}>
+    <Shell headerActions={<><ResourceLibraryEntry teacherId={auth.teacherId!} students={snapshot.data.students} /><SupportFeedbackEntry pageName={feedbackPageName(route)} actions={actions} /></>} page={normalized} studioName={snapshot.data.studioName} displayName={auth.displayName || '教师'} accountActions={<><a className="button secondary small" href="#/settings/account">个人资料</a><a className="button secondary small" href="#/captures">待核对材料</a><span>{auth.email}</span><button className="button secondary small" onClick={retry}>刷新资料</button><button className="button secondary small" onClick={() => void auth.logout()}>退出登录</button></>}>
       {(error || auth.error) && <div className="connected-error" role="alert">{error || auth.error}</div>}{content}
     </Shell>{dialog && <Dialog title={dialog.title} onClose={close} disabled={busy}>{dialog.body}</Dialog>}
   </div>{completionSchedule && <LessonCompletion teacherId={auth.teacherId!} schedule={completionSchedule} students={snapshot.data.students} onClose={() => setCompletionSchedule(null)} onConfirm={async (attendance: LessonCompletionAttendance[]) => {

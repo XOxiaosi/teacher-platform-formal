@@ -3,6 +3,7 @@ import { err, internalError, ok, validationError } from '@teacher-platform/contr
 import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { conversationTurnSourceVersion, sourceRefsCurrent } from '../../features/teaching-tasks/teaching-task-sources.js';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
+import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 
 export interface ConversationMemoryScope {
   conversationId: string;
@@ -10,6 +11,7 @@ export interface ConversationMemoryScope {
   currentSeq: number | null;
   currentCreatedAtTs: Date;
   cipher: FieldCipher;
+  sourceAccess?: TeachingSourceAccess;
 }
 const NAME = 'conversation.memory.search';
 const CONTENT_CHARS = 500;
@@ -83,7 +85,7 @@ export function registerConversationMemoryTool(registry: ToolRegistry, getClient
           cursor = { createdAtTs: row.createdAtTs, id: row.id };
           const content = decryptFieldValue(scope.cipher, row.content);
           if ((!query || content.toLocaleLowerCase().includes(query))
-            && await sourceRefsCurrent(db, context.teacherId, [{ type: 'ConversationTurn', id: row.id, version: conversationTurnSourceVersion(row) }])) {
+            && await sourceRefsCurrent(db, context.teacherId, [{ type: 'ConversationTurn', id: row.id, version: conversationTurnSourceVersion(row) }], scope.sourceAccess)) {
             matches.push({ row, content });
           }
           hasMore = !a.turnId && index < rows.length - 1;

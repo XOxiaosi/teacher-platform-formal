@@ -1,0 +1,63 @@
+// Teaching workspace documents use one versioned, encrypted envelope. Student IDs
+// and ownership stay queryable; titles, source text and answers never do.
+model TeachingContentDocument {
+  id             String   @id @default(cuid())
+  teacherId      String
+  kind           String
+  studentId      String?
+  parentId       String?
+  visibility     String   @default("private")
+  version        Int      @default(1)
+  payloadCiphertext String
+  deletedAtTs    DateTime? @db.Timestamptz(3)
+  createdAtTs    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAtTs    DateTime @updatedAt @db.Timestamptz(3)
+  versions       TeachingContentVersion[]
+  original       TeachingContentOriginal?
+  @@index([teacherId, kind, deletedAtTs])
+  @@index([teacherId, studentId, kind])
+  @@index([parentId])
+}
+
+model TeachingContentVersion {
+  id             String @id @default(cuid())
+  teacherId      String
+  documentId     String
+  version        Int
+  snapshotCiphertext String
+  createdAtTs    DateTime @default(now()) @db.Timestamptz(3)
+  document       TeachingContentDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  @@unique([documentId, version])
+}
+
+model TeachingContentOriginal {
+  id             String @id @default(cuid())
+  teacherId      String
+  documentId     String @unique
+  contentCiphertext String
+  recognitionCiphertext String?
+  document       TeachingContentDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model TeachingContentReceipt {
+  id             String @id @default(cuid())
+  teacherId      String
+  requestId      String
+  fingerprint    String
+  resultCiphertext String
+  createdAtTs    DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([teacherId, requestId])
+}
+
+// This is explicit delegated access, never a platform administrator role.
+model TeachingContentGrant {
+  id             String @id @default(cuid())
+  ownerTeacherId String
+  collaboratorTeacherId String
+  permissionsCiphertext String
+  status         String @default("active")
+  createdAtTs    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAtTs    DateTime @updatedAt @db.Timestamptz(3)
+  @@unique([ownerTeacherId, collaboratorTeacherId])
+  @@index([collaboratorTeacherId, status])
+}

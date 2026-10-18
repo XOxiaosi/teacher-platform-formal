@@ -6,6 +6,7 @@ export const bridgeFiles = [
   'scripts/dsh-teaching-host-protocol.ts',
   'scripts/dsh-teaching-system-prompt.ts',
   'scripts/dsh-intent-confirmation-prompt.ts',
+  'scripts/dsh-teaching-content-prompt.ts',
   'packages/backend/src/app/teaching-runtime/dsh-adapter-contract.ts',
   'packages/backend/src/app/teaching-runtime/teaching-capabilities.ts',
 ];

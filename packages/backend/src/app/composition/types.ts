@@ -161,6 +161,7 @@ export interface EditRouteDependencies {
 }
 
 export interface FeedbackGenerateRouteDependencies {
+  feedbackV2?: ReturnType<typeof import('../../features/feedback/feedback-v2-service.js').createFeedbackV2Service>;
   feedbackLifecycle?: import('../use-cases/feedback-lifecycle.js').FeedbackLifecycle;
   feedbackService: FeedbackService;
   feedbackDraftTasks: FeedbackDraftTaskService;
@@ -192,6 +193,7 @@ export interface ProviderConfigRouteDependencies {
 }
 
 export interface CoreRouteDependencies {
+  teachingContent?: Router;
   teachingPreferences?: ReturnType<typeof import('../../features/teacher-preferences/teacher-preferences-service.js').createTeacherPreferencesService>;
   teachingTasks?: TeachingTaskService;
   teachingRuntimeWorker?: TeachingTaskRuntimeWorker;

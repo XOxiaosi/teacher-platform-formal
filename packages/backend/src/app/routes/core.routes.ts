@@ -32,7 +32,6 @@ export type { CoreRouterOptions };
 interface RoutedDbView {
   db?: { dbName?: string };
 }
-
 export function createCoreRouter(prisma: PrismaClient, options?: CoreRouterOptions): Router {
   const router = Router();
   const dependencies = options?.dependencies ?? createCoreRouteDependencies(prisma, options);
@@ -97,6 +96,7 @@ export function createCoreRouter(prisma: PrismaClient, options?: CoreRouterOptio
     router.use(createAgentRouter(dependencies.agent));
   }
   router.use(createFeedbackRouter(dependencies.feedback));
+  if (dependencies.teachingContent) router.use(dependencies.teachingContent);
   router.use(createRequirementRouter(dependencies.requirements));
   // 平台共享库服务；路由内部校验登录与归属。
   if (dependencies.providerConfig && options?.authService) {

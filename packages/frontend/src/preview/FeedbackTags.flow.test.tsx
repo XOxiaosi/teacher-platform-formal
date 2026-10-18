@@ -36,7 +36,7 @@ function openNewFeedback() {
 }
 
 describe('tag feedback through the real feedback page', () => {
-  it('creates an editable tag draft, copies the current edits and saves only after an explicit click without calling the model', async () => {
+  it('uses tags as observations without fabricating a fixed feedback, copies manual body only and saves manual edits', async () => {
     const createFeedbackDraftTask = vi.fn();
     const saveFeedback = vi.fn().mockResolvedValue(undefined);
     const changeFeedbackStatus = vi.fn();
@@ -44,17 +44,17 @@ describe('tag feedback through the real feedback page', () => {
     openNewFeedback();
     fireEvent.click(screen.getByLabelText('参与积极'));
     const body = screen.getByLabelText('正文') as HTMLTextAreaElement;
-    expect(body.value).toContain('王浩然');
-    expect(body.value).toContain('课堂讨论中愿意表达自己的思路');
-    expect(screen.getByLabelText('标题')).toHaveValue('王浩然课后反馈');
-    const edited = `${body.value}\n教师核对补充：今天主动讲解了第二题。`;
+    expect(body.value).toBe('');
+    expect(screen.getByLabelText('标题')).toHaveValue('');
+    const edited = '今天主动讲解了第二题，建议继续保留说思路的习惯。';
+    fireEvent.change(screen.getByLabelText('标题'), { target: { value: '王浩然课后反馈' } });
     fireEvent.change(body, { target: { value: edited } });
     fireEvent.click(screen.getByLabelText('步骤待规范'));
     expect(body).toHaveValue(edited);
     expect(saveFeedback).not.toHaveBeenCalled();
     expect(createFeedbackDraftTask).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '复制当前初稿' }));
-    await waitFor(() => expect(copyText).toHaveBeenCalledWith(`王浩然课后反馈\n${edited}`));
+    await waitFor(() => expect(copyText).toHaveBeenCalledWith(edited));
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
     await waitFor(() => expect(saveFeedback).toHaveBeenCalledWith({ studentId: 's2', title: '王浩然课后反馈', content: edited, id: undefined }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -74,7 +74,7 @@ describe('tag feedback through the real feedback page', () => {
     expect(screen.getByLabelText('参与积极')).not.toBeChecked();
     fireEvent.click(screen.getByLabelText('方法有进步'));
     const body = screen.getByLabelText('正文') as HTMLTextAreaElement;
-    expect(body.value).toContain('李雨桐');
+    expect(body.value).toBe('');
     expect(body.value).not.toContain('王浩然');
     expect(body.value).not.toContain('课堂讨论中愿意表达自己的思路');
     expect(saveFeedback).not.toHaveBeenCalled();
@@ -112,6 +112,7 @@ describe('tag feedback through the real feedback page', () => {
     render(<FeedbackHarness overrides={{ toast, saveFeedback }} />);
     openNewFeedback();
     fireEvent.click(screen.getByLabelText('参与积极'));
+    fireEvent.change(screen.getByLabelText('正文'), { target: { value: '教师填写的真实反馈正文' } });
     const content = (screen.getByLabelText('正文') as HTMLTextAreaElement).value;
     fireEvent.click(screen.getByRole('button', { name: '复制当前初稿' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('未能复制，请选中正文手动复制。', 'warn'));

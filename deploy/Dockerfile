@@ -121,6 +121,7 @@ COPY --from=build /app/scripts/dsh-teaching-compaction.ts ./scripts/dsh-teaching
 COPY --from=build /app/scripts/dsh-teaching-host-protocol.ts ./scripts/dsh-teaching-host-protocol.ts
 COPY --from=build /app/scripts/dsh-teaching-system-prompt.ts ./scripts/dsh-teaching-system-prompt.ts
 COPY --from=build /app/scripts/dsh-intent-confirmation-prompt.ts ./scripts/dsh-intent-confirmation-prompt.ts
+COPY --from=build /app/scripts/dsh-teaching-content-prompt.ts ./scripts/dsh-teaching-content-prompt.ts
 COPY --from=build /app/packages/backend/src/app/teaching-runtime/dsh-adapter-contract.ts ./packages/backend/src/app/teaching-runtime/dsh-adapter-contract.ts
 COPY --from=build /app/packages/backend/src/app/teaching-runtime/teaching-capabilities.ts ./packages/backend/src/app/teaching-runtime/teaching-capabilities.ts
 # Exercise the trimmed runtime, not the larger build tree. No provider call.

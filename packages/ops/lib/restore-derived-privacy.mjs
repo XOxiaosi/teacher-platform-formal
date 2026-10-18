@@ -5,7 +5,7 @@
 export const DERIVED_AUTHORITY_COLUMNS = {
   ChangeLog: 'id,"teacherId",module,action,"targetType","targetId",before,after,diff',
   WebMutationReceipt: 'id,"teacherId","clientRequestId",fingerprint,ciphertext',
-  FeedbackDraftTask: 'id,"teacherId","studentId","clientRequestId","requestFingerprint",status,version,"attemptCount",retryable,"requestCiphertext","draftCiphertext","generationCiphertext","errorCiphertext","savedFeedbackId","updatedAtTs"',
+  FeedbackDraftTask: 'id,"teacherId","studentId","clientRequestId","requestFingerprint",status,version,"attemptCount",retryable,"requestCiphertext","draftCiphertext","generationCiphertext","errorCiphertext","savedFeedbackId","resultFeedbackId","updatedAtTs"',
   FeedbackDraftAttempt: 'id,"teacherId","taskId","clientRequestId","requestFingerprint",status,"modelCallStartedAtTs","modelCallEndedAtTs","resultCiphertext","errorCiphertext","updatedAtTs"',
   ...Object.fromEntries(['ParentFeedback', 'FeedbackContextSnapshot', 'FeedbackEvidence'].map(table =>
     [table, `id,"teacherId",md5(to_jsonb("${table}")::text) AS fingerprint`])),
@@ -50,7 +50,7 @@ export function derivedPrivacyReplaySql() {
       version=GREATEST(r.version,a.version)+1,"attemptCount"=a."attemptCount",retryable=false,
       "requestCiphertext"=a."requestCiphertext","draftCiphertext"=a."draftCiphertext",
       "generationCiphertext"=a."generationCiphertext","errorCiphertext"=a."errorCiphertext",
-      "savedFeedbackId"=a."savedFeedbackId","updatedAtTs"=clock_timestamp()
+      "savedFeedbackId"=a."savedFeedbackId","resultFeedbackId"=a."resultFeedbackId","updatedAtTs"=clock_timestamp()
       FROM ${currentRows('FeedbackDraftTask')} a WHERE r.id=a.id AND r."teacherId"=a."teacherId";
     UPDATE "FeedbackDraftAttempt" r SET status=CASE WHEN a.status='running' THEN 'uncertain' ELSE a.status END,
       "modelCallStartedAtTs"=a."modelCallStartedAtTs","modelCallEndedAtTs"=a."modelCallEndedAtTs",

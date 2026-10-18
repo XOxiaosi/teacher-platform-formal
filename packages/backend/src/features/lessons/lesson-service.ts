@@ -227,9 +227,6 @@ export function createLessonService(
             studentId: existing.studentId,
           });
           if (!balance.ok) return balance;
-          if (balance.value.remaining < 1) {
-            return err(validationError('课时余额不足，不能把待确认课次标记为已出勤', 'targetStatus'));
-          }
         }
 
         const now = await createDatabaseTrustedClock(tx).now();

@@ -17,23 +17,24 @@ export function buildTagFeedback(name: string, selected: string[]) {
   return `家长您好，和您同步一下${name}的课堂情况。\n\n具体表现：${chosen.map(tag => tag.observation).join('；')}。\n学习重点：${chosen.map(tag => tag.focus).join('；')}。\n下节安排：${chosen.map(tag => tag.next).join('；')}。\n家里配合：${chosen[0].home}。`;
 }
 
-export function FeedbackTags({ name, content, onDraft, disabled }: { name: string; content: string; onDraft: (content: string) => void; disabled?: boolean }) {
+export function FeedbackTags({ name, content, onDraft, onObservation, disabled }: { name: string; content: string; onDraft?: (content: string) => void; onObservation?: (observation: string) => void; disabled?: boolean }) {
   const [selected, setSelected] = useState<string[]>([]);
   const lastApplied = useRef('');
   const generated = buildTagFeedback(name, selected);
   const change = (id: string, checked: boolean) => {
     const next = checked ? [...selected, id] : selected.filter(value => value !== id);
     setSelected(next);
+    if (onObservation) { onObservation(tags.filter(tag => next.includes(tag.id)).map(tag => tag.label).join('、')); return; }
     const nextContent = buildTagFeedback(name, next);
     if (!content.trim() || content === lastApplied.current) {
-      onDraft(nextContent); lastApplied.current = nextContent;
+      onDraft?.(nextContent); lastApplied.current = nextContent;
     }
   };
   const needsApply = Boolean(generated && content !== generated);
   return <fieldset className="feedback-tags" disabled={disabled}>
-    <legend>选择本次表现，生成家长反馈</legend>
-    <p className="form-hint">只选择你实际观察到的表现。初稿可编辑、复制，发送前请核对具体内容和下节安排。</p>
+    <legend>{onObservation ? '选择本次观察，供 AI 写作参考' : '选择本次表现，生成家长反馈'}</legend>
+    <p className="form-hint">{onObservation ? '标签仅提示写作重点，AI 仍依据真实教学记录成稿；不会用固定文案覆盖正文。' : '只选择你实际观察到的表现。初稿可编辑、复制，发送前请核对具体内容和下节安排。'}</p>
     <div className="feedback-tag-options">{tags.map(tag => <label key={tag.id}><input type="checkbox" checked={selected.includes(tag.id)} onChange={event => change(tag.id, event.target.checked)} />{tag.label}</label>)}</div>
-    {needsApply && <><p className="form-hint">已保留你编辑过的正文，下面是新标签生成的建议初稿。</p><details><summary>查看标签初稿</summary><p className="feedback-body">{generated}</p></details><Button type="button" variant="outline" size="sm" onClick={() => { onDraft(generated); lastApplied.current = generated; }}>用标签初稿替换正文</Button></>}
+    {!onObservation && needsApply && <><p className="form-hint">已保留你编辑过的正文，下面是新标签生成的建议初稿。</p><details><summary>查看标签初稿</summary><p className="feedback-body">{generated}</p></details><Button type="button" variant="outline" size="sm" onClick={() => { onDraft?.(generated); lastApplied.current = generated; }}>用标签初稿替换正文</Button></>}
   </fieldset>;
 }

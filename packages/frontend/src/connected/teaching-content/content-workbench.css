@@ -1,0 +1,21 @@
+.teaching-content-dialog { width: min(1080px, 96vw); max-width: min(1080px, 96vw) !important; max-height: 90dvh; overflow: auto; }
+.teaching-content-workbench { min-width: 0; }
+.teaching-content-workbench nav, .content-controls { display: flex; flex-wrap: wrap; gap: .65rem; align-items: end; margin: .75rem 0; }
+.teaching-content-workbench button, .content-file { border: 1px solid var(--border); border-radius: .5rem; padding: .4rem .65rem; background: var(--background); cursor: pointer; }
+.teaching-content-workbench nav [aria-current="page"] { background: var(--primary); color: var(--primary-foreground); }
+.teaching-content-workbench button:disabled { opacity: .55; cursor: wait; }
+.teaching-content-workbench label { display: grid; gap: .3rem; font-size: .85rem; }
+.teaching-content-workbench input:not([type="checkbox"]), .teaching-content-workbench select, .teaching-content-workbench textarea { box-sizing: border-box; min-width: 0; max-width: 100%; border: 1px solid var(--border); border-radius: .4rem; padding: .45rem; background: var(--background); color: var(--foreground); font: inherit; }
+.teaching-content-workbench textarea { width: 100%; }
+.content-help { font-size: .85rem; color: var(--muted-foreground); }
+.content-document-list { display: grid; gap: .4rem; }
+.content-document-row { display: flex; gap: .5rem; align-items: center; border-bottom: 1px solid var(--border); padding: .4rem 0; }
+.content-document-row > button:first-child { display: grid; gap: .25rem; flex: 1; min-width: 0; text-align: left; border: 0; overflow-wrap: anywhere; }
+.content-document-row span { color: var(--muted-foreground); font-size: .8rem; }
+.content-preview, .content-editor, .content-assessment { border-top: 1px solid var(--border); padding-top: 1rem; margin-top: 1rem; }
+.content-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 50vh; overflow: auto; }
+.teaching-content-workbench [role="alert"] { color: var(--destructive); }
+.teaching-content-workbench fieldset { margin: .75rem 0; padding: .6rem; border: 1px solid var(--border); }
+.content-collaboration fieldset label { display: inline-flex; align-items: center; margin-right: 1rem; }
+.content-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem; }
+@media (max-width: 600px) { .teaching-content-workbench input, .teaching-content-workbench select, .teaching-content-workbench textarea { font-size: 16px !important; } .content-controls > label { width: 100%; } }

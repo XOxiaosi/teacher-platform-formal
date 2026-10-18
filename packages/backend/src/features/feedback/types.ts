@@ -52,6 +52,8 @@ export interface CreateFeedbackServiceOptions {
   logger?: Logger;
   /** ParentFeedback create 显式同事务审计 factory；测试可注入失败实现。 */
   changelogFactory?: ChangelogFactory;
+  /** Runtime lease/source check, executed in the same transaction as a DSH write. */
+  writeGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 
 export interface ParentFeedbackData {
@@ -129,6 +131,7 @@ export interface FeedbackDraftGeneratorExecutor {
     classSize?: '1v1' | 'small' | 'large';
     parentType?: 'normal' | 'scores' | 'sensitive';
     focus?: 'highlight' | 'problem' | 'cooperation' | 'summary';
+    observationNotes?: string;
     runtime?: {
       taskId: string;
       executionId: string;
@@ -176,11 +179,14 @@ export interface CreateFeedbackDraftTaskInput {
   classSize?: '1v1' | 'small' | 'large';
   parentType?: 'normal' | 'scores' | 'sensitive';
   focus?: 'highlight' | 'problem' | 'cooperation' | 'summary';
+  observationNotes?: string;
   title?: string;
   content?: string;
 }
 
 export interface FeedbackDraftTaskService {
+  /** Persist text already composed by DSH, then save without a second model call. */
+  savePrepared(input: CreateFeedbackDraftTaskInput & { title: string; content: string; generation: FeedbackDraftGeneration; revisionOfFeedbackId?: string; expectedUpdatedAt?: string; newVersion?: boolean; evidenceChanged?: boolean }): Promise<Result<{ task: FeedbackDraftTaskData; replayed: boolean }, CommonError>>;
   create(input: CreateFeedbackDraftTaskInput): Promise<Result<{ task: FeedbackDraftTaskData; replayed: boolean }, CommonError>>;
   list(input: { teacherId: string; studentId?: string }): Promise<Result<{ items: FeedbackDraftTaskData[] }, CommonError>>;
   get(input: { teacherId: string; taskId: string }): Promise<Result<FeedbackDraftTaskData, CommonError>>;

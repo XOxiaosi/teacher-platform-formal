@@ -8,9 +8,11 @@ import { assertSafeBaseUrl, SHARED_DB_NAME } from './db-safety.mjs';
 import { databaseNameFromUrl, psqlEnvironment, runRequired, withPostgresBinPath, quoteIdentifier, quoteLiteral } from './pg-utils.mjs';
 import { assertDifferentDatabases } from './restore-verification.mjs';
 import { DERIVED_AUTHORITY_COLUMNS, DERIVED_REPLAY_TABLES, derivedPrivacyReplaySql } from './restore-derived-privacy.mjs';
+import { CONTENT_RESTORE_AUTHORITY_COLUMNS, CONTENT_RESTORE_TABLES, teachingContentPrivacyReplaySql } from './restore-teaching-content.mjs';
 
 const AUTHORITY_TABLES = {
   ...DERIVED_AUTHORITY_COLUMNS,
+  ...CONTENT_RESTORE_AUTHORITY_COLUMNS,
   CaptureEvent: '"id", "teacherId", "redactedAtTs", ("rawText" IS NULL) AS "empty"',
   CaptureDeletionReceipt: '"id", "teacherId", "eventId"',
   CaptureCandidate: '"id", "teacherId", "eventId", "redactedAtTs", "reviewStatus", "revision"',
@@ -68,6 +70,7 @@ export function loadPrivacyAuthority({ database, restoredUrl, target, environmen
 // An opaque result must not be declared clean without a rule and regression.
 const REPLAY_SAFE_TABLES = [
   ...DERIVED_REPLAY_TABLES,
+  ...CONTENT_RESTORE_TABLES,
   'CaptureEvent', 'CaptureTask', 'CaptureCandidate', 'CaptureDeletionReceipt',
   'StudentSourceRecord', 'StudentRecord', 'StudentRecordDeletionReceipt', 'AssessmentDetail', 'CommunicationDetail',
   'Conversation', 'ConversationTurn', 'Student', 'SessionStore', 'ChannelIdentity', 'AiBudgetReservation', 'MediaAsset',
@@ -208,6 +211,7 @@ export function replayPrivacyAuthority(restoredUrl, target, authority) {
       END IF;
     END $derived$;
     ${derivedPrivacyReplaySql()}
+    ${teachingContentPrivacyReplaySql()}
     UPDATE "MediaAsset" r SET "orphanStatus"='redacted', "orphanMarkedAtTs"=COALESCE("orphanMarkedAtTs",clock_timestamp()),
       "originalPath"='', "originalRetentionStatus"='deleting', "originalDeletedAtTs"=NULL,
       "sourceEntityType"=NULL, "sourceEntityId"=NULL, "duplicateOf"=NULL,

@@ -203,13 +203,15 @@ export function createFeedbackWriter(options: CreateFeedbackServiceOptions): Fee
       const requestFingerprint = clientRequestId ? canonicalFingerprint({ ...input, clientRequestId }) : undefined;
       try {
         const txFn = async (tx: Prisma.TransactionClient) => {
+          await options.writeGuard?.(tx);
           if (clientRequestId) {
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`feedback-create:${input.teacherId}:${clientRequestId}`}))`;
             const existing = await tx.parentFeedback.findUnique({
               where: { teacherId_clientRequestId: { teacherId: input.teacherId, clientRequestId } },
-              select: { requestFingerprint: true, creationReceiptCiphertext: true },
+              select: { requestFingerprint: true, creationReceiptCiphertext: true, deletedAtTs: true },
             });
             if (existing) {
+              if (existing.deletedAtTs) return { kind: 'error' as const, error: notFound('该反馈草稿已删除，原请求不会重新创建') };
               if (existing.requestFingerprint !== requestFingerprint) {
                 throw new FeedbackRequestConflictError({ ...versionConflict(), message: '请求编号已用于另一份家长反馈' });
               }

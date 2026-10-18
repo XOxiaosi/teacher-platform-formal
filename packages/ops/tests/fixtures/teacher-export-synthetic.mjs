@@ -12,6 +12,7 @@ const ORDER = [
   'Lesson', 'Payment', 'LessonLedgerAdjustmentConfirmation', 'LessonStatusCorrectionConfirmation', 'LessonLedgerEntry', 'ScheduleCompletionSnapshot',
   'StudentSourceRecord', 'StudentRecord', 'StudentRecordDeletionReceipt', 'AssessmentDetail', 'CommunicationDetail',
   'ParentFeedback', 'FeedbackDraftTask', 'FeedbackDraftAttempt', 'FeedbackContextSnapshot', 'FeedbackEvidence',
+  'TeachingContentDocument', 'TeachingContentVersion', 'TeachingContentOriginal', 'TeachingContentReceipt',
 ];
 const SECRET = new Set(['passwordHash', 'tokenHash', 'apiKeyEnc', 'claimToken', 'leaseToken', 'submissionKey', 'submissionFingerprint', 'requestKey', 'actorEmail']);
 export function syntheticRow(modelName, teacher) {

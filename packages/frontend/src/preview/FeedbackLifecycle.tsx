@@ -39,7 +39,7 @@ function StatusConfirmation({ actions, feedback, status }: { actions: PreviewAct
     } catch (failure) { setError(failure instanceof Error ? failure.message : '保存失败，请重试。'); }
     finally { setBusy(false); }
   };
-  return <section><p>{status === 'sent' ? '请确认这份正文已由你发给家长。此操作只登记发送事实，正文和发送时间将保留，之后不能修改正文。' : status === 'reviewed' ? '请核对下面的正文。之后修改正文会重新变为草稿，需要再次核对。' : '归档后可继续查看正文、依据和历史记录，不能再修改正文。'}</p><h3>{feedback.title}</h3><p className="feedback-body">{feedback.content}</p>
+  return <section><p>{status === 'sent' ? '请确认这份正文已由你发给家长。此操作只登记发送事实，正文和发送时间将保留，之后不能修改正文。' : status === 'reviewed' ? '请核对下面的正文。已核对版本会保留；之后改写将另存为待核对草稿。' : '归档后可继续查看正文、依据和历史记录，不能再修改正文。'}</p><h3>{feedback.title}</h3><p className="feedback-body">{feedback.content}</p>
     {status === 'sent' && <label>实际发送时间（北京时间）<input type="datetime-local" required value={sentAt} onChange={event => setSentAt(event.target.value)} /></label>}
     {error && <p role="alert">{error}</p>}<div className="dialog-actions"><Button variant="outline" disabled={busy} onClick={actions.close}>取消</Button><Button disabled={busy || (status === 'sent' && !sentAt)} onClick={() => void submit()}>{busy ? '正在保存…' : '确认保存'}</Button></div>
   </section>;

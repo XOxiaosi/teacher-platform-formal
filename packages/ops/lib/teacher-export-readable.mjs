@@ -31,6 +31,8 @@ export const READABLE_JSON_FIELDS = Object.freeze({
   FeedbackEvidence: ['parentConcerns', 'followUps'], TaskRuntime: ['dshCheckpoint', 'lastError'], StepReceipt: ['resultRef', 'error'],
   ScheduleRevision: ['beforeCiphertext', 'afterCiphertext'], WebMutationReceipt: ['ciphertext'],
   ParentFeedback: ['creationReceiptCiphertext'],
+  TeachingContentDocument: ['payloadCiphertext'], TeachingContentVersion: ['snapshotCiphertext'],
+  TeachingContentOriginal: ['contentCiphertext','recognitionCiphertext'], TeachingContentReceipt: ['resultCiphertext'],
   TeacherWorkspacePreference: ['teachingPreferences'],
 });
 

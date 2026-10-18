@@ -22,6 +22,7 @@ export interface GenerateFeedbackDraftInput {
   classSize?: FeedbackClassSize;
   parentType?: FeedbackParentType;
   focus?: FeedbackFocus;
+  observationNotes?: string;
   /** 平台持久任务提供的 DSH 执行身份；HTTP 请求不能直接指定。 */
   runtime?: {
     taskId: string;

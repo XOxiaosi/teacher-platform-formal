@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const methods = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
-const forwarded = ['content-type', 'content-length', 'accept', 'accept-language', 'cookie', 'range', 'origin', 'x-material-type', 'x-client-request-id'];
+const forwarded = ['content-type', 'content-length', 'accept', 'accept-language', 'cookie', 'range', 'origin', 'x-material-type', 'x-client-request-id', 'x-file-name', 'x-content-student', 'x-content-folder'];
 
 export function createDesktopWeb({ projectRoot = root, port = 7513, backendPort = 3001 } = {}) {
   const frontend = resolve(projectRoot, 'packages/frontend/dist');

@@ -52,7 +52,6 @@ export function createLessonCompletionUseCase(options: LessonCompletionUseCaseOp
         if (!attendance.ok) return attendance;
         const students = await tx.student.findMany({ where: { teacherId: input.teacherId, id: { in: schedule.participantIds } }, select: { id: true, name: true } });
         if (students.length !== schedule.participantIds.length) return err(notFound('课程参与学生不存在'));
-        const studentById = new Map(students.map((student) => [student.id, student]));
 
         const balances = new Map<string, number>();
         for (const studentId of [...schedule.participantIds].sort()) {
@@ -66,10 +65,8 @@ export function createLessonCompletionUseCase(options: LessonCompletionUseCaseOp
           if (item.expectedBalance !== balance.value.remaining) {
             return err({ ...versionConflict(), message: '学生课时余额已变化，请重新预览并核对后再确认' });
           }
-          if (item.deductionUnits > balance.value.remaining) {
-            const name = studentById.get(item.studentId)?.name ?? '学生';
-            return err(validationError(`${name}当前剩余 ${balance.value.remaining} 次，本次拟扣 ${item.deductionUnits} 次，余额不足`, 'deductionUnits'));
-          }
+          // Attendance is a historical fact. An unpaid balance becomes debt;
+          // the frozen balance/CAS checks still protect concurrent changes.
         }
 
         const completed = await schedules.updateScheduleStatus({ teacherId: input.teacherId, scheduleId: schedule.id, targetStatus: 'completed' });

@@ -25,8 +25,10 @@ import { createCommunicationCreateActionExecutor } from './communication-create-
 import { createMixedConfirmationExecutor } from './mixed-confirmation.js';
 import { createFieldCipherFromEnv } from '../../shared/field-encryption/index.js';
 import { createDeferredIntentExecutor } from '../teaching-runtime/deferred-intent-executor.js';
+import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 
 export interface CreateDatabaseConfirmableActionRegistryOptions {
+  sourceAccess?: TeachingSourceAccess;
   /** feedback.updateStatus / payments.create / students.records.capture executor 字段加密 cipher（缺省 env 构建）。 */
   cipher?: FieldCipher;
   /** feedback.updateStatus executor 出站审核（仅 provider=local 生效）。 */
@@ -56,7 +58,7 @@ export function createDatabaseConfirmableActionRegistry(
     cipher: options?.cipher,
   });
   const registry: ConfirmableActionRegistry = createConfirmableActionRegistry({
-    'assistant.intent': createDeferredIntentExecutor(tx, options?.cipher ?? createFieldCipherFromEnv(), () => registry),
+    'assistant.intent': createDeferredIntentExecutor(tx, options?.cipher ?? createFieldCipherFromEnv(), () => registry, options?.sourceAccess),
     'assistant.batch': createMixedConfirmationExecutor(tx, options?.cipher ?? createFieldCipherFromEnv(), () => registry),
     ...createTeachingCreateExecutors(tx, options?.cipher),
     'students.intake': createStudentIntakeExecutor(tx, options?.cipher),

@@ -140,9 +140,6 @@ export function registerLessonActionProposals(registry: ToolRegistry, options: O
     for (const item of orderedAttendance) {
       const balance = await ledger.calculateBalance({ teacherId: options.teacherId, studentId: item.studentId });
       if (!balance.ok) return balance;
-      if (item.deductionUnits > balance.value.remaining) {
-        return err(validationError(`${names.get(item.studentId)}当前剩余 ${balance.value.remaining} 次，本次拟扣 ${item.deductionUnits} 次，余额不足`, 'deductionUnits'));
-      }
       balances.set(item.studentId, balance.value.remaining);
     }
     const clockResult = await createDatabaseTrustedClock(db).now();

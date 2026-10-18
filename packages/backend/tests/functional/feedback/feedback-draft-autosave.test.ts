@@ -129,8 +129,8 @@ describe('teacher feedback generation saves a draft automatically', () => {
         windowStart: '2026-09-01T00:00:00.000Z', windowEnd: '2026-09-02T00:00:00.000Z' });
     });
     const result = await tasks.create({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'autosave-evidence-changed', autoSave: true });
-    expect(result).toMatchObject({ ok: true, value: { task: { status: 'succeeded', savedFeedbackId: null,
-      draft: { content: '生成但未保存的正文' }, error: { code: 'AUTOSAVE_FAILED' } } } });
+    expect(result).toMatchObject({ ok: true, value: { task: { status: 'evidence_changed', retryable: false, savedFeedbackId: null,
+      draft: { content: '生成但未保存的正文' }, error: { code: 'EVIDENCE_CHANGED' } } } });
     expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(0);
     expect(generator.execute).toHaveBeenCalledTimes(1);
   });

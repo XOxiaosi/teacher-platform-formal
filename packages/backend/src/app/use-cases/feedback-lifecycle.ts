@@ -53,7 +53,7 @@ export function createFeedbackLifecycle(options: { getClient: () => Promise<Pris
       if (!Number.isSafeInteger(page) || page < 1) return err(validationError('历史页码不正确', 'page'));
       try {
         const prisma = await options.getClient();
-        const current = await prisma.parentFeedback.findFirst({ where: { id: feedbackId, teacherId } });
+        const current = await prisma.parentFeedback.findFirst({ where: { id: feedbackId, teacherId, deletedAtTs: null } });
         if (!current) return err(notFound('家长反馈不存在'));
         const history = await createChangelogService(prisma, cipher).queryChangeLogs({ teacherId, targetType: 'ParentFeedback', targetId: feedbackId, page, pageSize: 20 });
         if (!history.ok) return history;

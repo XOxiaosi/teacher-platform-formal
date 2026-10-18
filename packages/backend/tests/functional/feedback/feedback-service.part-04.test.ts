@@ -27,7 +27,7 @@ describe("feedbackService.updateFeedbackContent", () => {
   });
 
 
-  it.each(['sent', 'archived'] as const)('%s 后拒绝内容编辑，避免出站审核投影过期', async (status) => {
+  it.each(['reviewed', 'sent', 'archived'] as const)('%s 后拒绝原地内容编辑，保留已核对与发送版本', async (status) => {
     const feedback = await createStatusFixture(status, status === 'sent' ? new Date('2030-01-01T00:00:00Z') : null);
     const result = await createService().updateFeedbackContent({
       teacherId: TEACHER_A, feedbackId: feedback.id, title: '终态后修改',
