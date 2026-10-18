@@ -24,7 +24,7 @@ const CORE_SOURCE_AND_TENANT_RULES = [
 ];
 
 type PromptDomain = 'students' | 'intake' | 'student-create' | 'scheduling' | 'lessons' | 'records'
-  | 'feedback' | 'materials' | 'communications' | 'memos' | 'teacher' | 'student-status' | 'member-backfill';
+  | 'feedback' | 'materials' | 'content' | 'communications' | 'memos' | 'teacher' | 'student-status' | 'member-backfill';
 
 const DOMAIN_RULES: Array<{ domains: PromptDomain[]; prefixes: string[]; extra?: string[] }> = [
   { domains: ['intake'], prefixes: [
@@ -81,6 +81,7 @@ const PROMPT_INTENTS: Array<{ domain: PromptDomain; pattern: RegExp }> = [
   { domain: 'records', pattern: /教学记录|课堂记录|课堂表现|教学内容|沟通记录|沟通历史|家长沟通/ },
   { domain: 'feedback', pattern: /反馈|给家长|课后报告|阶段报告/ },
   { domain: 'materials', pattern: /课件|ppt|讲稿|教案|材料候选/i },
+  { domain: 'content', pattern: /教学资料|资料库|文档|文件夹|试卷|习题|练习|出题|组卷|学情|知识点|题型|错因|测评|OCR|识别文字|(?:出|编|生成).{0,16}(?:题|练习)|(?:分析|对比|比较|诊断).{0,16}(?:成绩|考试|得分|资料)|(?:资料|成绩|考试).{0,12}(?:变化|分析|整理|分类)/i },
   { domain: 'communications', pattern: /沟通记录|沟通历史|家长沟通/ },
   { domain: 'memos', pattern: /待办|提醒|备忘/ },
   { domain: 'teacher', pattern: /教学偏好|我的偏好|我的额度|用量|服务状态|平台帮助|如何使用/ },
@@ -115,6 +116,7 @@ const TOOL_DOMAINS_BY_PROMPT_DOMAIN: Record<PromptDomain, readonly TeachingCapab
   records: ['students', 'records'],
   feedback: ['students', 'records', 'feedback'],
   materials: ['students', 'materials'],
+  content: ['students', 'records', 'content'],
   communications: ['students', 'records'],
   memos: ['memos'],
   teacher: ['teacher'],
@@ -127,7 +129,7 @@ const ACTION_CUE = /查|查询|看|核对|新增|添加|创建|建档|录入|登
 const SHORT_CONTINUATION = /^(?:继续(?:吧|处理|执行)?|确认(?:继续|保存)?|好(?:的)?|可以|是的|就这样|按这个|没问题)[。！!]?$/u;
 const ALL_PROMPT_DOMAINS: PromptDomain[] = [
   'students', 'intake', 'student-create', 'scheduling', 'lessons', 'records', 'feedback', 'materials',
-  'communications', 'memos', 'teacher', 'student-status', 'member-backfill',
+  'communications', 'content', 'memos', 'teacher', 'student-status', 'member-backfill',
 ];
 
 function promptScope(request: { message?: string; history?: readonly { role: 'user' | 'assistant'; content: string }[] }) {
@@ -207,7 +209,7 @@ export function buildTeachingSystemPrompt(request: { message?: string; history?:
     : !scoped || resolved.full ? fullPrompt : scopedTeachingSystemPrompt(fullPrompt, domains);
   const timeRule = `本轮当前北京时间：${currentTime}（UTC+08:00，来自运行主机时钟）。判断“已经结束的课”“最近几个已结束的周六”必须比较课程结束的完整日期和时分：结束时间不晚于此刻才算已结束。今天的课如果已经结束，应计入最近的已结束课程；尚未到结束时间则不计入，不要仅因日期是今天就排除。使用此时刻结合教师已给的课时推算，不要求教师重报已知事实。`;
   const needsClock = intentConfirmation || !scoped || domains.some(domain => ['intake', 'scheduling', 'lessons', 'communications', 'memos', 'feedback'].includes(domain));
-  const needsContentPolicy = !scoped || resolved.full || domains.length === 0 || domains.some(domain => domain === 'materials' || domain === 'feedback');
+  const needsContentPolicy = !scoped || resolved.full || domains.length === 0 || domains.some(domain => ['materials', 'content', 'feedback'].includes(domain));
   const capabilities = needsContentPolicy && request.tools?.some(tool => tool.name === 'content.save' || tool.name === 'feedback.saveDraft') ? `\n${TEACHING_CONTENT_PROMPT}` : '';
   const base = (needsClock ? `${rules}\n${timeRule}` : rules) + capabilities;
   if (!request.teacherPreferences) return base;

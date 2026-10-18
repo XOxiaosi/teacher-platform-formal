@@ -202,6 +202,16 @@ export const D48_HISTORICAL_TIME_SOURCE_MATRIX: readonly D48HistoricalTimeSource
   { key: 'FeedbackDraftAttempt.modelCallEndedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
   { key: 'FeedbackDraftAttempt.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
   { key: 'FeedbackDraftAttempt.updatedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  // A22 fields were introduced after the frozen D48 snapshot. The feedback
+  // tombstone column and teaching-content tables have no historical values here.
+  { key: 'ParentFeedback.deletedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'TeachingContentDocument.deletedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'TeachingContentDocument.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'TeachingContentDocument.updatedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'TeachingContentVersion.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'TeachingContentReceipt.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'TeachingContentGrant.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'TeachingContentGrant.updatedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
 ] as const satisfies readonly D48HistoricalTimeSourceEntry[];
 
 /** LOS_ANGELES_WALL 字段列表（需显式时区转换） */

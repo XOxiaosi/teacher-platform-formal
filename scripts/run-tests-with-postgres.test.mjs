@@ -5,6 +5,8 @@ import test from 'node:test';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { allocateTestLoopbackPort } from './test-loopback-port.mjs';
 import {
   BASE_DATABASE,
   HARNESS_SENTINEL_PREFIX,
@@ -80,6 +82,15 @@ test('refuses unsafe ports and unsafe cleanup targets', () => {
   assert.throws(() => assertSafeTemporaryDirectory(join(tmpdir(), 'not-a-test-directory')), /SAFETY_BLOCK/);
   assert.throws(() => assertSafeTemporaryDirectory(PROJECT_ROOT), /SAFETY_BLOCK/);
   assert.throws(() => removeTemporaryDirectory(join(tmpdir(), 'not-a-test-directory')), /SAFETY_BLOCK/);
+});
+
+test('Windows test ports are explicit, released, and can be bound by the following server', async () => {
+  const port = await allocateTestLoopbackPort('win32');
+  assert.ok(port >= 20000 && port < 48000);
+  const server = createServer();
+  server.listen({ port, host: '127.0.0.1', exclusive: true });
+  await once(server, 'listening');
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 });
 
 test('child command is exactly the full test sequence, not a shell or external database command', () => {

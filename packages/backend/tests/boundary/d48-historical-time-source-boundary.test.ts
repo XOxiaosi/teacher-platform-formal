@@ -115,7 +115,7 @@ describe('D48 historical time source matrix boundary', () => {
       migrationConversion: 'NONE',
     });
 
-    const newTableFields = [
+    const fieldsWithoutHistoricalValues = [
       'RecurrenceRule.startDate',
       'RecurrenceRule.endDate',
       'RecurrenceRule.createdAtTs',
@@ -126,8 +126,17 @@ describe('D48 historical time source matrix boundary', () => {
       'TeacherWorkspacePreference.updatedAtTs',
       'WebMutationReceipt.createdAtTs',
       'SchedulingWebMutationReceipt.createdAtTs',
+      // A22 postdates the frozen snapshot, including the existing table's new tombstone column.
+      'ParentFeedback.deletedAtTs',
+      'TeachingContentDocument.deletedAtTs',
+      'TeachingContentDocument.createdAtTs',
+      'TeachingContentDocument.updatedAtTs',
+      'TeachingContentVersion.createdAtTs',
+      'TeachingContentReceipt.createdAtTs',
+      'TeachingContentGrant.createdAtTs',
+      'TeachingContentGrant.updatedAtTs',
     ];
-    for (const key of newTableFields) {
+    for (const key of fieldsWithoutHistoricalValues) {
       const entry = D48_HISTORICAL_TIME_SOURCE_MATRIX.find((e) => e.key === key)!;
       expect(entry).toEqual({
         key,

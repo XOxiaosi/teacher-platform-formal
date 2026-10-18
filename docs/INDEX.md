@@ -31,6 +31,8 @@
 
 新增模块分别承担原服务没有的内容版本/跨库授权、格式读写和识别状态职责；`teaching-content-access.ts`统一主教师连接生命周期与来源核验，`teaching-content-assembly.ts`装配窄路由并保持core.routes边界；`feedback-services-assembly.ts`统一即时/异步生成依据，反馈域通过上下文端口获取事实。文档域自有识别媒体端口，不依赖其他feature。没有复制对标网站后台或业务源码，没有新增备课/教案/PPT生成功能。实际检查、成品入口和发布状态以唯一账本为准。
 
+`scripts/test-loopback-port.mjs`供临时PG与进程级测试统一探测回环端口，修复本机Windows动态端口交接拒绝绑定；不参与正式服务配置，不借用既有数据库，目标服务仍严格拒绝端口冲突。
+
 ## A21 轻量运行、确认显示与跨端确认
 
 - `dsh-host-budget.ts`使用可核验的供应商用量和严格前缀增量估算；`dsh-teaching-compaction.ts`仅在需要时压缩，`dsh-teaching-host.ts`限制无进展的恢复循环。对应预算、压缩和预检测试验证回退边界。

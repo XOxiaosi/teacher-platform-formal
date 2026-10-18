@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
+import { allocateTestLoopbackPort } from '../../../../scripts/test-loopback-port.mjs';
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -209,14 +209,7 @@ describe('进程级 smoke（真实入口 + 优雅退出含 wechat 组件）', ()
 // ── 进程辅助（与 process-guard 同款）──────────────────────────────────────────
 
 function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address() as { port: number };
-      probe.close(() => resolvePort(address.port));
-    });
-  });
+  return allocateTestLoopbackPort();
 }
 
 async function waitForHttp(fetchFn: () => Promise<Response>, timeoutMs: number): Promise<boolean> {

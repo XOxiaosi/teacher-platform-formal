@@ -14,6 +14,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { allocateTestLoopbackPort } from './test-loopback-port.mjs';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = resolve(scriptDir, '..');
@@ -172,24 +173,6 @@ export function preflight(execute = commandResult) {
   return true;
 }
 
-function allocatePort() {
-  // PostgreSQL needs a fixed port at startup.  The OS selects an ephemeral one
-  // here; the short bind-to-start gap is still guarded by PostgreSQL refusing a
-  // collision, rather than silently falling back to any existing service.
-  const probe = spawnSync(process.execPath, ['-e', [
-    "const net=require('node:net');",
-    "const server=net.createServer();",
-    "server.listen(0, '127.0.0.1', () => {",
-    "process.stdout.write(String(server.address().port)); server.close();",
-    '});',
-  ].join(' ')], { encoding: 'utf8' });
-  const port = probe.stdout?.trim();
-  if (probe.status !== 0 || !port || RESERVED_PORTS.has(port)) {
-    throw new Error('SAFETY_BLOCK: 无法取得安全的临时 PostgreSQL 端口');
-  }
-  return port;
-}
-
 function pgEnvironment(environment, port, database = 'postgres') {
   return {
     ...environment,
@@ -293,7 +276,7 @@ export async function runTestsWithPostgres({
   writeFileSync(join(tempDirectory, '.npmrc'), '', { flag: 'wx' });
   mkdirSync(join(tempDirectory, 'media'), { recursive: true });
   mkdirSync(join(tempDirectory, 'backups'), { recursive: true });
-  const port = allocatePort();
+  const port = String(await allocateTestLoopbackPort());
   const databaseUrl = makeDatabaseUrl(port);
   const environment = buildHarnessEnvironment({ databaseUrl, tempDirectory });
   let clusterStartAttempted = false;

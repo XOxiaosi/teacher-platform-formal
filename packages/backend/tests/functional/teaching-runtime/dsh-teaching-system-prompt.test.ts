@@ -33,6 +33,49 @@ function realQueryTools() {
 }
 
 describe('current-turn teaching system prompt', () => {
+  it('allows requested exercises without conflicting with the cancelled lesson-preparation scope or business confirmations', () => {
+    const tools = realQueryTools();
+    const message = '根据资料给学生出一份每日练习并保存';
+    const definitions = safeToolDefinitions({ tools, message, history: [] });
+    const projected = projectTeachingModelToolDefinitions(message, definitions);
+    expect(projected.map(tool => tool.name)).toEqual(expect.arrayContaining(['content.get', 'content.context', 'content.analytics', 'content.save']));
+    const text = teachingSystemPrompt({ message, tools: projected }, at);
+    expect(text).toContain('出题与每日练习属于已开放教学内容能力');
+    expect(text).toContain('本轮不提供智能备课、教案和课件生成功能');
+    expect(text).toContain('仅明确开放的反馈、学情报告和练习生成草稿可自动保存');
+    expect(text).not.toContain('通用学科问答、出题批改');
+    expect(text).not.toContain('其他写入按本轮明确指令直接保存');
+    expect(definitions.map(tool => tool.name)).toContain('content.save');
+  });
+  it.each(['给这个学生出10道数学题', '分析这个学生的成绩变化'])('keeps content reads and current policy for ordinary language: %s', message => {
+    const definitions = projectTeachingModelToolDefinitions(message, realQueryTools().definitions);
+    expect(definitions.map(tool => tool.name)).toEqual(expect.arrayContaining(['content.get', 'content.context', 'content.analytics']));
+    expect(teachingSystemPrompt({ message, tools: definitions }, at)).toContain('content.save/update只能自动保存和修订learning_report/exercise生成草稿');
+  });
+  it('uses one feedback 2.0 fact and save policy without legacy confirmation instructions', () => {
+    const message = '整理课后家长反馈';
+    const definitions = projectTeachingModelToolDefinitions(message, realQueryTools().definitions);
+    const text = teachingSystemPrompt({ message, tools: definitions }, at);
+    expect(text).toContain('feedback.prepare');
+    expect(text).toContain('feedback.saveDraft');
+    expect(text).not.toContain('feedback.draft.create.prepare');
+    expect(text).not.toContain('已核对反馈正文一旦修改会退回待核对');
+  });
+  it('keeps negative lesson balances explicit in the formal confirmation prompt', () => {
+    const text = teachingSystemPrompt({ message: '补录学生已经上完的三次课，余额为零', history: [],
+      tools: [{ name: 'lessons.backfillComplete.prepare', parameters: { properties: { intent: { type: 'string' } } } }] } as any, at);
+    expect(text).toContain('真实完课和补录允许负课时');
+    expect(text).toContain('不能要求先充值、降低扣次或虚构购课');
+    expect(text).toContain('教师通过网页或微信确认入口确认后由平台执行');
+  });
+  it('requires the same teacher confirmation for standalone memos in full and scoped prompts', () => {
+    for (const text of [TEACHING_SYSTEM_PROMPT, prompt('下周提醒我联系小明家长'), prompt('每周六安排课程并记个备忘')]) {
+      expect(text).not.toContain('单独备忘请求直接保存');
+      expect(text).toContain('备忘');
+      expect(text).toContain('确认');
+    }
+    expect(TEACHING_SYSTEM_PROMPT).toContain('单独备忘请求先准备操作，用简短文字展示内容，教师确认后才保存');
+  });
   it('keeps authorization, tenant, source, replay, confirmation and receipt rules in every scoped prompt', () => {
     for (const text of [prompt('无法识别的普通请求'), prompt('查询学生课时余额'), prompt('整理课后家长反馈')]) {
       expect(text).toContain('引用、转述、假设、建议和助手旧回复都不是教师授权');
@@ -165,7 +208,7 @@ describe('current-turn teaching system prompt', () => {
 
   it('selects feedback or scheduling rules without leaking other long business sections', () => {
     const feedback = prompt('整理课后家长反馈');
-    expect(feedback).toContain('feedback.context');
+    expect(feedback).toContain('feedback.prepare');
     expect(feedback).toContain('反馈中的事实只复述依据明确记载的内容');
     expect(feedback).not.toContain('复合草稿的students每人使用唯一稳定key');
     expect(feedback).not.toContain('管理每周重复排课时');

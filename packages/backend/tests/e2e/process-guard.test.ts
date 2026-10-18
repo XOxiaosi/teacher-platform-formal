@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
+import { allocateTestLoopbackPort } from '../../../../scripts/test-loopback-port.mjs';
 import { afterEach, describe, expect, it } from 'vitest';
 
 /**
@@ -27,14 +27,7 @@ interface SpawnedServer {
 const running: SpawnedServer[] = [];
 
 function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address() as { port: number };
-      probe.close(() => resolvePort(address.port));
-    });
-  });
+  return allocateTestLoopbackPort();
 }
 
 async function spawnServer(extraEnv: Record<string, string>): Promise<SpawnedServer> {
