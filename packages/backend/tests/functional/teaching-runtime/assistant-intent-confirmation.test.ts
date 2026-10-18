@@ -16,6 +16,7 @@ import type { TeachingRuntimeDriver } from '../../../src/app/teaching-runtime/ru
 import { createConfirmationTransactionPort } from '../../../src/app/confirmation/confirmation-transaction-port.js';
 import { createConfirmPendingActionUseCase } from '../../../src/app/use-cases/confirm-pending-action/index.js';
 import { createCancelPendingActionUseCase } from '../../../src/app/use-cases/cancel-pending-action/index.js';
+import { createLessonLedgerService } from '../../../src/features/payments/index.js';
 
 let database: IsolatedPostgres;
 let prisma: PrismaClient;
@@ -171,6 +172,100 @@ describe('AI write intents defer business execution until an authenticated confi
     const after = await s.counts();
     expect(await s.confirm().confirm(card.input)).toEqual(saved);
     expect(await s.counts()).toEqual(after);
+  });
+
+  // The deterministic driver selects the record tool. These cases verify the
+  // platform's admission/confirmation/persistence, not a live model's routing.
+  it.each([true, false])('saves a free classroom note with an unknown peer and no course times (explicit source=%s)', async explicitSource => {
+    const s = await setup();
+    const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: '合成观察学生', grade: '高二' } });
+    const original = '给合成观察学生记一下：今天上课讨论了弹簧的临界条件。\n和另一位姓名未知的同学一起判断接触力是否为零；他能说明理由，但还需要检查临界状态两侧。';
+    const ledger = createLessonLedgerService({ getClient: async () => prisma, cipher });
+    const balance = () => ledger.calculateBalance({ teacherId: s.teacherId, studentId: student.id });
+    expect(await balance()).toMatchObject({ ok: true, value: { remaining: 0 } });
+    const before = await s.counts();
+    const result = await s.send(original, 'students.records.capture.prepare', {
+      studentId: student.id, ...(explicitSource ? { sourceText: original } : {}),
+    }, true);
+    const definitions = result.model.mock.calls[0]![0].tools.definitions;
+    expect(definitions.map(tool => tool.name)).toEqual(expect.arrayContaining([
+      'students.get', 'students.records.capture.prepare', 'memos.prepare', 'scheduling.prepare', 'lessons.backfillComplete.prepare',
+    ]));
+    const recordPurpose = definitions.find(tool => tool.name === 'students.records.capture.prepare')!.description;
+    expect(recordPurpose).toContain('学生档案下保存自由文字');
+    expect(recordPurpose).toContain('不需要上课起止时间或其他同班学生姓名');
+    expect(recordPurpose).toContain('不创建课表、出勤或扣课流水');
+    for (const item of result.results) expect(item).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+    const card = await s.card();
+    expect(card.parameters).toMatchObject({ toolName: 'students.records.capture.prepare', args: {
+      studentId: student.id, category: 'general_note', summary: original, sourceText: original,
+    } });
+    expect(card.summary).toContain(original);
+    expect(card.parameters).not.toHaveProperty('args.occurredAt');
+    expect(card.parameters).not.toHaveProperty('args.start');
+    expect(card.parameters).not.toHaveProperty('args.end');
+    expect(await s.counts()).toEqual(before);
+    expect(await balance()).toMatchObject({ ok: true, value: { remaining: 0 } });
+
+    const confirmed = await s.confirm().confirm(card.input);
+    expect(confirmed, JSON.stringify(confirmed)).toMatchObject({ ok: true, value: { pendingAction: { status: 'consumed' } } });
+    const records = await prisma.studentRecord.findMany({ where: { teacherId: s.teacherId, studentId: student.id } });
+    expect(records).toHaveLength(1);
+    const record = records[0]!;
+    expect(record).toMatchObject({ category: 'general_note', reviewStatus: 'confirmed', visibility: 'internal_only', occurredAtTs: expect.any(Date) });
+    expect(decryptFieldValue(cipher, record.summary)).toBe(original);
+    const source = await prisma.studentSourceRecord.findUniqueOrThrow({ where: { id: record.sourceRecordId! } });
+    expect(source).toMatchObject({ teacherId: s.teacherId, studentId: student.id, sourceType: 'agent_text' });
+    expect(decryptFieldValue(cipher, source.rawText!)).toBe(original);
+    expect(record.summary).toMatch(/^enc:v1:/); expect(source.rawText).toMatch(/^enc:v1:/);
+    const after = await s.counts();
+    // Existing student only; no purchase, recurrence, schedule, lesson, ledger or memo.
+    expect(after.slice(0, 7)).toEqual(before.slice(0, 7));
+    expect(after[7]).toBe(before[7]! + 1); expect(after[8]).toBe(before[8]! + 1);
+    expect(await balance()).toMatchObject({ ok: true, value: { remaining: 0 } });
+    expect(await s.confirm().confirm(card.input)).toEqual(confirmed);
+    expect(await s.counts()).toEqual(after);
+    expect(result.model).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates an earlier incomplete attendance draft when the teacher corrects it to a plain classroom record', async () => {
+    const s = await setup();
+    const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: '合成纠正学生', grade: '高一' } });
+    const before = await s.counts();
+    // Deliberately simulate a wrong tool choice. No real model understanding is asserted.
+    const mistaken = await s.send('今天课上合成纠正学生讨论了弹簧临界问题，和另一位同学有不同判断。',
+      'lessons.backfillComplete.prepare', { studentId: student.id });
+    expect(mistaken.results[0]).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+    const obsolete = await s.card();
+    const correctedText = '不是补录课时，也不要记出勤或扣课，只给合成纠正学生存课堂备忘：\n弹簧临界问题需要先判断接触条件；另一位同学的姓名不清楚。';
+    const correction = await s.send(correctedText, 'students.records.capture.prepare', { studentId: student.id });
+    const prepared = correction.results[0];
+    expect(prepared).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+    if (!prepared.ok) throw new Error(JSON.stringify(prepared.error));
+    const pendingActionId = (prepared.value as { pendingActionId: string }).pendingActionId;
+    const current = await prisma.pendingAction.findUniqueOrThrow({ where: { id: pendingActionId } });
+    expect(decryptJsonFieldValue(cipher, current.parameters)).toMatchObject({ toolName: 'students.records.capture.prepare', args: {
+      studentId: student.id, category: 'general_note', summary: correctedText, sourceText: correctedText,
+    } });
+    expect(await prisma.pendingAction.findUnique({ where: { id: obsolete.row.id } })).toMatchObject({ status: 'cancelled' });
+    expect(await s.confirm().confirm(obsolete.input)).toMatchObject({ ok: false });
+    expect(await s.counts()).toEqual(before);
+    const token = signer.sign(current.id); if (!token.ok) throw new Error('synthetic correction token');
+    const input = { teacherId: s.teacherId, pendingActionId: current.id, actionToken: token.value };
+    const saved = await s.confirm().confirm(input); expect(saved).toMatchObject({ ok: true });
+    const record = await prisma.studentRecord.findFirstOrThrow({ where: { teacherId: s.teacherId, studentId: student.id } });
+    expect(record).toMatchObject({ category: 'general_note', visibility: 'internal_only' });
+    expect(decryptFieldValue(cipher, record.summary)).toBe(correctedText);
+    const source = await prisma.studentSourceRecord.findUniqueOrThrow({ where: { id: record.sourceRecordId! } });
+    expect(decryptFieldValue(cipher, source.rawText!)).toBe(correctedText);
+    const after = await s.counts();
+    expect(after.slice(0, 7)).toEqual(before.slice(0, 7));
+    expect(after[7]).toBe(before[7]! + 1); expect(after[8]).toBe(before[8]! + 1);
+    expect(await createLessonLedgerService({ getClient: async () => prisma, cipher }).calculateBalance({ teacherId: s.teacherId, studentId: student.id }))
+      .toMatchObject({ ok: true, value: { remaining: 0 } });
+    expect(await s.confirm().confirm(input)).toEqual(saved);
+    expect(await s.counts()).toEqual(after);
+    expect(await s.confirm().confirm(obsolete.input)).toMatchObject({ ok: false });
   });
 
   it('defers an existing student update and checks target ownership when executing the approved intent', async () => {

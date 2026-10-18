@@ -17,7 +17,7 @@ describe('deferred intent protocol and execution guidance', () => {
     expect(text).toContain('student-missing');
   });
   it('keeps enum and format guidance as descriptions without imposing business validation before confirmation', () => {
-    const result = deferredDefinition({ name: 'students.records.capture.prepare', description: '旧业务要求', sideEffect: 'none', confirmation: 'none',
+    const result = deferredDefinition({ name: 'students.records.capture.prepare', description: '保存学生档案内的自由文字记录，不创建课程或扣课流水。', sideEffect: 'none', confirmation: 'none',
       parameters: { type: 'object', required: ['category'], additionalProperties: false, properties: {
         category: { type: 'string', enum: ['general_note', 'learning'], description: '教学记录类别' },
         occurredAt: { type: 'string', format: 'date-time' },
@@ -31,7 +31,9 @@ describe('deferred intent protocol and execution guidance', () => {
       intent: { type: 'string' }, replaceIntentId: { type: 'string' },
     } } });
     expect(JSON.stringify(result.parameters)).not.toMatch(/"(?:enum|required|minLength|minItems)":/);
-    expect(result.description).not.toContain('旧业务要求');
+    expect(result.description).toContain('保存学生档案内的自由文字记录，不创建课程或扣课流水。');
+    expect(result.description).toBe('保存学生档案内的自由文字记录，不创建课程或扣课流水。');
+    expect(result.description).not.toContain('不因缺业务字段阻塞出卡');
   });
   it('shows all actual nested parameters and explicit default semantics independently of the model paraphrase', () => {
     const text = intentSummary('students.intake.prepare', { students: [{ name: '林安', extra: '不漏字段' }], weeklySchedule: { start: '16:00', end: '18:00' } }, '登记学生');

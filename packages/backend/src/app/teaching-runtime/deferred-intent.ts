@@ -68,6 +68,11 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             return err(validationError('历史记忆来源已删除或更改，请发送新消息重新整理意图', 'memorySource'));
           if (options.recordIntent && !await tx.student.findFirst({ where: { id: options.recordIntent.studentId, teacherId: options.teacherId }, select: { id: true } }))
             return err(notFound('学生不存在'));
+          if (definition.name === 'students.records.capture.prepare') {
+            if (args.category === undefined) args.category = 'general_note';
+            if (args.sourceText === undefined) args.sourceText = decryptFieldValue(options.cipher, source.content);
+            if (args.summary === undefined && typeof args.sourceText === 'string') args.summary = args.sourceText;
+          }
           const summary = intentSummary(definition.name, args, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args));
           if (summary.length > MAX_INTENT_SUMMARY) return err(validationError('确认内容过长，请分次整理', 'arguments'));
           const toolCallId = `intent:${intentHash([options.executionId, options.sourceTurnId, definition.name, args])}`;

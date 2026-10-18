@@ -44,7 +44,7 @@ export function deferredDefinition(definition: ToolDefinition): ToolDefinition {
     return relaxed;
   };
   const parameters = relax(definition.parameters) as Record<string, unknown>;
-  return { ...definition, description: `准备“${TITLES[definition.name] ?? definition.name}”意图确认卡。复述教师意图并填写已知参数；确认前不执行、不因缺业务字段阻塞出卡。未知信息不要编造。修改旧意图时填写 replaceIntentId。`,
+  return { ...definition,
     parameters: { ...parameters, properties: { ...(object(parameters.properties) ? parameters.properties : {}),
       intent: { type: 'string', description: '用简洁中文复述本次将执行的用户意图，不宣称已保存。实际参数会完整显示供教师确认。' },
       replaceIntentId: { type: 'string', description: '修订已有意图卡时，填写该卡返回的 pendingActionId；新增独立事项省略。' } } } };

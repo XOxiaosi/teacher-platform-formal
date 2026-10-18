@@ -204,7 +204,7 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
     const student = action === 'students.create';
     registry.register({ name: student ? 'students.create.prepare' : schedule ? 'scheduling.prepare' : 'memos.prepare', sideEffect: 'create',
       description: student ? '准备新建学生档案的确认卡，确认前不保存；先查询并核对是否已有同名学生'
-        : schedule ? '准备单次或每周重复课程的一张确认卡，不保存课程、不扣课。按已知名单和时间直接准备；地点可待补，形式按人数推定，每周未指定起始日期时按北京时间建议最近未开始的一次；教师确认后保存' : '准备备忘确认卡，不直接保存待办；教师点击确认后才写入',
+        : schedule ? '准备单次或每周重复课程的一张确认卡，不保存课程、不扣课。按已知名单和时间直接准备；地点可待补，形式按人数推定，每周未指定起始日期时按北京时间建议最近未开始的一次；教师确认后保存' : '保存教师待办、提醒或独立备忘，正文自由，未给提醒时间可省略；学生档案下的教学内容或个人备注另有学生记录工具可选，不创建课程或扣课，教师确认后保存',
       parameters: { type: 'object', additionalProperties: false,
         properties: student ? { name: { type: 'string' }, grade: { type: 'string' }, source: { type: 'string' }, stageGoal: { type: 'string' } }
           : schedule ? {
