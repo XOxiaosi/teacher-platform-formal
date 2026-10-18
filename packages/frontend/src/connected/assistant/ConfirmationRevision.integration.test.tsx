@@ -36,17 +36,18 @@ describe('complete intake confirmation in the real workspace shell', () => {
     const pending = intakeProposal();
     api.turns.mockResolvedValue({ items: [pending], previousCursor: null });
     const view = render(<AssistantWorkspace teacherId="teacher-a" />);
-    await screen.findByRole('button', { name: '确认全部保存' });
+    await screen.findByRole('button', { name: /^确认$/ });
     expect(api.confirm).not.toHaveBeenCalled(); expect(api.cancel).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '确认全部保存' }));
+    fireEvent.click(screen.getByRole('button', { name: /^确认$/ }));
     await screen.findByText('全部已保存，小a剩余7次，小吧剩余13次。');
     expect(api.confirm).toHaveBeenCalledExactlyOnceWith('teacher-a', pending.actionId, pending.actionToken);
-    expect(screen.queryByRole('button', { name: '确认全部保存' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^确认$/ })).not.toBeInTheDocument();
     api.turns.mockResolvedValue({ items: [{ ...pending, status: 'consumed', actionToken: null }], previousCursor: null });
     view.unmount();
     render(<AssistantWorkspace teacherId="teacher-a" />);
-    await screen.findByRole('heading', { name: '变更已保存' });
-    expect(screen.queryByRole('button', { name: '确认全部保存' })).not.toBeInTheDocument();
+    await screen.findByText(/本次完整安排已保存。/);
+    expect(screen.queryByRole('heading', { name: '变更已保存' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^确认$/ })).not.toBeInTheDocument();
     expect(api.confirm).toHaveBeenCalledTimes(1);
   });
 
@@ -58,14 +59,14 @@ describe('complete intake confirmation in the real workspace shell', () => {
     render(<AssistantWorkspace teacherId="teacher-a" />);
     const cancel = await screen.findByRole('button', { name: '取消' });
     fireEvent.click(cancel); fireEvent.click(cancel);
-    fireEvent.click(screen.getByRole('button', { name: '确认全部保存' }));
+    fireEvent.click(screen.getByRole('button', { name: /^确认$/ }));
     expect(screen.getByRole('button', { name: '正在取消…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '修改' })).toBeDisabled();
     expect(api.cancel).toHaveBeenCalledExactlyOnceWith('teacher-a', pending.actionId);
     expect(api.confirm).not.toHaveBeenCalled();
     await act(async () => cancellation.resolve({ pendingAction: { id: pending.actionId, status: 'cancelled' } }));
     await screen.findByText('该操作已取消。不会写入资料。');
-    expect(screen.queryByRole('button', { name: '确认全部保存' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^确认$/ })).not.toBeInTheDocument();
     expect((screen.getByLabelText('交给教学助手的工作') as HTMLTextAreaElement).value).toBe('');
     expect(api.confirm).not.toHaveBeenCalled();
   });
@@ -78,7 +79,7 @@ describe('complete intake confirmation in the real workspace shell', () => {
     fireEvent.click(await screen.findByRole('button', { name: '取消' }));
     await screen.findByText('该操作已取消。不会写入资料。');
     expect(api.get).toHaveBeenCalledExactlyOnceWith('teacher-a', 'action-1');
-    expect(screen.queryByRole('button', { name: '确认全部保存' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^确认$/ })).not.toBeInTheDocument();
     expect(api.confirm).not.toHaveBeenCalled();
   });
 
@@ -104,7 +105,7 @@ describe('complete intake confirmation in the real workspace shell', () => {
     const composer = screen.getByLabelText('交给教学助手的工作') as HTMLTextAreaElement;
     await waitFor(() => expect(composer.value).toBe('修改刚才完整安排：\n'));
     expect(composer.value).not.toContain(pending.afterSummary);
-    expect(screen.queryByRole('button', { name: '确认全部保存' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^确认$/ })).not.toBeInTheDocument();
     expect(api.cancel).toHaveBeenCalledExactlyOnceWith('teacher-a', pending.actionId);
     expect(api.confirm).not.toHaveBeenCalled();
     const message = `${composer.value}两笔付款日改成2026-09-14`;

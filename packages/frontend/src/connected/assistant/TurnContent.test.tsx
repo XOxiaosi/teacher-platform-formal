@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { ConfirmationTurnDto, ObjectReferenceDto, ToolTurnDto } from '../../api/conversations';
 import { TurnContent } from './TurnContent';
+import { intentSummary } from '../../../../backend/src/app/teaching-runtime/deferred-intent-format';
 
 const newerActionCases: Array<[string, ConfirmationTurnDto['target']['type'], string | null, string | null]> = [
   ['scheduling.rule.setEnabled', 'RecurrenceRule', '#/schedules', '查看课表'],
@@ -268,7 +269,28 @@ describe('assistant turn presentation', () => {
     expect(screen.getByRole('link', { name: '查看学生记录' })).toHaveAttribute('href', '#/students/student-record-target');
     expect(document.body.textContent).not.toContain('private-token');
   });
-  it('shows the memo completion card and its saved destination', () => {
+  it('does not show the system pending suffix after a text intent is saved and reloaded', () => {
+    const summary = intentSummary('memos.create.prepare', { title: '合成提醒', content: '教师原文：尚未保存，请先检查。', studentId: 'synthetic-student' }, '添加备忘', { 'synthetic-student': '合成学生' });
+    const turn: ConfirmationTurnDto = {
+      id: 'text-intent', conversationId: 'synthetic', kind: 'confirmation', actionId: 'text-intent-action',
+      actionName: 'assistant.intent', presentationStyle: 'text', target: { type: 'Memo', id: 'synthetic' },
+      beforeSummary: null, afterSummary: summary, parameterSummary: {}, status: 'pending',
+      expiresAt: '2099-01-01T00:00:00Z', actionToken: 'private-token', error: null, createdAt: '2026-10-18T00:00:00Z',
+    };
+    const { rerender } = render(<TurnContent turn={turn} />);
+    expect(screen.getByLabelText('操作确认')).toHaveTextContent('尚未保存。请核对后确认；修改内容后需重新确认。');
+    expect(screen.getByRole('button', { name: /^确认$/ })).toBeEnabled();
+    rerender(<TurnContent turn={{ ...turn, status: 'consumed', actionToken: null }} />);
+    const content = screen.getByLabelText('操作确认');
+    expect(content).toHaveTextContent('已保存：');
+    expect(content).toHaveTextContent('合成提醒');
+    expect(content).toHaveTextContent('教师原文：尚未保存，请先检查。');
+    expect(content).not.toHaveTextContent('尚未保存。请核对后确认；修改内容后需重新确认。');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByText('核对附注')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('private-token');
+  });
+  it('shows the memo completion text and its saved destination', () => {
     const turn = {
       id: 'memo-status-confirmation', conversationId: 'conversation-1', kind: 'confirmation' as const,
       actionId: 'memo-status-action', actionName: 'memos.updateStatus',

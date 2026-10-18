@@ -30,18 +30,19 @@ describe('one complete student intake confirmation', () => {
   it('shows the full authoritative arrangement and uses one confirmation callback', () => {
     const confirm = vi.fn();
     render(<TurnContent turn={turn} confirmation={{ onConfirm: confirm }} />);
-    expect(screen.getByRole('heading', { name: '确认本次完整安排' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+    expect(document.querySelector('.assistant-confirmation')).not.toBeInTheDocument();
     expect(screen.queryByText('一次确认保存下方完整安排；确认前尚未写入正式资料。')).not.toBeInTheDocument();
     expect(screen.queryByText('请核对具体内容后确认。')).not.toBeInTheDocument();
-    const details = within(screen.getByLabelText('完整安排明细'));
-    expect(details.getAllByRole('heading')).toHaveLength(4);
-    expect(details.getAllByRole('listitem')).toHaveLength(8);
+    const details = screen.getByLabelText('操作确认');
+    expect(within(details).queryByRole('heading')).not.toBeInTheDocument();
+    expect(within(details).queryByRole('listitem')).not.toBeInTheDocument();
     for (const line of turn.afterSummary.split('\n').filter(line => line.startsWith('- '))) {
-      expect(details.getByText(line.slice(2))).toBeInTheDocument();
+      expect(details).toHaveTextContent(line.slice(2));
     }
-    expect(screen.getAllByRole('button', { name: '确认全部保存' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^确认$/ })).toHaveLength(1);
     expect(confirm).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '确认全部保存' }));
+    fireEvent.click(screen.getByRole('button', { name: /^确认$/ }));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).not.toContain(turn.actionToken);
     expect(document.body.textContent).not.toContain(turn.target.id);
@@ -58,10 +59,10 @@ describe('one complete student intake confirmation', () => {
       '备注：请核对具体内容后确认。地点待补充，余额 0 → 0 是原始备注。',
     ].join('\n\n');
     render(<TurnContent turn={{ ...turn, beforeSummary: '尚未执行本次安排；当前学生、付款和课次均保持原状', afterSummary: summary }} confirmation={{ onConfirm: vi.fn(), onModify: vi.fn(), onCancel: vi.fn() }} />);
-    expect(screen.getByText('小明（高二）')).toBeInTheDocument();
+    expect(screen.getByLabelText('操作确认')).toHaveTextContent('小明（高二）');
     expect(screen.getByText(/登记缴费 600 元\/3 次.*剩余 0 → 2 次/)).toBeInTheDocument();
     expect(screen.getByText(/小张出勤扣1次/)).toBeInTheDocument();
-    expect(screen.getByText('备注：请核对具体内容后确认。地点待补充，余额 0 → 0 是原始备注。')).toBeInTheDocument();
+    expect(screen.getByLabelText('操作确认')).toHaveTextContent('备注：请核对具体内容后确认。地点待补充，余额 0 → 0 是原始备注。');
     expect(screen.queryByText(/确认后一次保存以下安排|尚未执行本次安排|无结束日期|排课不扣次/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '修改' })).toBeEnabled();
     expect(screen.getByRole('button', { name: '取消' })).toBeEnabled();
@@ -85,8 +86,9 @@ describe('one complete student intake confirmation', () => {
   it('preserves every server summary block instead of applying assistant duplicate folding', () => {
     const summary = '## 出勤\n\n- 小a出勤扣1次。';
     render(<TurnContent turn={{ ...turn, afterSummary: `${summary}\n\n${summary}` }} />);
-    expect(screen.getAllByRole('heading', { name: '出勤' })).toHaveLength(2);
-    expect(screen.getAllByText('小a出勤扣1次。')).toHaveLength(2);
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('操作确认').textContent?.match(/出勤/g)).toHaveLength(4);
+    expect(screen.getByLabelText('操作确认').textContent?.match(/小a出勤扣1次。/g)).toHaveLength(2);
     expect(screen.queryByText(/重复结果已折叠/)).not.toBeInTheDocument();
   });
 
@@ -113,8 +115,8 @@ describe('one complete student intake confirmation', () => {
 
   it('keeps refreshed saved details once and does not repeat the full card as a plain-text receipt', () => {
     render(<TurnContent turn={{ ...turn, status: 'consumed', actionToken: null }} />);
-    expect(screen.getByText('本次完整安排已保存。')).toBeInTheDocument();
-    expect(screen.getAllByText('小a：0 + 10 - 3 = 7次。')).toHaveLength(1);
+    expect(screen.getByLabelText('操作确认')).toHaveTextContent('本次完整安排已保存。');
+    expect(screen.getByLabelText('操作确认').textContent?.match(/小a：0 \+ 10 - 3 = 7次。/g)).toHaveLength(1);
     expect(document.body.textContent).not.toContain('## 学生与缴费');
   });
 
@@ -129,7 +131,7 @@ describe('one complete student intake confirmation', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByText('变更已保存')).not.toBeInTheDocument();
     if (state === 'cancelled') expect(screen.getByText('该操作已取消。不会写入资料。')).toBeInTheDocument();
-    if (state === 'test-only') expect(screen.getByRole('heading', { name: '无法核实保存状态' })).toBeInTheDocument();
+    if (state === 'test-only') expect(screen.getByLabelText('操作确认')).toHaveTextContent('当前教学 AI 未启用正式服务，无法核实此项变更是否已保存');
   });
 });
 

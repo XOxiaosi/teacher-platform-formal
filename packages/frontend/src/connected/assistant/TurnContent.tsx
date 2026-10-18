@@ -142,9 +142,13 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
     const noteEnd = complete.lastIndexOf('\n尚未保存。');
     const hasNote = noteStart >= 0 && noteEnd > noteStart;
     const note = hasNote ? complete.slice(noteStart, noteEnd) : '';
-    const summary = (hasNote ? `${complete.slice(0, noteStart)}${complete.slice(noteEnd)}` : complete).replace(/\n+/gu, '；').replace(/；\s*；/gu, '；');
+    const body = hasNote ? `${complete.slice(0, noteStart)}${complete.slice(noteEnd)}` : complete;
+    const pendingSuffix = '\n尚未保存。请核对后确认；修改内容后需重新确认。';
+    const summary = (saved && body.endsWith(pendingSuffix) ? body.slice(0, -pendingSuffix.length) : body)
+      .replace(/^(?:#{2,4}\s+|[-*]\s+)/gmu, '').replace(/\n+/gu, '；').replace(/；\s*；/gu, '；');
+    const receipt = action?.receipt && intake ? intakeReceiptDisplay(action.receipt) : action?.receipt;
     return <div className="assistant-confirmation-text" aria-label="操作确认">
-      <p>{description || (saved ? action?.receipt || `已保存：${summary}` : cancelled ? '该操作已取消。' : summary)} {saved && destination && <a href={destination.href}>{destination.label}</a>}</p>
+      <p>{description || (saved ? receipt || `${intake ? '本次完整安排已保存。' : '已保存：'}${summary}` : cancelled ? '该操作已取消。不会写入资料。' : summary)} {saved && destination && <a href={destination.href}>{destination.label}</a>}</p>
       {note && <details><summary>核对附注</summary><p style={{ whiteSpace: 'pre-wrap' }}>{note}</p></details>}
       {eligible && <p className="assistant-confirmation-text-actions">
         <button type="button" disabled={action?.busy} onClick={action?.onConfirm}>{action?.busy && !action.cancelling && !action.modifying ? '正在保存…' : '确认'}</button>
@@ -152,7 +156,7 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
         {action?.onCancel && <button type="button" disabled={action.busy || action.modifying} onClick={action.onCancel}>{action.cancelling ? '正在取消…' : '取消'}</button>}
       </p>}
       {action?.error && <p role="alert">{action.error}</p>}
-      {!cannotVerifyTestOnlyResult && !eligible && !saved && !cancelled && <p>{confirmationIsExpired(turn) ? '这项确认已过期，请重新提出。' : '暂时无法确认，请重新核对。'}</p>}
+      {!cannotVerifyTestOnlyResult && !eligible && !saved && !cancelled && <p>{confirmationIsExpired(turn) ? '这项确认已过期，请重新核对后提出。' : '这项变更暂时无法确认，请重新提出要求。'}</p>}
     </div>;
   }
   return <Card className="assistant-confirmation"><CardContent>

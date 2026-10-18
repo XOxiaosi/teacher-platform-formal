@@ -58,9 +58,9 @@ function renderFormalWorkspace(hash: string) {
 }
 
 describe('formal account profile and page feedback entry', () => {
-  it('keeps a closed generation unsaved until the teacher reviews and saves its draft', async () => {
+  it('refreshes an automatically saved draft after its generation dialog was closed without reviewing or sending it', async () => {
     let resolve!: (value: unknown) => void;
-    const data = { ...createDemoData(), feedbacks: [] };
+    let data = createDemoData(); data.feedbacks = [];
     mocks.load.mockImplementation(async () => ({ data,
       studentVersions: {}, feedbackVersions: {}, memoVersions: {}, preferenceVersion: null }));
     mocks.createDraft.mockImplementation(() => new Promise(done => { resolve = done; }));
@@ -69,13 +69,21 @@ describe('formal account profile and page feedback entry', () => {
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
     fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
-    await act(async () => {
-      resolve({ task: { id: 'preview-task', studentId: 's2', status: 'succeeded', savedFeedbackId: null,
-        request: { studentId: 's2', autoSave: false }, draft: { title: '尚未保存的生成结果', content: '待教师核对的正文' } }, replayed: false });
-    });
-    expect(screen.queryByText('尚未保存的生成结果')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(mocks.createDraft).toHaveBeenCalledWith('teacher-a', expect.objectContaining({ studentId: 's2', autoSave: false }));
+    const readsBeforeCompletion = mocks.load.mock.calls.length;
+    await act(async () => {
+      data = { ...data, feedbacks: [{ id: 'saved-feedback', studentId: 's2', title: '服务端已保存的生成结果', content: '待教师核对的正文',
+        status: '草稿', sentAt: null, updatedAt: '2026-10-19T01:02:03.000Z', version: '2026-10-19T01:02:03.000Z' }] };
+      resolve({ task: { id: 'preview-task', studentId: 's2', status: 'saved', savedFeedbackId: 'saved-feedback',
+        version: 3, attemptCount: 1, retryable: false, error: null, generation: null,
+        request: { studentId: 's2', autoSave: true }, draft: { title: '', content: '' },
+        createdAt: '2026-10-19T01:02:02.000Z', updatedAt: '2026-10-19T01:02:03.000Z' }, replayed: false });
+    });
+    expect(await screen.findByRole('heading', { name: '服务端已保存的生成结果' })).toBeInTheDocument();
+    expect(screen.getByText('待教师核对的正文')).toBeInTheDocument();
+    expect(mocks.load.mock.calls.length).toBeGreaterThan(readsBeforeCompletion);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mocks.createDraft).toHaveBeenCalledWith('teacher-a', expect.objectContaining({ studentId: 's2', autoSave: true }));
     expect(mocks.createFeedback).not.toHaveBeenCalled();
     expect(mocks.changeFeedbackStatus).not.toHaveBeenCalled();
   });

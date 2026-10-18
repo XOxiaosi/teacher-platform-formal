@@ -74,14 +74,32 @@ describe('schedule entry business flows', () => {
     expect(actions.saveSchedule).not.toHaveBeenCalled(); expect(actions.complete).not.toHaveBeenCalled();
   });
 
-  it('insufficient balance prevents historical write; absence explicitly saves zero deduction', () => {
+  it('historical deduction may create debt only after explicit save and retains the expected balance', () => {
     const { actions } = setup(); render(<NewScheduleForm actions={actions} initialDay="2026-10-02" initialStudentId="s1" />);
     fireEvent.change(screen.getByLabelText('地点'), { target: { value: '合成教室' } });
     fireEvent.change(screen.getByLabelText('李雨桐本次扣课次数'), { target: { value: '7' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存补录并扣课' })); expect(actions.saveCompletedSchedule).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('李雨桐出勤'), { target: { value: 'absent' } });
+    expect(screen.getByText('调整前 6 次 → 本次 -7 次 → 保存后 -1 次')).toBeInTheDocument();
+    expect(screen.getByText('保存后将欠 1 次课时，可继续登记。')).toBeInTheDocument();
+    expect(actions.saveCompletedSchedule).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '保存补录并扣课' }));
+    expect(actions.saveCompletedSchedule).toHaveBeenCalledOnce();
+    expect(actions.saveCompletedSchedule).toHaveBeenCalledWith(expect.objectContaining({ day: '2026-10-02' }), [{ studentId: 's1', status: 'attended', deductionUnits: 7, expectedBalance: 6 }]);
+    expect(actions.saveSchedule).not.toHaveBeenCalled(); expect(actions.complete).not.toHaveBeenCalled();
+    expect(actions.data.students.find(student => student.id === 's1')?.balance).toBe(6);
+  });
+
+  it('absence explicitly saves zero deduction even after entering a quantity above the balance', () => {
+    const { actions } = setup(); render(<NewScheduleForm actions={actions} initialDay="2026-10-02" initialStudentId="s1" />);
+    fireEvent.change(screen.getByLabelText('地点'), { target: { value: '合成教室' } });
+    fireEvent.change(screen.getByLabelText('李雨桐本次扣课次数'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('李雨桐出勤'), { target: { value: 'absent' } });
+    expect(screen.getByLabelText('李雨桐本次扣课次数')).toBeDisabled();
+    expect(screen.getByText('调整前 6 次 → 本次 -0 次 → 保存后 6 次')).toBeInTheDocument();
+    expect(actions.saveCompletedSchedule).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '保存补录并扣课' }));
+    expect(actions.saveCompletedSchedule).toHaveBeenCalledOnce();
     expect(actions.saveCompletedSchedule).toHaveBeenCalledWith(expect.anything(), [{ studentId: 's1', status: 'absent', deductionUnits: 0, expectedBalance: 6 }]);
+    expect(actions.saveSchedule).not.toHaveBeenCalled(); expect(actions.complete).not.toHaveBeenCalled();
   });
 
   it('new recurring member starts after today when the current slot has started; past history is excluded in confirmation', () => {
