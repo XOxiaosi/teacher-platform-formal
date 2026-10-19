@@ -27,13 +27,25 @@ npm run check:governance
 npm run test:governance
 ```
 
-安全本地后端：`npm run start:local-safe`。教师前端：`npm run dev --workspace @teacher-platform/frontend`。前端已有端口被占用时先核对进程，不重复启动或结束用户服务。
+常驻测试服务使用下方Docker入口。一次性开发诊断可使用安全本地后端 `npm run start:local-safe` 与教师前端 `npm run dev --workspace @teacher-platform/frontend`；这些诊断进程不作为交付服务器。端口被占用时先核对，不结束用户已有服务。
 
 正式网页需登录；登录页的“注册账号”进入`/register`，可填写显示名称、邮箱和密码创建独立教师工作空间，原邀请入口继续可用。激活码仅保留在[交互设计](docs/DESIGN.md)，当前注册无需激活码。`/preview.html`是独立合成体验，不代表真实业务保存。运行时接入、可用能力和真实验收见项目日志，不在本文件维护另一份状态。
 
-### 本机教师工作台
+### Docker本机测试工作台（当前入口）
 
-当前使用电脑端，并按2026-10-09 A17恢复本机微信ChatBot连接。双击桌面“教师工作台”，或运行本目录的 `启动教师工作台.cmd`。网页 `7513`、后端 `3001`、数据库 `7435` 组成同一套服务；不需要另开 Vite 或 Docker。启动辅助脚本已收进本项目，不再依赖健康项目的脚本。
+双击 [启动Docker测试工作台.cmd](启动Docker测试工作台.cmd)，打开 `http://127.0.0.1:17824/#/resources`。使用合成账号 `a22-review@example.invalid`，初始测试密码 `A22ReviewOnly2026`。该环境供A23/A24功能验收，写入独立数据库和加密文件卷，真实模型、外部服务与微信关闭。
+
+启动器 [scripts/start-docker-preview.ps1](scripts/start-docker-preview.ps1) 明确使用本机WSL `Ubuntu-24.04` 的Docker Unix socket，不修改Windows保存的远程Docker上下文。部署定义在 [deploy/compose.preview.yaml](deploy/compose.preview.yaml)，项目名 `teacher-platform-preview`，仅网页映射 `127.0.0.1:17824`；只有web同时接入入口bridge，数据库和后端仅在内部网络且不映射宿主端口。常驻服务均配置健康检查、日志轮转与 `unless-stopped`。启动后保留一个隐藏、文件锁保证单实例的WSL宿主会话，避免WSL因无前台会话而空闲退出；Windows实际健康接口回读成功后才显示就绪。无需保留终端或聊天窗口。
+
+数据库与文件分别保存在 `teacher-platform-preview-db`、`teacher-platform-preview-files`；私有配置在WSL `/var/lib/teacher-platform-preview/preview.env`（目录0700、文件0600），首次生成后永久复用。不要删除卷或私有配置；配置丢失但已有卷、两卷不成对、完成标记与当前数据库账号身份不匹配时启动器拒绝继续，避免生成新密钥或误填资料。初始化只在全新专属库填入合成数据，完成后不覆盖修改或删除，不重置密码。DB与文件卷须成组保留。
+
+镜像默认使用已构建的明确版本，缺镜像即报错；源码更新后由维护者运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-docker-preview.ps1 -Build` 构建当前源码并更新服务。普通双击只启动既有镜像。排障日志用显式本机Docker端点读取，禁止因启动失败清卷。
+
+此部署不依赖聊天执行器生命周期，但需要电脑、WSL和Docker保持运行；重启电脑后用上述入口恢复。遵循Docker官方的[重启策略](https://docs.docker.com/engine/containers/start-containers-automatically/)与[持久卷](https://docs.docker.com/engine/storage/volumes/)机制，不将自动重启表述为断电后仍在线。现网与旧本机真实数据均独立保留。
+
+### 历史本机教师工作台（A18后业务后台已暂停）
+
+以下为A17及更早的本机运行说明，不是当前测试入口。旧 `启动教师工作台.cmd` 对应网页 `7513`、后端 `3001`、数据库 `7435`；A18迁移后旧业务后台暂停，不能用它恢复旧副本并与现网同时写入。以后更新该常驻环境也应先按Docker方式实施，真实数据迁移须另按既有授权。
 
 2026-10-09 A18用户已明确恢复自有公网 Docker + Portainer 部署，实际发布与验收状态见 PROJECT_LOG。教师ClawChat仍停用；本机启动入口和本机资料独立保留。管理页面的静态资源仍保留，但当前本机安全模式不启用管理员接口。
 
@@ -114,7 +126,7 @@ docker compose -f compose.yaml -f deploy/compose.ai.yaml up -d --build backend w
 
 微信启用后的最终验收使用独立教师账号和化名资料，操作如下；这些步骤的实际完成状态记录在 PROJECT_LOG：
 
-本机验收配置 `compose.local.yaml` 会同时关闭微信并开启 `LOCAL_SAFE_MODE`。在另行获准启用微信的环境，最终 backend 配置必须同时为 `LOCAL_SAFE_MODE=false` 和 `WECHAT_ILINK_ENABLED=true`；仅叠加微信配置仍可能被本机安全模式拦住。保留同一份 `ENCRYPTION_KEY` 和已迁移数据库。二维码和关联验收可以独立进行；教学私聊中的模型回复另需 AI 配置和额度。
+本机验收配置 `deploy/compose.preview.yaml` 同时关闭微信并开启 `LOCAL_SAFE_MODE`，不得通过叠加生产配置将其变成真实渠道。在另行获准启用微信的正式环境，最终 backend 配置必须同时为 `LOCAL_SAFE_MODE=false` 和 `WECHAT_ILINK_ENABLED=true`；仅叠加微信配置仍可能被本机安全模式拦住。保留同一份 `ENCRYPTION_KEY` 和已迁移数据库。二维码和关联验收可以独立进行；教学私聊中的模型回复另需 AI 配置和额度。
 
 1. 登录教师网页 → 设置 → 微信连接：打开二维码，应显示待扫码；服务未启用时应明确显示暂不可用，不展示可用二维码。
 2. 手机微信扫码并确认：页面应依次显示手机确认、正在连接或已连接；刷新页面仍能读取保存的关联。取消未完成的扫码后，延迟响应不得意外建立关联。

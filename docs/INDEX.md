@@ -4,7 +4,7 @@
 
 ## 唯一文档入口
 
-当前维护入口为 `D:/xiaosi/teacher-platform-formal` 的 `main`。电脑端启动使用 `启动教师工作台.cmd` → `scripts/start-local-desktop.ps1`；同项目 `Start-IndependentProcess.ps1` 保存已验证的独立进程启动实现，取代跨健康项目脚本依赖。`teacher-platform-support-paths.ps1` 保留既有配套目录定位，历史目录整理分支不再作为独立运行版本。
+当前维护入口为 `D:/xiaosi/teacher-platform-formal` 的 `main`。本机测试常驻服务使用 `启动Docker测试工作台.cmd` → `scripts/start-docker-preview.ps1` → `deploy/compose.preview.yaml`。历史 `启动教师工作台.cmd` / `start-local-desktop.ps1` 保留暂停前本机真实环境入口，不作为当前测试服务器。`teacher-platform-support-paths.ps1` 保留既有配套目录定位，历史目录整理分支不再作为独立运行版本。
 
 | 职责 | 唯一入口 | 更新时机 |
 |---|---|---|
@@ -15,6 +15,17 @@
 | 需求到代码和验收的定位 | `docs/INDEX.md` | 能力入口或实现归属改变时 |
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
 | 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
+
+## A25 Docker持久测试部署
+
+| 需求 / 责任 | 代码与数据入口 | 验证入口 |
+|---|---|---|
+| 本机常驻服务脱离聊天执行器运行 | `deploy/compose.preview.yaml`；项目teacher-platform-preview，db/backend/web与一次性init | `scripts/docker-preview.test.mjs`、实际Compose健康状态与命令退出后网页访问 |
+| 独立持久卷、复用密钥、丢失配置拒绝启动 | `scripts/start-docker-preview.ps1`、`启动Docker测试工作台.cmd`；WSL私有preview.env与preview-db/files | 合成控制流/私有env守卫测试、重复启动与容器重启保存回读 |
+| 首次安全初始化、后续不覆盖 | `deploy/seed-local-preview.mjs`；仅新专属合成库，完成标记在文件卷 | 环境守卫、实际首轮业务写入与重复init、修改/删除后保持 |
+| 最新应用镜像、本地HTTP同源 | `deploy/Dockerfile` backend/web-preview；原生固定源码独立缓存，预览转发头保留协议和端口 | 生产打包配置测试、实际Linux构建、登录及保存；公网web-public行为独立保留 |
+
+新增compose承担与公网分离的合成环境，seed承担首次可重复初始化，launcher与cmd承担明确本机daemon及独立启动；测试文件覆盖失败与密钥生命周期，不复制业务实现。运行说明复用README，状态与原始日志位置只记PROJECT_LOG。
 
 ## A24 按教学任务重组页面
 

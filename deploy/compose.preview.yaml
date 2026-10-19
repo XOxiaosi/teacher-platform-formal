@@ -1,0 +1,117 @@
+# A25 synthetic local preview only. Start through scripts/start-docker-preview.ps1.
+# Never combine this file with public/Portainer or the root Compose definition.
+name: teacher-platform-preview
+services:
+  db:
+    image: postgres@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+    pull_policy: never
+    environment:
+      POSTGRES_DB: teacher_platform
+      POSTGRES_USER: teacher_platform_preview
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Private preview password required}
+    volumes:
+      - preview-db:/var/lib/postgresql/data
+    networks:
+      preview-private:
+        ipv4_address: 172.31.25.2
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U teacher_platform_preview -d teacher_platform"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging: &preview-logging
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  init:
+    image: teacher-platform-preview-backend:b24a1b3
+    pull_policy: never
+    init: true
+    environment: &preview-backend-environment
+      NODE_ENV: production
+      PORT: "3001"
+      LISTEN_HOST: 0.0.0.0
+      DATABASE_URL: postgresql://teacher_platform_preview:${POSTGRES_PASSWORD:?Private preview password required}@db:5432/teacher_platform
+      ACTION_TOKEN_SECRET: ${ACTION_TOKEN_SECRET:?Private preview key required}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Private preview key required}
+      MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:?Private preview key required}
+      PROVIDER_KEY_ENCRYPTION_KEY: ${PROVIDER_KEY_ENCRYPTION_KEY:?Private preview key required}
+      PREVIEW_PASSWORD: ${PREVIEW_PASSWORD:?Private preview login password required}
+      TEACHER_PLATFORM_LOCAL_PREVIEW: "true"
+      LOCAL_SAFE_MODE: "true"
+      PLATFORM_SERVICES_ENABLED: "false"
+      DSH_RUNTIME_ENABLED: "false"
+      WECHAT_ILINK_ENABLED: "false"
+      STORAGE_BACKEND: local
+      BACKUP_ROOT: /app/.data/backups
+      TRUSTED_PROXY_CIDRS: 172.31.25.3/32
+    command: [sh, -ec, "./node_modules/.bin/prisma migrate deploy --schema=packages/contracts/prisma && node deploy/seed-local-preview.mjs"]
+    volumes:
+      - preview-files:/app/.data
+    networks:
+      - preview-private
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+    logging: *preview-logging
+
+  backend:
+    image: teacher-platform-preview-backend:b24a1b3
+    pull_policy: never
+    init: true
+    environment: *preview-backend-environment
+    expose: ["3001"]
+    volumes:
+      - preview-files:/app/.data
+    networks:
+      preview-private:
+        ipv4_address: 172.31.25.4
+    depends_on:
+      db: {condition: service_healthy}
+      init: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+    stop_grace_period: 60s
+    restart: unless-stopped
+    logging: *preview-logging
+
+  web:
+    image: teacher-platform-preview-web:b24a1b3
+    pull_policy: never
+    ports:
+      - "127.0.0.1:17824:8080"
+    networks:
+      preview-private:
+        ipv4_address: 172.31.25.3
+      preview-entry: {}
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
+    restart: unless-stopped
+    logging: *preview-logging
+
+networks:
+  preview-entry:
+    name: teacher-platform-preview-entry
+    driver: bridge
+  preview-private:
+    name: teacher-platform-preview-private
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.25.0/24
+
+volumes:
+  preview-db:
+    name: teacher-platform-preview-db
+  preview-files:
+    name: teacher-platform-preview-files

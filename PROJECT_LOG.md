@@ -15,24 +15,40 @@
 |---|---|
 | 项目 | 教师 AI 工作平台（TPF） |
 | 更新时间 | 2026-10-19 |
-| 需求版本 | V033；A23自主记录与A24教学页面交互/布局重做，保留A22能力 |
-| 当前阶段 | A23/A24本地技术交付完成，待用户最终验收；本轮未发布，现网A21 |
-| 当前任务 | A23学生备忘语义与自由正文、A24教学页面交互重排；root整合，导航/内容表单/权限修补及独立审阅均已收口 |
-| 当前任务状态 | 已完成；本地实现与完整检查通过，用户最终验收待进行 |
-| 长任务目标及结束条件 | 修复学生备忘误转课时、Agent按含义自主选记录位置与自由正文；教学功能从顶部弹窗归位为清楚的页面和表单，相关完整检查与独审后本地交付 |
-| 当前可执行任务 | 用户打开合成新版最终验收；当前授权开发范围无剩余必需实现项，不操作现网真实数据 |
+| 需求版本 | V034；A25常驻服务Docker，保留A22/A23/A24能力 |
+| 当前阶段 | A25本地Docker部署与技术验证完成，待用户最终验收；公网保持A21 |
+| 当前任务 | A25最新测试工作台17824迁入本机Docker；root整合构建/实际验证/文档，feedback_v2启动配置，teaching_content合成初始化，document_io偏好与独立审阅 |
+| 当前任务状态 | 已完成；本地Docker持续运行，保存/重启/异常恢复/持续可达与独审通过，待用户验收 |
+| 长任务目标及结束条件 | 常驻db/backend/web脱离聊天执行器运行，独立持久卷与原密钥复用；实际登录/保存/重启后回读及独审通过后提供可用17824入口 |
+| 当前可执行任务 | 用户打开17824进行最终验收；本轮无剩余必需实现，不重启历史真实副本或操作现网 |
 | 被阻塞任务及解除条件 | 无实现阻塞；不重放原请求或代确认真实业务 |
 | 已确认事实 | 现网A21；A22能力保留，A23/A24完成且完整检查通过；备课/教案/课件生成取消，真实模型与供应商OCR未复测 |
 | 业务数据基线 | 原教学资料不修改；历史基线只供追溯，当前业务状态由正式查询核验 |
 | V009 进度 | 已完成既有规划中的主要业务闭环；本轮按A22交付，真实OCR/模型和真机新回合尚未代执行 |
 | 历史进度 | V008旧百分比仅作历史参考 |
-| 最近技术验证 | literal npm run check退出0：后台471文件4562通过/2既有跳过；前端117文件823项、管理19文件103项；隔离PG运维217通过/1既有Windows跳过；治理30/基础设施34/安全启动11/API5/领域2、类型/lint/六包构建通过 |
-| 本次工作区变更 | A23提示与意图默认值、A24路由/布局/预览/异步/共享权限与回归/文档；无新增依赖或迁移，原composite-student-intake-policy.ts行尾修改保留不暂存 |
+| 最近技术验证 | A25 Linux六包/原生与镜像构建、基础设施55项、治理30项、独审0阻断及真实登录/保存/重启/进程崩溃恢复/120秒无WSL命令持续访问通过；未变业务保留A24 literal npm run check全通过证据 |
+| 本次工作区变更 | A25预览Compose/启动器/安全seed/配置测试、Docker缓存分层与HTTP预览目标及文档；无新增依赖或业务迁移，原composite-student-intake-policy.ts行尾修改保留不暂存 |
 | 交付门禁 | 通过 |
 
 ## 当前交接
 
-### A24 当前交接（2026-10-19，本地技术交付完成、待用户验收）
+### A25 当前交接（2026-10-19，Docker本机持久部署完成，待用户验收）
+
+- 最新用户要求启动服务器测试，并明确以后服务器均部署Docker以免超时关闭；本轮落实最新A23/A24本地合成环境17824，不扩大到真实数据迁移或公网发布。全局偏好U13已记录，治理仓提交d4362c0。
+- 本机WSL Ubuntu-24.04已有Docker29.1.3与Compose2.40.3；Windows保存的默认上下文指另一台暂不可达主机。始终显式指定本机unix:///var/run/docker.sock，不切换上下文，不操作Portainer、健康、麻将或旧A18卷。
+- 项目teacher-platform-preview；私网172.31.25.0/24经只读核对无已有Docker网段冲突，web只映射127.0.0.1:17824。DB与backend不映射端口，db/backend/web持久卷、健康检查、unless-stopped与日志轮转；init一次性迁移及安全合成seed，无模型/微信/外部服务。
+- 原生层、backend和web-preview Linux构建通过；固定PG17摘要b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24。最终backend镜像3a2f84a71b959ec86c5c10acc6ebf9e96ac7f3dac057bbb638c9cf6a411b4d30，web为abeef3fb2c1bd69c6f3f0730dfd076fd2e5883c823436044937f0e54fa952e72。最终seed镜像与源码SHA256均496a0c44f11eec934168adb16e9e3f1d3c9ac9b1ad9a7502625f0f04f23de4e6。日志固定.local/debug/A25/，web/backend应用基线仍b24a1b3，打包与seed包含A25修补。
+- 私有env在WSL /var/lib/teacher-platform-preview/preview.env，首次创建后保留，实际0600/父目录0700且root拥有；已有卷而env缺失、卷不成对、完成标记与数据库账号不符均拒绝继续，绝不自动回填或改密。独审提出的恢复风险已修复。后续DB与files卷和原env必须成组保留。
+- 实际启动修复：首轮PS5→WSL的Windows反斜杠被吞，启动器转正斜杠后首启成功。Docker29仅internal网络时容器healthy但无发布端口；改为仅web另接preview-entry普通bridge，DB/init/backend保持internal，Windows实际17824就绪后才报告成功。WSL隐藏单实例flock宿主会话保持Docker运行，不设置全局任务计划或改远程上下文。
+- 聚焦验证：完整npm run test:infrastructure退出0，55项全通过/无跳过（infrastructure-final.log），含21项新Docker配置/PS mock/合成Bash守卫/seed纯函数；治理30项通过，文件大小及diff检查通过。实际Linux六包构建通过；未变业务复用A24完整回归证据，没有声称本轮再跑literal npm run check。
+- 真实浏览器：合成账号登录并刷新会话保留；资料保存正文至v2；练习软删至0条。随后实际重启db/backend/web并重复launcher/init，teacherId、文档ID/版本/密文SHA、软删状态、单条-3流水、文件字节SHA及私有env SHA前后一致（persistence-before/after.json、private-config-before/after.sha256、restart-and-repeat.log）。浏览器回读正文与v2、练习仍0条；最后通过正常回收站恢复样例供用户测试，未重新seed。截图docker-persistence.png。
+- 异常恢复：docker kill API属用户手动停止，restart策略按Docker规则不触发，该次试验无效且已用launcher恢复（crash-recovery.log / recover-after-manual-kill.log）。改为容器内对唯一应用Node PID7发SIGKILL模拟进程崩溃，后端自动恢复，restartCount=1，Windows健康回读200（application-crash-recovery.log / runtime-inspection.log）；未降低重启检查或把手动恢复冒称自动恢复。
+- 独立只读审阅：document_io最终Standards 0 / Spec 0；独立15项静态/PS完整mock/seed纯检查、语法检查通过，6项合成Bash由root完整基础设施检查覆盖。最后120秒没有任何Docker/WSL CLI调用，只有独立隐藏宿主会话与Windows HTTP访问，0/30/60/90/120秒均200/ready（host-liveness.log退出0）。聊天执行器不承载应用进程，不承诺宿主关机或手动关闭WSL后在线。
+- 交付：本机http://127.0.0.1:17824/#/resources，合成账号a22-review@example.invalid / A22ReviewOnly2026，浏览器已登录。可验收①讲义正文公式/表格与Docker保存附注为v2，编辑保存再刷新；②测评分析选择合成同学，统计9/15=60%；③缴费课时为-3；④教学成果练习样例已恢复。数据在独立持久卷真实保存，模型/微信/外部服务未启用，用户最终验收未代确认。
+- Git/运行状态：main；A25本地提交用git log --grep='A25'定位，未push/公网发布/真实数据迁移。独立预览容器db/backend/web均running，init退出0；本轮无剩余必需实施。原composite-student-intake-policy.ts行尾修改保留不暂存。下次开机运行启动Docker测试工作台.cmd恢复，禁止清卷或重建密钥。
+- 原应用A23/A24的literal npm run check完整通过证据继续有效；本轮仅部署与初始化改变，聚焦配置/启动失败与实际Linux业务/持久性验证，不把未变业务全量检查重跑作为启动前审批。原composite-student-intake-policy.ts修改保持不暂存。
+
+### A24 历史交接（2026-10-19，本地技术交付完成、待用户验收）
 
 - 最新用户要求重梳UI逻辑：顶部教学资料库集中所有功能且文本框摆放差，需优化整页交互与布局。保留A23并行目标，本条明确取代A22该区域布局保持不变的约束，不能因此抛弃记录修复。
 - 方向与状态细则在现有docs/DESIGN的A24段。沿原暖石/陶土品牌，教学资料#/resources、测评分析#/assessments、教学成果#/results独立页面，协作归设置，原工作台/学生/课程/财务/反馈保留；不再顶部六标签大弹窗。输入按主内容/元信息分组，题目/作答可视表格，批量粘贴为高级项。
@@ -696,6 +712,7 @@ root在无PG进程窗口正常生成binary Prisma Client，包含Student.ledgerR
 
 | 任务 | 需求关联 | 成果与验收 | 依赖 | 状态 |
 |---|---|---|---|---|
+| A25 | F20 | 常驻服务Docker、独立持久卷与密钥复用；本机17824合成环境真实保存/重启及独审通过，待用户验收，现网与真实资料保留 | A24 | 已完成 |
 | UI-018 | F01、F03、F04、F13 | 安装Taste，保留现有工作台的切页/导航/按钮动效；本地合成试用、完整回归和独审，公网不更新 | A18 | 已完成 |
 | UI-019 | F01、F03、F04、F13 | 按最新授权发布UI-018动效到现有网站；只web更新、镜像/缓存/公网交互及独审验证 | UI-018 | 已完成 |
 | A21 | F03、F04、F11、F13 | 轻量运行、可读确认、微信唯一送达卡确认、错误分类；必需检查与线上核验通过，已发布待用户验收 | A20 | 已完成 |

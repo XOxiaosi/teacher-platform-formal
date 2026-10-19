@@ -1,4 +1,4 @@
-FROM node:22.19.0-bookworm-slim AS build
+FROM node:22.19.0-bookworm-slim AS build-tools
 WORKDIR /app
 ARG VITE_SITE_ICP_NUMBER
 ENV VITE_SITE_ICP_NUMBER=$VITE_SITE_ICP_NUMBER
@@ -10,9 +10,16 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates openssl build-essential cmake ninja-build pkg-config curl zip unzip git python3 \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --global npm@10.9.2
+# Native sources are pinned independently of the application. Cache their build
+# across application changes without copying a previous application's output.
+FROM build-tools AS heic-native
+COPY packages/backend/native/heic/ ./packages/backend/native/heic/
+RUN HEIC_NATIVE_OUTPUT=/opt/heic bash packages/backend/native/heic/build-linux.sh
+
+FROM build-tools AS build
 COPY . .
 RUN npm ci --no-audit --no-fund && npm run build
-RUN HEIC_NATIVE_OUTPUT=/opt/heic bash packages/backend/native/heic/build-linux.sh
+COPY --from=heic-native /opt/heic /opt/heic
 
 # Frontend tooling is a production dependency of its own workspace. Select only
 # server workspaces rather than copying the build tree or all-workspace omit=dev.
@@ -80,6 +87,7 @@ COPY --from=build /app/packages/domain/dist ./packages/domain/dist
 COPY --from=build /app/packages/ops/lib ./packages/ops/lib
 COPY --from=build /app/packages/ops/scripts ./packages/ops/scripts
 COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/deploy/seed-local-preview.mjs ./deploy/seed-local-preview.mjs
 COPY --from=build /opt/heic /opt/heic
 EXPOSE 3001
 CMD ["node", "packages/backend/dist/index.js"]
@@ -142,3 +150,8 @@ COPY deploy/nginx.public.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/packages/frontend/dist/ /usr/share/nginx/html/
 COPY --from=build /app/packages/admin/dist/ /usr/share/nginx/html/admin/
 EXPOSE 8080
+
+# Local acceptance uses HTTP on loopback, including its non-default port. Keep
+# public TLS proxy behavior unchanged in the web-public target.
+FROM web-public AS web-preview
+RUN sed -i 's/proxy_set_header X-Forwarded-Proto https;/proxy_set_header X-Forwarded-Proto $scheme;/g; s/proxy_set_header Host $host;/proxy_set_header Host $http_host;/g; s/proxy_set_header X-Forwarded-Host $host;/proxy_set_header X-Forwarded-Host $http_host;/g' /etc/nginx/conf.d/default.conf
