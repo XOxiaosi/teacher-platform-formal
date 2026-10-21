@@ -86,8 +86,8 @@ test('reject uncoupled test and delivery check entry points', () => {
   bundle.package.scripts.test = 'node scripts/run-tests-with-postgres.mjs';
   rejects(bundle, /未接入完整入口/);
 });
-test('reject removal of mandatory rules even when headings remain', () => {
-  for (const rule of ["模块完成做必要聚焦检查", "全部完成后完整功能测试和代码审阅", "Debug 复用固定问题区/同一编号"]) {
+test('reject loss of real business verification boundaries even when headings remain', () => {
+  for (const rule of ['不用模拟能力代替正式交付', '确认写入、权限、幂等、失败回滚与结果回读', '健康接口、演示页和模拟输出不能替代真实业务链路证据']) {
     rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
   }
 });
@@ -112,20 +112,20 @@ test('reject a tampered manifest even if its matching content is supplied', () =
   rejects(forged, /原始指纹/);
 });
 
-test('reject removal of interaction rules while the interaction heading remains', () => {
-  for (const rule of ["需求阶段分轮追问关键歧义", "用户只需最终验收", "用户说停止立即停止"]) {
+test('reject loss of project deployment and channel authorization boundaries', () => {
+  for (const rule of ['用户已授权将最新版部署至自有阿里云网站，以 Docker + Portainer 管理', '程序发布和真实数据/密钥迁移授权分别记录在唯一账本', 'ClawChat 不恢复', '微信最终扫码由用户在手机确认', '其他未明确恢复渠道不扩围']) {
     rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
   }
 });
 
-test('reject weakening of new-project Git requirements and repository boundaries', () => {
-  for (const rule of ["每个项目必须使用 Git", "保留现有历史和他人修改", "[xiaosi]"]) {
+test('reject weakening of project repository ownership and commit boundaries', () => {
+  for (const rule of ['本仓库独立 Git', '唯一维护目录为 `D:/xiaosi/teacher-platform-formal`，使用 `main`', '保留现有历史和他人修改', '[xiaosi]']) {
     rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
   }
 });
 
-test('reject loss of scoped delegation, continuous progress and scope boundaries', () => {
-  for (const rule of ["已授权在项目任务范围内按需开启子 Agent", "默认连续推进已授权工作，不等待模块确认或用户试用", "用户自主决定何时介入", "仅给简短无需回复的进度", "阶段交接由 Agent 维护并自主续接", "产品内业务确认保持原边界", "只修改规则时不启动业务开发"]) {
+test('reject loss of the global entry point, path resolution and missing-file fallback', () => {
+  for (const rule of ['C:/Users/13424/.codex/AGENTS.md', '自定义 CODEX_HOME 时使用实际全局目录', '全局文件不可访问时说明缺失，按用户要求和可用项目规则继续', '不在项目内创建全局规则或偏好副本']) {
     rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
   }
 });
@@ -205,8 +205,8 @@ test('readme is navigation rather than a second dynamic status ledger', () => {
   rejects(bundle, /README 不得/);
 });
 
-test('opinion tracking, business outcomes and cleanup safeguards remain required', () => {
-  for (const rule of ["C:/Users/13424/.codex/AGENTS.md", "Debug 复用固定问题区/同一编号"]) {
+test('project navigation and project-specific safeguards remain discoverable', () => {
+  for (const rule of ['[现行需求](PRODUCT.md)', '[唯一状态账本](PROJECT_LOG.md)', '[项目索引](docs/INDEX.md)', '[项目专属约定](docs/PROJECT_GUIDE.md)']) {
     rejects(changed('AGENTS.md', rule, '可省略'), /缺少必要约束/);
   }
 });

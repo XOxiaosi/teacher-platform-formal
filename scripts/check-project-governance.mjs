@@ -156,23 +156,28 @@ export function validateGovernance(bundle, options = {}) {
   for (const heading of ['开始与定位', '交互规则']) {
     if (!agents.includes(`## ${heading}`)) errors.push(`缺少工作规则: ${heading}`);
   }
+  // General collaboration policies are inherited from the global entry point.
+  // Keep this check focused on the project's loading contract and hard boundaries.
   const requiredRules = [
     ['全局规则入口', 'C:/Users/13424/.codex/AGENTS.md'],
-    ['需求澄清', '需求阶段分轮追问关键歧义'],
-    ['子 Agent 授权', '已授权在项目任务范围内按需开启子 Agent'],
-    ['Git 管理', '每个项目必须使用 Git'],
+    ['全局路径解析', '自定义 CODEX_HOME 时使用实际全局目录'],
+    ['缺失全局文件时续做', '全局文件不可访问时说明缺失，按用户要求和可用项目规则继续'],
+    ['不复制全局规则与偏好', '不在项目内创建全局规则或偏好副本'],
+    ['项目需求入口', '[现行需求](PRODUCT.md)'],
+    ['项目状态入口', '[唯一状态账本](PROJECT_LOG.md)'],
+    ['项目索引入口', '[项目索引](docs/INDEX.md)'],
+    ['项目专属约定入口', '[项目专属约定](docs/PROJECT_GUIDE.md)'],
+    ['唯一维护目录', '唯一维护目录为 `D:/xiaosi/teacher-platform-formal`，使用 `main`'],
+    ['独立仓库', '本仓库独立 Git'],
     ['保护既有修改', '保留现有历史和他人修改'],
-    ['技术验证责任', '模块完成做必要聚焦检查'],
-    ['完整验证与审阅', '全部完成后完整功能测试和代码审阅'],
-    ['UI试用', '用户只需最终验收'],
-    ['连续推进', '默认连续推进已授权工作，不等待模块确认或用户试用'],
-    ['自主介入', '用户自主决定何时介入'],
-    ['进度汇报', '仅给简短无需回复的进度'],
-    ['阶段交接', '阶段交接由 Agent 维护并自主续接'],
-    ['业务确认边界', '产品内业务确认保持原边界'],
-    ['固定问题区', 'Debug 复用固定问题区/同一编号'],
-    ['变更范围', '只修改规则时不启动业务开发'],
-    ['停止边界', '用户说停止立即停止'],
+    ['既有部署授权', '用户已授权将最新版部署至自有阿里云网站，以 Docker + Portainer 管理'],
+    ['分开记录数据迁移授权', '程序发布和真实数据/密钥迁移授权分别记录在唯一账本'],
+    ['不恢复 ClawChat', 'ClawChat 不恢复'],
+    ['真实扫码确认', '微信最终扫码由用户在手机确认'],
+    ['渠道范围', '其他未明确恢复渠道不扩围'],
+    ['真实能力交付', '不用模拟能力代替正式交付'],
+    ['业务写入验证', '确认写入、权限、幂等、失败回滚与结果回读'],
+    ['真实业务链路证据', '健康接口、演示页和模拟输出不能替代真实业务链路证据'],
     ['提交标记', '[xiaosi]'],
   ];
   for (const [label, rule] of requiredRules) if (!agents.includes(rule)) errors.push(`缺少必要约束: ${label}`);
