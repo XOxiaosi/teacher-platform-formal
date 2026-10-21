@@ -8,6 +8,12 @@
 - [docs/INDEX.md](docs/INDEX.md)：需求到模块、文件、接口和验收的定位。
 - [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md)：本项目的数据、测试与历史约定。
 
+## 成品与启动入口
+
+- 本机合成测试：双击 [启动Docker测试工作台.cmd](启动Docker测试工作台.cmd)，用下方测试账号体验；持久卷和密钥要求见“Docker本机测试工作台（当前入口）”。
+- 正式网站：[教师工作台](https://teachercoding.work/)；使用原账号，公网部署与真实渠道的实际验收状态见 [唯一账本](PROJECT_LOG.md)。
+- 独立首页设计样板：直接打开 [teacher-dashboard-redesign.html](teacher-dashboard-redesign.html)。它使用示例资料和独立本地存储，尚未接入正式业务；设计审阅与 Figma 部分的限制见账本 `UI-20261021`。
+
 ## 目录
 
 唯一维护和运行目录：`D:/xiaosi/teacher-platform-formal`，分支 `main`。旧 Codex 路径只用于兼容历史会话，指向同一目录；不要在旧分支重启另一套服务。
@@ -137,7 +143,7 @@ docker compose -f compose.yaml -f deploy/compose.ai.yaml up -d --build backend w
 
 ### 历史 Windows 独立环境恢复（不是当前桌面入口）
 
-以下命令面向旧独立数据环境，当前日常使用请运行上方 `启动教师工作台.cmd`。旧目录整理已将此环境的数据放在 `D:/xiaosi/.local/teacher-platform/data/native`，由 `teacher-platform-support-paths.ps1` 定位；与当前7513使用的 `.codex/local-data/teacher-platform-a04-20261003` 不同，不应混用。
+以下命令面向旧独立数据环境；当前合成测试请运行上方 [启动Docker测试工作台.cmd](启动Docker测试工作台.cmd)，日常真实业务使用正式网站。旧 `启动教师工作台.cmd` 对应的业务后台已在A18后暂停，不按本节自动恢复。旧目录整理已将此环境的数据放在 `D:/xiaosi/.local/teacher-platform/data/native`，由 `teacher-platform-support-paths.ps1` 定位；与A18暂停前7513使用的 `.codex/local-data/teacher-platform-a04-20261003` 不同，不应混用。
 
 在仓库根目录运行，先准备锁定版本的依赖并完成构建。便携运行时分别位于 `.data/tools/node-v22.19.0-win-x64` 和 `.data/tools/postgresql17/pgsql/bin`，不提交 Git，不替换系统 Node。Node 22.19 满足固定 DSH 的最低版本，配套 npm 保持 10.9.2。
 

@@ -14,7 +14,12 @@
 | 启动、部署和使用导航 | `README.md` | 可执行命令或运行入口改变时 |
 | 需求到代码和验收的定位 | `docs/INDEX.md` | 能力入口或实现归属改变时 |
 | 项目专属数据、测试和历史约定 | `docs/PROJECT_GUIDE.md` | 项目硬边界改变时 |
-| 当前注册交互与激活码预留设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
+| 教学页面、品牌与动效、注册及激活码预留的交互设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
+| 反馈2.0用户原始要求与实施参考 | `平台任务计划2.0.md` | 仅维护其原始要求与引用；当前需求/实际结果仍回PRODUCT/PROJECT_LOG |
+
+## 独立首页设计交付定位
+
+`teacher-dashboard-redesign.html` 承担可直接打开的本地设计样板；适用范围见 [docs/DESIGN.md](DESIGN.md)。实际浏览器验证、待用户验收及 Figma 权限阻塞只记在 [PROJECT_LOG.md](../PROJECT_LOG.md) 的 `UI-20261021`，不将此样板等同于正式首页实现。
 
 ## A25 Docker持久测试部署
 
@@ -398,6 +403,21 @@ A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 ## 历史与辅助文件
 
 - `DECISIONS.md`、`design-qa.md`、`MIGRATION-LEDGER.md` 是已有历史参考，保留原位置以保护引用；文件头必须声明其非当前入口。
+
+以下补充定位只说明原材料的职责与适用时期，原文、既有标题和指纹不改；其中旧状态、旧路径、未通过项不自动转成当前结论。
+
+| 材料 | 独立职责与历史适用范围 | 现行读取入口 |
+|---|---|---|
+| [旧资产迁移账本](../MIGRATION-LEDGER.md) | 固定快照分类/血缘；“唯一目标”是当时Mac路径，迁移清单记录原文哈希 | 本索引顶部维护目录；实际状态和有效迁移授权在PROJECT_LOG |
+| [DSH早期规划](../evidence/product/DSH-TEACHING-ASSISTANT-PLANNING.md) | 2026-09-11/12的规划建议；V008、43%与Mac绝对链接属于当时快照 | [PRODUCT](../PRODUCT.md) 与 [PROJECT_LOG](../PROJECT_LOG.md)；不可据此恢复旧进度 |
+| [V009调整方案](../evidence/product/V009-ADJUSTMENT-PLAN.md)、[设计纠偏R2](../evidence/product/V009-DSH-DESIGN-CORRECTION.md) | 实施顺序与交互/架构推导，各有职责；“尚未实现”为当时状态 | 当前需求见PRODUCT；实现、验收和发布见PROJECT_LOG |
+| [V009后端缺口](../evidence/product/V009-BACKEND-GAPS.md)、[交互契约](../evidence/product/V009-INTERACTION-CONTRACT.md)、[原型审阅](../evidence/product/V009-PROTOTYPE-REVIEW.md) | 静态源码证据、原型契约与用户审阅结论分开保留；旧外部审计链接为历史出处 | 不用静态证据或原型测试代替当前真实业务链路验收 |
+| [微信预留契约](../evidence/product/WECHAT-interface-reservation.md) | V003/V005时期未启用边界；不是当前渠道授权源，历史盘点有指纹引用 | PRODUCT F16/A17/A18及PROJECT_LOG；手机最终扫码、真实收发和产品内写入确认边界保留 |
+| [反馈2.0原始计划](../平台任务计划2.0.md) | 用户原始要求、理论与实现参考，不合并成工程状态账本 | PRODUCT A22/F10；PROJECT_LOG记录验证与发布 |
+| `evidence/frontend/`、`evidence/validation/`、`evidence/migration/`、`evidence/audit/` | 有日期/任务范围的来源、专项契约和验证证据；各自局部通过/失败记录继续保留 | 最新限制和未决项仍由PROJECT_LOG及PRODUCT待决定表统领 |
+| [HEIC构建说明](../packages/backend/native/heic/README.md)、[文档模块来源](../packages/backend/src/features/teaching-documents/SOURCES.md) | 模块构建/依赖许可与能力限制；不属于重复项目治理文档 | 保留模块原入口与固定来源 |
+| [shadcn许可原文](../packages/frontend/src/components/ui/LICENSE.md) | 上游许可，非产品说明或治理规则 | 原位置保留，不改写为自有规则 |
+
 - `evidence/project-history/` 保存带哈希的压缩原文与恢复清单；使用 `scripts/read-project-history.mjs` 读取，不直接编辑压缩内容。
 - 新日志和截图放入已忽略的 `.local/debug/<BUG-ID>/`，一次性脚本放入 `.local/tmp/`。
 - 不新建 status、handoff、fix、final 或 v2 文档副本；同一问题沿用 `PROJECT_LOG.md` 的 BUG 编号。
@@ -406,7 +426,7 @@ A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 
 ## 验证入口
 
-DEP-006 本机交付复用A08完整验证源：`scripts/serve-local-desktop.mjs`提供回环生产网页和API，`start-local-desktop.ps1`核对进程与既有数据、独立启动，根cmd/桌面快捷方式打开工作台。`serve-local-desktop.test.mjs`覆盖真实合成HTTP静态资源/二进制/API身份和来源；实际重复启动、错数据目录拒绝与ClawChat回读见唯一日志。ClawChat接入实现与离线回归由`D:/xiaosi/clawchat`管理。
+历史验证定位（DEP-006/A08，非当前启动指令）：本机交付复用A08完整验证源：`scripts/serve-local-desktop.mjs`提供回环生产网页和API，`start-local-desktop.ps1`核对进程与既有数据、独立启动，根cmd/桌面快捷方式打开工作台。`serve-local-desktop.test.mjs`覆盖真实合成HTTP静态资源/二进制/API身份和来源；实际重复启动、错数据目录拒绝与ClawChat回读见唯一日志。ClawChat接入实现与离线回归由`D:/xiaosi/clawchat`管理。该引用仅保留历史归属，教师ClawChat仍停用；当前本机入口以A25 Docker段和README为准。
 
 ```sh
 npm run check:governance
