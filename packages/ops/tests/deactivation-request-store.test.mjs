@@ -2,6 +2,7 @@ import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {readFile,readdir} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {PrismaClient} from '@prisma/client';
@@ -18,7 +19,7 @@ const q=sql=>psqlQuery(url,'teacher_platform',sql),clock=()=>new Date(psqlMainte
 const store=options=>createDeactivationRequestStore({root,cipher,now:clock,...options});
 after(()=>{psqlMaintenance(maintenance,'ALTER DATABASE teacher_platform ALLOW_CONNECTIONS true');for(const x of owned){psqlMaintenance(maintenance,`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=${quoteLiteral(x.database)}`);psqlMaintenance(maintenance,`DROP DATABASE IF EXISTS ${quoteIdentifier(x.database)}`);q(`DELETE FROM "SessionStore" WHERE "teacherId"=${quoteLiteral(x.ownerId)};DELETE FROM "TeacherRegistry" WHERE id=${quoteLiteral(x.ownerId)}`);}});
 async function fixture(label){const x={ownerId:`request_${label}_${suffix}`,database:`teacher_db_req_${label}_${suffix}`};owned.push(x);psqlMaintenance(maintenance,`CREATE DATABASE ${quoteIdentifier(x.database)}`);runMigrateDeploy(withDatabase(url,x.database));q(`INSERT INTO "TeacherRegistry"(id,email,"passwordHash","displayName",status,"databaseName","updatedAtTs") VALUES(${quoteLiteral(x.ownerId)},${quoteLiteral(x.ownerId+'@example.invalid')},'synthetic','synthetic','active',${quoteLiteral(x.database)},now())`);q(`INSERT INTO "SessionStore"(id,"tokenHash","teacherId","expiresAtTs","updatedAtTs") VALUES(${quoteLiteral('session_'+x.ownerId)},${quoteLiteral('synthetic_'+randomUUID())},${quoteLiteral(x.ownerId)},now()+interval '1 day',now())`);x.instance={...currentRequestSource(url),teacherDatabaseName:x.database,teacherDatabaseOid:psqlMaintenance(maintenance,`SELECT oid::text FROM pg_database WHERE datname=${quoteLiteral(x.database)}`)[0]};return x;}
-function cli(x,requestId,extra=[]){return spawnSync(process.execPath,['packages/ops/scripts/deactivate-teacher.mjs','--teacher-id',x.ownerId,'--request-id',requestId,'--confirm','--maintenance-window',...extra],{env:process.env,encoding:'utf8',windowsHide:true,timeout:120000,maxBuffer:1024*1024});}
+function cli(x,requestId,extra=[]){return spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/deactivate-teacher.mjs',import.meta.url)),'--teacher-id',x.ownerId,'--request-id',requestId,'--confirm','--maintenance-window',...extra],{env:process.env,encoding:'utf8',windowsHide:true,timeout:120000,maxBuffer:1024*1024});}
 test('CAS concurrent accept is stable across restart; private encrypted records and bearer isolation',async()=>{
  const x=await fixture('cas'),requestId=randomUUID(),s=store();const answers=await Promise.all([s.accept({...x,requestId}),s.accept({...x,requestId}),s.accept({...x,requestId:randomUUID()})]);
  assert.equal(new Set(answers.map(a=>a.request.requestId)).size,1);assert.equal(new Set(answers.map(a=>a.receiptCredential)).size,1);assert.equal(answers[0].request.status,'pending');
