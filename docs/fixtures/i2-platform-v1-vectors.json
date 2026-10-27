@@ -156,6 +156,75 @@
       "notAfter": "2026-10-27T00:00:30.000Z",
       "state": "available",
       "revokedPublicationRefs": []
+    },
+    "rejected": {
+      "found": true,
+      "receiveReceipt": {
+        "contractVersion": "I2-platform/1",
+        "receiptId": "10000000-0000-4000-8000-000000000004",
+        "receiverSystem": "teacher-platform-c3-isolated",
+        "producer": "question-bank-c2",
+        "teacherIdentityRef": {
+          "ownerId": "synthetic-owner",
+          "system": "teacher-platform-c3-isolated",
+          "teacherId": "synthetic-teacher",
+          "mappingRevision": 1
+        },
+        "platformTeacherId": "10000000-0000-4000-8000-000000000005",
+        "assessmentRef": {
+          "system": "question-bank-c2",
+          "id": "10000000-0000-4000-8000-000000000003",
+          "releaseVersion": 1
+        },
+        "payloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transport": {
+          "transferId": "10000000-0000-4000-8000-000000000001",
+          "attemptId": "10000000-0000-4000-8000-000000000002"
+        },
+        "phase": "receive",
+        "status": "rejected",
+        "rejectedAt": "2026-10-27T00:00:00.000Z",
+        "error": {
+          "code": "i2_authority_denied",
+          "field": "authorization",
+          "message": "Synthetic explicit new-use refusal"
+        }
+      },
+      "registrationState": "rejected",
+      "registrationReceipt": null
+    },
+    "unknownAuthority": {
+      "response": {
+        "contractVersion": "I2-platform-authority/1",
+        "use": "new",
+        "authorized": false,
+        "envelope": {
+          "contractVersion": "I2-platform/1",
+          "transferId": "10000000-0000-4000-8000-000000000001",
+          "attemptId": "10000000-0000-4000-8000-000000000002",
+          "producer": "question-bank-c2",
+          "receiverSystem": "teacher-platform-c3-isolated",
+          "teacherIdentityRef": {
+            "ownerId": "synthetic-owner",
+            "system": "teacher-platform-c3-isolated",
+            "teacherId": "synthetic-teacher",
+            "mappingRevision": 1
+          },
+          "assessmentRef": {
+            "system": "question-bank-c2",
+            "id": "10000000-0000-4000-8000-000000000003",
+            "releaseVersion": 1
+          },
+          "payloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "checkedAt": "2026-10-27T00:00:00.000Z",
+        "notAfter": "2026-10-27T00:00:30.000Z",
+        "state": "unknown",
+        "revokedPublicationRefs": []
+      },
+      "expectedHttpStatus": 503,
+      "expectedError": "i2_authority_unknown",
+      "persistentRejection": false
     }
   },
   "negative": [
@@ -198,6 +267,16 @@
       "base": "positive.authority",
       "change": "unknown response field",
       "expected": "i2_authority_invalid/503"
+    },
+    {
+      "base": "positive.rejected",
+      "change": "registrationReceipt=non-null",
+      "reason": "接收拒绝不能含登记事实"
+    },
+    {
+      "base": "positive.pending",
+      "change": "registrationState=rejected",
+      "reason": "登记失败不改接收pending事实"
     }
   ]
 }
