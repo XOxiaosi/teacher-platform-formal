@@ -6,7 +6,7 @@
 
 | 事项 | 当前结果与未决 | 下一步与边界 |
 |---|---|---|
-| C3-1（当前） | 测试侧修复268f399独审及fresh原文件实际exit0：3通过/1原Windows skip；原健康超时及fail90未知原因保留 | 文档/字节核验后唯一validation做新测试实现的正式原完整check一次，无observer/新探针；暂无完整通过版/跨仓未启 |
+| C3-1（当前） | 本轮普通原完整check在b089204实际exit0：5929通过/0失败/6原平台跳过，构建及清理完成；旧未知原因保留 | 终态doc-only交回及总管独审；已获新source ready和新allocate/prepare授权；仅准备新材料，start/发包仍待总管，新跨仓未启 |
 | 本轮 GOV-20261021-DOCS | 说明文件职责、当前/历史定位与引用整理；完整盘点和逐文件动作在批次A报告 | 只做说明治理与本地提交，不开发、部署、迁移数据或操作自动化 |
 | UI-20261021 | 独立HTML已做本地浏览器验证、待用户视觉验收；Figma写入受编辑权限阻塞 | 原位UI记录保留；不把样板当正式前端，不代用户确认权限 |
 | A25及A22/A23/A24 | 本机Docker合成测试技术交付完成，用户最终验收未代确认 | README列17824入口；本轮未重启或重新探测运行环境 |
@@ -48,27 +48,33 @@
 | 需求版本 | V035；C3-1接收/登记/冻结，保留A25及既有能力 |
 | 当前阶段 | C3-1实现与隔离技术检查中；A25与UI-20261021用户验收边界保留，最近公网记录为A21 |
 | 当前任务 | C3-1：I2接收登记与冻结试卷，执行聊天01a17aa9-cb3b-7491-8853-545f038d2e67；总管任务书在教师备课系统项目 |
-| 当前任务状态 | 进行中；未达到最终完整门禁；process-guard test-only268f399专项3通过/1原平台skip，产品未改，旧健康超时/fail90原因仍未知；待文档冻结后一次正式全检，MiMo暂停/新跨仓未启 |
+| 当前任务状态 | 进行中；本轮本地普通完整门禁及独立终核完成，tested b089204/codeTests268f399；待总管新隔离跨仓与用户验收。旧未知cause不回改，MiMo暂停，未发布 |
 | 长任务目标及结束条件 | C3-1完整实现、规定聚焦/实际隔离HTTP与恢复/无头UI、独审闭环、本地提交与服务停止证明后交总管另派独立检查；不自动进入下一模块 |
-| 当前可执行任务 | 专项结果doc-only提交及独立产品等价核后冻结最终HEAD，唯一validation一次正式原npm check；官方入口/顺序/pinned工具、无maintenance observer/新探针，不并行runtime，不另重复专项/UI/WSL |
-| 被阻塞任务及解除条件 | MiMo按用户暂停，不宣称双审通过；旧单题双端查询与只读收尾已完成且原run停止；新矩阵待双方稳定版，总管协调。历史UI-20261021 Figma权限缺口保留 |
+| 当前可执行任务 | 交最终doc-only HEAD/实测SHA/精确报告/清理及产品等价；离线准备独立exchange、第二合法合成教师和重启/空库恢复控制。新source solsource-20261027-114024已ready；已授权新allocate/prepare，仅用新A及23312，start/发包仍待总管 |
+| 被阻塞任务及解除条件 | MiMo按用户暂停，不宣称双审通过；旧单题run停止保数据。新矩阵待总管核最终gate及新source实际身份，按source ready→平台独立exchange→配对→平台ready串行；不复旧A/21812/23142/5s窗口。历史Figma权限缺口保留 |
 | 已确认事实 | 现网A21；A22能力保留，A23/A24完成且完整检查通过；备课/教案/课件生成取消，真实模型与供应商OCR未复测 |
 | 业务数据基线 | 原教学资料不修改；历史基线只供追溯，当前业务状态由正式查询核验 |
 | V009 进度 | A22时期已完成既有规划中的主要业务闭环；当时按A22交付，真实OCR/模型和真机新回合尚未代执行，本轮说明治理不改变其验收状态 |
 | 历史进度 | V008旧百分比仅作历史参考 |
-| 最近技术验证 | 268f399原process-guard文件actual0/3pass1原Windows skip，3API child及runner生命周期、7PG字节/50hash/产品等价和清理通过；仅专项过，不冲销61b8诊断fail/142d261 fail90 |
+| 最近技术验证 | 普通原check actual0：前置104、backend4594+2skip、frontend849、admin103、Ops279+4skip，全部build完成；52raw/1846输入/HEAD不漂移、10旧证据保持、平台测试服务及temp清理。原失败另列不冲销 |
 | 本次工作区变更 | C3-1教学内容内I2子模块、5模型/迁移、HTTP/UI、冻结/在线权限、加密备份恢复和注销故障修复、有限大包代理配置、聚焦测试与文档。原composite-student-intake-policy.ts修改保持不暂存 |
-| 交付门禁 | 三轮原完整gate及本次诊断完整入口均exit1分别保留；本次未检验到Ops suite假设，单文件17/17不能冲销旧失败；无稳定通过版，新双端/用户验收待 |
+| 交付门禁 | 本轮本地普通完整门禁通过，所有旧exit1及原因未知记录保留，不保证生产稳定；新双端三题/百题及权限/故障/双端重启/空库恢复/UI矩阵、用户验收和发布未代确认 |
 
 A25部署基线说明（保留原投影事实）：2026-10-19任务为最新测试工作台17824迁入本机Docker；root整合构建/实际验证/文档，feedback_v2启动配置，teaching_content合成初始化，document_io偏好与独立审阅。原目标是常驻db/backend/web脱离聊天执行器运行，独立持久卷与原密钥复用；实际登录/保存/重启后回读及独审通过后提供可用17824入口。当时保存/重启/异常恢复/持续可达与独审通过，待用户验收；本轮未复测服务存活。
 
 ## C3-1 4c615独立gate失败与F18兼容授权（2026-10-27）
 
-### F18修复与进程测试专项（正式完整全检待冻结）
+### F18修复与进程测试专项（本轮普通完整门禁通过）
+
+最终本次原`npm run check`在`b089204d7f3ab3385f0c34f73c8fee99e6648311`真实exit0，无maintenance observer或额外诊断探针，原包/文件顺序和pinned工具保持。code/tests等价专项提交268f399，产品运行字节对61b8的1008项raw核对0drift（含原有未提交M，未冒称纳管）。前置104通过；backend477文件4594通过/2跳过，frontend120文件849通过，admin19文件103通过，Ops283项279通过/0失败/4跳过；本次合计5929通过、0失败、6原平台skip，最终api-contracts/domain/contracts/backend/frontend/admin build均完成。六skip的POSIX、权限或平台边界见独立报告，未删skip/减断言，也未另重复专项/UI/WSL。
+
+报告`.local/c31-full-check-after-process-guard-independent-report.md`，SHA`394d487df9b79fca908b23efcbf88b539e7979fd09dd9fab657fa2330729d519`；日志`.local/c31-full-check-after-process-guard.log`，SHA`900316674916f353a8acb6a3b34b1474b2d81cd8224cd2c4c8bf10f2ab3f04c4`；证据`.local/c31-after-process-guard-evidence/20261027-185016-481/`。1846输入before/after同digest`1d54541b620235c77bbcc2897d27f2d8ca26335cb1d2f542b11d04e7f830dc1b`，HEAD/52冻结/原M保持、旧十份log/result hash全保持。PG33652/30135/tempbkqd4U自然停删，3API child及候选长Node均gone、相关端口空，本轮平台测试服务已清理；未干预既有5432、旧run或源端服务。
+
+本次通过不解释历史r5维护拒绝、142d261 fail90/级联或61b8健康超时原因，亦不保证稳定性。在线受理不等物理完成，维护失败可能已冻结账号/撤session；unknown须查原事实，由授权操作者停API/shared池后，在同request/teacher/实例/原key与facts上下文显式维护恢复，不自动重放写入。总管已开始协调新source隔离runtime先给实际owner A/B/authority URL/端口和构建摘要，源I2/export worker仍关；新source solsource-20261027-114024已ready，源SHA eba7c57；总管已授权平台新allocate/prepare，新A及authority23312、externalTeacherId c31n-platform-solsource-20261027-114024-a/revision1，实际UUID及per-run私有exchange以随后执行证据为准；start与发包仍待总管。候选23241/23242/23244启动前复查，独立private/exchange-<runId>.json，旧5b656fa1 run/data/回执保持stopped不重用；具体步骤见`.local/c31-integration/NEXT-RUN-PLAN.md`。总管核终态最终HEAD后再串行协调三题→百题与其余矩阵，不扩下一业务模块。
 
 测试侧新提交`268f3991cdba5214fe6f0ce6c62d29e32560e04e`仅原process-guard测试和专用helper；相对61b8产品源码字节不变，原describe/expect/skip和1200/10s等时值逐字保留。离线旧2红/新5绿及独立3边界后，唯一fresh原文件实际exit0、3通过/1原Windows skip、13.79秒。API子进程71328与85048 exit/close0，故意hang用例1608预期exit/close1，均最后HTTP200、spawnError=null且无需cleanup kill；原backend runner24308 exit/close0。有界脱敏stream与spawn-health-exit-close时序均保存，不把故意exit1算失败。报告`.local/c31-process-guard-independent-actual-report.md`，SHA`2ef8052d77f7813b8ee66c44c37883b6cdd49b3fdbcd9da950edec4463a533f8`；证据`.local/c31-process-guard-independent/2026-10-27T10-37-53-634Z/`。实际7PG字节及server image通过，未注入maintenance observer；50hash/HEAD/原M/旧六证据保持，3API/runner/PG113896全退出、四端口空、39470及tempTD3bHE清理。
 
-专项通过仍不证明旧健康超时或fail90原因已消失。总管已明确安排新测试实现后的必需正式全检：先本次doc-only及独立治理/产品等价核查、冻结准确最终HEAD，再唯一validation一次原npm run check，官方包/文件顺序、实际pinned工具、原guard/时值/skip保持，不加载maintenance observer或新探针、不并行其他runtime，新log/result/evidence保全旧全部失败。不再另重复已过专项/UI/WSL。若通过只记本次全检及各组数/skip，旧不稳定与安全恢复限制保留，交新run/exchange准备由总管协调跨仓；若失败只报首失败/级联及已有材料，自然收尾，不自动重跑/扩诊断。该正式全检尚未启动，不把本段当结果。
+专项通过仍不证明旧健康超时或fail90原因已消失。总管随后安排的新测试实现正式全检已取得本节开头所列actual0；其原入口/顺序/工具/guard/时值/skip、无observer及旧失败保全要求均保持。该次额度已结束，不再从历史授权自动重跑，后续仅按总管新source串行协调。
 
 总管对新失败只读后给出明确test-only任务：SHUTDOWN_PROBE_MS=1200是listen调用后的自关闭timer，不是启动SLA，父health最多10秒无握手；现有证据不足定因。已确认测试辅助缺口为health只查exitCode而不查signalCode、waitForExit在health之后才监听exit可能漏终态。仅原测试或必要专用test helper改为spawn即记录exit/close，health检查退出/信号，后置wait读取保存结果；失败保有界脱敏stdout/stderr、最后HTTP/fetch观察和时间/终态。不改1200/10s、不skip或弱断言、不改产品shutdown/正式guard。先离线fake child验证signal退出exitCode=null与监听前已exit的旧红/新绿，再独立Codex核diff/断言；之后仅允许唯一validation一次fresh原process-guard文件，完整生命周期与cleanup另记。若通过仍原cause未知，新test SHA/产品字节等价和专项结果交总管决定gate/跨仓；若失败依据新证据再报最小任务，不并行其他服务或重跑whole。
 
