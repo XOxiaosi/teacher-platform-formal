@@ -3,7 +3,7 @@
  * 账户注销脚本（P7-P1 · t43，t37 设计 §3 隐私删除权；P8 t8 扩展 --cleanup-media）。
  *
  * 用法：
- *   npm -w @teacher-platform/ops run deactivate-teacher -- --teacher-id <id> [--dry-run] [--confirm] [--cleanup-media]
+ *   npm -w @teacher-platform/ops run deactivate-teacher -- --teacher-id <id> [--dry-run] [--confirm --maintenance-window] [--resume-maintenance <operationId>] [--cleanup-media]
  *
  * 流程（t37 §3，事务边界：先 DROP 独立库、后删 TeacherRegistry，防「可登录无数据」态）：
  * 1. 前置检查（只读）：会话、未决动作、运行任务及未结算/未知/超额 AI 调用；
@@ -17,6 +17,8 @@
  *    此步骤不清理共享库全部教学业务资料，不代表完整共享业务资料删除闭环；
  * 6. 独占OS文件锁内追加确认；确认失败可按原删除意图补记，不把意图冒充完成。
  *
+ * 维护窗口：必须先停应用/后台；共享库短暂禁新连接，任何其他会话导致拒绝；不终止其他租户会话。
+ * 共享dump至删除使用同连接事务，崩溃续作校验cluster system_identifier和catalog身份。
  * 安全：
  * - --confirm 是硬性二次确认（缺省拒绝执行）；
  * - --dry-run 只报告不执行；
@@ -50,13 +52,13 @@ import {
 } from '../lib/pg-utils.mjs';
 import { dumpOneDatabase, buildDumpFileName } from './db-backup.mjs';
 import {privateEvidenceDirectory,privateEvidenceFile} from '../lib/deactivation-permissions.mjs';
-import {appendPrivateJournal} from '../lib/deactivation-journal.mjs';
-import {teacherWriteFence} from '../lib/deactivation-write-fence.mjs';
+import {appendPrivateJournal,readPosixPrivateJournal} from '../lib/deactivation-journal.mjs';
+import {teacherWriteFence,sharedMaintenanceFence,maintenanceCoordinator} from '../lib/deactivation-write-fence.mjs';
+
+import {teacherDatabaseExists,sharedCatalogIdentity,originalTeacherDatabasePresent,recoverSharedMaintenance,recoverConfirmedDeletion,resealOriginalTeacherDatabase} from '../lib/deactivation-maintenance.mjs';
 
 const SHARED_DB = SHARED_DB_NAME;
-export function teacherDatabaseExists(sourceUrl,databaseName) {
-  return psqlMaintenance(withDatabase(sourceUrl,'postgres'),`SELECT 1 FROM pg_database WHERE datname=${quoteLiteral(databaseName)}`).length>0;
-}
+export {teacherDatabaseExists};
 /** 注销留证根目录：调用时求值（BACKUP_ROOT env 可被测试注入）。 */
 export function deactivatedRoot() {
   return process.env.BACKUP_ROOT
@@ -143,17 +145,19 @@ export async function sha256File(filePath) {
 }
 
 export function parseArgs(argv) {
-  const args = { teacherId: undefined, dryRun: false, confirm: false, cleanupMedia: false };
+  const args = { teacherId: undefined, dryRun: false, confirm: false, cleanupMedia: false, maintenanceWindow:false, resumeMaintenance:undefined };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--teacher-id') args.teacherId = argv[++i];
     else if (arg === '--dry-run') args.dryRun = true;
     else if (arg === '--confirm') args.confirm = true;
     else if (arg === '--cleanup-media') args.cleanupMedia = true;
+    else if (arg === '--maintenance-window') args.maintenanceWindow = true;
+    else if (arg === '--resume-maintenance'){args.resumeMaintenance=argv[++i];if(!/^[A-Za-z0-9_-]{1,128}$/.test(args.resumeMaintenance??''))throw new Error('SAFETY_BLOCK: invalid --resume-maintenance operationId');}
     else if (arg.startsWith('--')) throw new Error(`未知参数: ${arg}`);
   }
   if (!args.teacherId) {
-    throw new Error('用法: deactivate-teacher --teacher-id <id> [--dry-run] [--confirm] [--cleanup-media]');
+    throw new Error('用法: deactivate-teacher --teacher-id <id> [--dry-run] [--confirm --maintenance-window] [--resume-maintenance <operationId>] [--cleanup-media]');
   }
   return args;
 }
@@ -231,6 +235,7 @@ async function evidenceDigest(rootDir,fileName) {
 
 /** Durable prepared evidence survives a crash immediately after DROP. */
 export async function readDeactivationJournal(rootDir,teacherId) {
+  if(process.platform!=='win32')return readPosixPrivateJournal(rootDir,teacherId);
   const path=resolve(rootDir,'registry.log');if(!existsSync(path))return null;
   if(!(await lstat(path)).isFile())throw new Error('SAFETY_BLOCK: 注销登记簿必须为普通文件');
   for(let attempt=0;attempt<100;attempt++){
@@ -253,18 +258,6 @@ export async function readPreparedEvidence(rootDir,teacherId,databaseName) {
     if(await evidenceDigest(rootDir,latest[field])!==latest[`${field}Sha256`])throw new Error('SAFETY_BLOCK: 原注销留证摘要不匹配，禁止无证据继续');
   }
   return latest;
-}
-
-async function recoverConfirmedDeletion(sourceUrl,rootDir,teacherId){
-  const rows=await readDeactivationJournal(rootDir,teacherId)??[];
-  const intent=rows.findLast(entry=>entry.action==='deactivation-delete-intent');
-  if(!intent)return false;
-  assertSafeTeacherDatabaseName(intent.databaseName,databaseNameFromUrl(sourceUrl));
-  if(teacherDatabaseExists(sourceUrl,intent.databaseName))throw new Error('SAFETY_BLOCK: 账号缺失但教师库仍存在，不能补签已完成');
-  for(const field of ['teacherDump','sharedDump'])if(await evidenceDigest(rootDir,intent[field])!==intent[`${field}Sha256`])throw new Error('SAFETY_BLOCK: 删除意图的原留证摘要不匹配');
-  if(!rows.some(entry=>entry.action==='deactivate'&&entry.deactivationId===intent.deactivationId))await appendRegistryLog(rootDir,{...intent,action:'deactivate',confirmedAt:new Date().toISOString(),recoveredConfirmation:true});
-  process.stdout.write(JSON.stringify({tool:'deactivate-teacher',teacherId,deleted:true,alreadyDeleted:true,deactivationId:intent.deactivationId,teacherDump:intent.teacherDump,sharedDump:intent.sharedDump})+'\n');
-  return true;
 }
 
 /** 删除独立教师库：terminate 连接后 DROP（共享库禁删；库名过 assertSafeTeacherDatabaseName）。 */
@@ -303,11 +296,9 @@ export function freezeTeacherForDeactivation(sourceUrl, teacherId) {
 }
 
 /** Scoped account cleanup. Settled (reported/reconciled) holds remain in platform sums with fresh, unlinked identifiers. */
-export function deleteTeacherRecord(sourceUrl, teacherId) {
-  const owner = quoteLiteral(teacherId);
-  const result = psqlQuery(sourceUrl, SHARED_DB, `BEGIN;
-    ${budgetDeletionGuardSql(teacherId)}
-    DELETE FROM "I2AssessmentOperation" WHERE "teacherId"=${owner};
+function teacherDeletionSql(teacherId) {
+  const owner=quoteLiteral(teacherId);
+  return `    DELETE FROM "I2AssessmentOperation" WHERE "teacherId"=${owner};
     DELETE FROM "I2AssessmentAttempt" WHERE "teacherId"=${owner};
     DELETE FROM "I2AssessmentPackage" WHERE "teacherId"=${owner};
     DELETE FROM "I2AssessmentTransport" WHERE "teacherId"=${owner};
@@ -327,22 +318,29 @@ export function deleteTeacherRecord(sourceUrl, teacherId) {
       "taskId" = NULL, "executionId" = NULL
       WHERE "teacherId" = ${owner} AND "state" IN ('reported', 'reconciled');
     DELETE FROM "TeacherRegistry" WHERE "id" = ${owner} RETURNING 'teacher-deleted';
-    COMMIT;`);
-  return result.includes('teacher-deleted');
+`;
+}
+export function deleteTeacherRecord(sourceUrl, teacherId) {
+  return psqlQuery(sourceUrl,SHARED_DB,`BEGIN; ${budgetDeletionGuardSql(teacherId)} ${teacherDeletionSql(teacherId)} COMMIT;`).includes('teacher-deleted');
 }
 
-export async function main({backup=backupEvidence,append=appendRegistryLog,drop=dropTeacherDatabase}={}) {
+export async function main({backup=backupEvidence,append=appendRegistryLog,drop=dropTeacherDatabase,seal=fence=>fence.seal()}={}) {
   const args = parseArgs(process.argv.slice(2));
   if (!args.confirm && !args.dryRun) {
     throw new Error('SAFETY_BLOCK: 注销是删除操作，必须显式 --confirm 二次确认（或 --dry-run 预演）');
   }
 
+  if(args.confirm&&!args.dryRun&&!args.maintenanceWindow)throw new Error('SAFETY_BLOCK: confirmed deactivation requires --maintenance-window; stop all application/background shared connections first');
+  if(args.resumeMaintenance&&(!args.confirm||!args.maintenanceWindow||args.dryRun))throw new Error('SAFETY_BLOCK: --resume-maintenance requires --confirm --maintenance-window without --dry-run');
   const baseUrl = loadDatabaseUrl();
   const { url: sourceUrl } = assertSafeBaseUrl(baseUrl);
   const maintenanceUrl = withDatabase(sourceUrl, 'postgres');
   const rootDir = resolve(deactivatedRoot());
+  const coordinator=args.confirm&&!args.dryRun?await maintenanceCoordinator(sourceUrl):null;
+  try{
   if(args.confirm&&!args.dryRun&&existsSync(rootDir))await privateEvidenceDirectory(rootDir);
 
+  if(args.confirm&&!args.dryRun)await recoverSharedMaintenance(rootDir,args.teacherId,maintenanceUrl,sourceUrl,append,args.resumeMaintenance,coordinator,readDeactivationJournal);
   // 读教师
   const accountRows = psqlQuery(
     sourceUrl,
@@ -350,18 +348,34 @@ export async function main({backup=backupEvidence,append=appendRegistryLog,drop=
     `SELECT row_to_json(t) FROM (SELECT "id","email","displayName","status","databaseName" FROM "TeacherRegistry" WHERE "id" = ${quoteLiteral(args.teacherId)}) t`,
   );
   if (accountRows.length === 0) {
-    if(args.confirm&&!args.dryRun&&await recoverConfirmedDeletion(sourceUrl,rootDir,args.teacherId))return;
+    if(args.confirm&&!args.dryRun&&await recoverConfirmedDeletion(sourceUrl,rootDir,args.teacherId,{readDeactivationJournal,evidenceDigest,appendRegistryLog}))return;
     throw new Error(`教师不存在（id=${args.teacherId}）——幂等：无需注销`);
   }
   const account = JSON.parse(accountRows[0]);
   const databaseName = account.databaseName ?? SHARED_DB;
   if(databaseName!==SHARED_DB)assertSafeTeacherDatabaseName(databaseName,databaseNameFromUrl(sourceUrl));
+  let reopenedOriginallySealed=false,reopenedDatabaseOid=null;
+  try{
   let previousEvidence=null;
   const present=teacherDatabaseExists(sourceUrl,databaseName);
+  let originalTeacherDatabaseOid=present?psqlMaintenance(maintenanceUrl,`SELECT oid::text FROM pg_database WHERE datname=${quoteLiteral(databaseName)}`)[0]:null;
   if(databaseName!==SHARED_DB&&(!present||psqlMaintenance(maintenanceUrl,`SELECT datallowconn FROM pg_database WHERE datname=${quoteLiteral(databaseName)}`)[0]==='f')) {
     if(account.status==='deactivating')previousEvidence=await readPreparedEvidence(rootDir,args.teacherId,databaseName);
     if(!previousEvidence)throw new Error('SAFETY_BLOCK: 教师库缺失且无完整注销续作留证，禁止继续删除账号');
-    if(present&&!args.dryRun)psqlMaintenance(maintenanceUrl,`ALTER DATABASE ${quoteIdentifier(databaseName)} ALLOW_CONNECTIONS true`);
+    if(previousEvidence.teacherClusterSystemIdentifier&&previousEvidence.teacherClusterSystemIdentifier!==sharedCatalogIdentity(maintenanceUrl,sourceUrl).systemIdentifier)throw new Error('SAFETY_BLOCK: original tenant cluster identity mismatch; original facts retained');
+    if(present){
+      const missingIdentity=['teacherDatabaseOid','teacherClusterSystemIdentifier'].filter(field=>!previousEvidence[field]);
+      if(missingIdentity.length)throw new Error(`SAFETY_BLOCK: sealed teacher evidence lacks database identity fields: ${missingIdentity.join(', ')}; current sealed state and original facts retained; controlled manual verification required; see packages/ops/I2-RECOVERY.md`);
+      const currentOid=psqlMaintenance(maintenanceUrl,`SELECT oid::text FROM pg_database WHERE datname=${quoteLiteral(databaseName)}`)[0];
+      if(currentOid!==previousEvidence.teacherDatabaseOid||sharedCatalogIdentity(maintenanceUrl,sourceUrl).systemIdentifier!==previousEvidence.teacherClusterSystemIdentifier)throw new Error('SAFETY_BLOCK: sealed teacher database identity mismatch; replacement database remains untouched');
+    }
+    if(!present)originalTeacherDatabaseOid=previousEvidence.teacherClusterSystemIdentifier?previousEvidence.teacherDatabaseOid??null:null;
+    if(present&&!args.dryRun){
+      originalTeacherDatabasePresent(maintenanceUrl,databaseName,originalTeacherDatabaseOid);
+      reopenedDatabaseOid=originalTeacherDatabaseOid;
+      reopenedOriginallySealed=true;
+      psqlMaintenance(maintenanceUrl,`ALTER DATABASE ${quoteIdentifier(databaseName)} ALLOW_CONNECTIONS true`);
+    }
   }
 
   // 1. 前置检查
@@ -400,17 +414,31 @@ export async function main({backup=backupEvidence,append=appendRegistryLog,drop=
   // drained by the tenant table fence rather than silently killed after dump.
   if (!freezeTeacherForDeactivation(sourceUrl, args.teacherId)) throw new Error('冻结账号失败（记录不存在）——未开始媒体清理或删库');
   process.stdout.write('account deactivating: sessions revoked; AI reservations rechecked\n');
-  let fence=null;
+  let fence=null,sharedFence=null,sharedSeal=null,completedResult=null;
   try{
-    if(teacherDatabaseExists(sourceUrl,databaseName)){
+    if(originalTeacherDatabasePresent(maintenanceUrl,databaseName,originalTeacherDatabaseOid)){
       fence=await teacherWriteFence(sourceUrl,databaseName,maintenanceUrl);
       const finalPre=preflight(sourceUrl,databaseName,args.teacherId);
       if(finalPre.pendingActions||finalPre.runningExecutions||finalPre.unresolvedBudgetReservations)throw new Error('SAFETY_BLOCK: 冻结后仍有未决任务或AI调用；保留deactivating和原库，禁止备份后删除');
     }
+    // Advisory first, then tables: same order as AI/import writers. Reads remain available.
+    sharedFence=await sharedMaintenanceFence(sourceUrl,SHARED_DB,budgetDeletionGuardSql(args.teacherId));
     const evidence=await backup(sourceUrl,databaseName,rootDir);
+    sharedFence.assertHeld();
+    originalTeacherDatabasePresent(maintenanceUrl,databaseName,originalTeacherDatabaseOid);
+    const sharedCatalog=sharedCatalogIdentity(maintenanceUrl,sourceUrl);
+    if(!sharedCatalog.allowConnections)throw new Error('SAFETY_BLOCK: shared database unexpectedly sealed');
+    const sealIntent={...identity,action:'shared-maintenance-seal',maintenanceId:randomBytes(16).toString('hex'),sharedCatalog,ts:new Date().toISOString()};
+    await append(rootDir,sealIntent);
+    sharedSeal=sealIntent;
+    coordinator.assertHeld();
+    psqlMaintenance(maintenanceUrl,`ALTER DATABASE ${quoteIdentifier(SHARED_DB)} ALLOW_CONNECTIONS false`);
+    // No session is killed. An idle pool or queued authenticated writer aborts maintenance.
+    if(psqlMaintenance(maintenanceUrl,`SELECT count(*) FROM pg_stat_activity WHERE datname=${quoteLiteral(SHARED_DB)} AND pid<>${sharedFence.pid}`)[0]!=='0')throw new Error('SAFETY_BLOCK: shared maintenance requires zero other shared connections; stop actors and retry');
     if(evidence.teacherDatabaseMissing&&!previousEvidence)throw new Error('SAFETY_BLOCK: 备份期间教师库消失，缺少原注销留证');
     const teacherDump=evidence.teacherDump??previousEvidence?.teacherDump??null,sharedDump=evidence.sharedDump;
-    const prepared={...identity,ts:new Date().toISOString(),action:'deactivation-prepared',teacherDump,sharedDump,
+    const teacherDatabaseOid=originalTeacherDatabaseOid;
+    const prepared={...identity,ts:new Date().toISOString(),action:'deactivation-prepared',teacherDump,sharedDump,teacherDatabaseOid,teacherClusterSystemIdentifier:sharedCatalog.systemIdentifier,
       teacherDumpSha256:await evidenceDigest(rootDir,teacherDump),sharedDumpSha256:await evidenceDigest(rootDir,sharedDump)};
     await append(rootDir,prepared);
     let mediaCleanup=null;
@@ -421,13 +449,34 @@ export async function main({backup=backupEvidence,append=appendRegistryLog,drop=
     // Before releasing any tenant write lock, forbid reconnects and terminate
     // queued writers. Their transactions fail; acknowledged earlier writes are
     // already present in the dump. Any failure preserves the frozen source.
-    if(fence)await fence.seal();
-    drop(maintenanceUrl, databaseName, databaseNameFromUrl(sourceUrl));
-    process.stdout.write(`dropped database: ${databaseName}\n`);
-    if(!deleteTeacherRecord(sourceUrl,args.teacherId))throw new Error('删除TeacherRegistry返回未知结果，请按原意图查询重试');
-    const logPath=await append(rootDir,{...intent,action:'deactivate',confirmedAt:new Date().toISOString()});
-    process.stdout.write(JSON.stringify({tool:'deactivate-teacher',...identity,deleted:true,teacherDump,sharedDump,mediaCleanup,registryLog:logPath})+'\n');
-  }finally{if(fence)await fence.release();}
+    sharedFence.assertHeld();
+    originalTeacherDatabasePresent(maintenanceUrl,databaseName,originalTeacherDatabaseOid);
+    if(fence)await seal(fence);
+    // Fixed original OID, never accept a newly created same-name database.
+    // This observation is not atomic against unrelated superadmin manual DDL.
+    let dropOutcome='already_absent';
+    if(originalTeacherDatabasePresent(maintenanceUrl,databaseName,originalTeacherDatabaseOid)){
+      drop(maintenanceUrl, databaseName, databaseNameFromUrl(sourceUrl));
+      dropOutcome='dropped';
+      process.stdout.write(`dropped original database: ${databaseName}\n`);
+    }else process.stdout.write(`original database absent; no DROP issued: ${databaseName}\n`);
+    const dropObservation={dropOutcome,dropObservedAt:new Date().toISOString()};
+    await sharedFence.commitDeletion(teacherDeletionSql(args.teacherId));
+    const logPath=await append(rootDir,{...intent,...dropObservation,action:'deactivate',confirmedAt:new Date().toISOString()});
+    completedResult={tool:'deactivate-teacher',...identity,deleted:true,teacherDump,sharedDump,mediaCleanup,registryLog:logPath,...dropObservation};
+  }finally{
+    try{if(sharedFence)await sharedFence.release();}
+    finally{
+      try{if(sharedSeal){coordinator.assertHeld();psqlMaintenance(maintenanceUrl,`ALTER DATABASE ${quoteIdentifier(SHARED_DB)} ALLOW_CONNECTIONS ${sharedSeal.sharedCatalog.allowConnections?'true':'false'}`);await append(rootDir,{...sharedSeal,action:'shared-maintenance-restored',ts:new Date().toISOString()});}}
+      finally{if(fence)await fence.release();}
+    }
+  }
+  if(completedResult)process.stdout.write(JSON.stringify(completedResult)+'\n');
+  }catch(error){
+    if(reopenedOriginallySealed)resealOriginalTeacherDatabase(sourceUrl,maintenanceUrl,databaseName,reopenedDatabaseOid,error);
+    throw error;
+  }
+  }finally{if(coordinator)await coordinator.release();}
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

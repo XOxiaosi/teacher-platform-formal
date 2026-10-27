@@ -48,7 +48,7 @@ test('DROP followed by registry SQL failure resumes with the same verified teach
     IF OLD.id=${quoteLiteral(teacher)} THEN RAISE EXCEPTION 'synthetic registry deletion failure'; END IF;RETURN OLD;END $$;
     CREATE TRIGGER lifecycle_fail_registry BEFORE DELETE ON "TeacherRegistry" FOR EACH ROW EXECUTE FUNCTION lifecycle_fail_registry()`);
   const oldArgv=process.argv,oldRoot=process.env.BACKUP_ROOT;
-  process.argv=['node','deactivate-teacher.mjs','--teacher-id',teacher,'--confirm'];process.env.BACKUP_ROOT=root;
+  process.argv=['node','deactivate-teacher.mjs','--teacher-id',teacher,'--confirm','--maintenance-window'];process.env.BACKUP_ROOT=root;
   try {
     await assert.rejects(()=>main(),/synthetic registry deletion failure/);
     assert.equal(q(`SELECT status FROM "TeacherRegistry" WHERE id=${quoteLiteral(teacher)}`)[0],'deactivating');
@@ -64,13 +64,14 @@ test('DROP followed by registry SQL failure resumes with the same verified teach
     assert.equal(q(`SELECT status FROM "TeacherRegistry" WHERE id=${quoteLiteral(teacher)}`)[0],'deactivating');
     await writeFile(originalPath,original);
     q('DROP TRIGGER lifecycle_fail_registry ON "TeacherRegistry";DROP FUNCTION lifecycle_fail_registry()');
-    await main();
+    await main({drop:()=>{throw new Error('must not invoke DROP for absent original');}});
     assert.equal(q(`SELECT count(*) FROM "TeacherRegistry" WHERE id=${quoteLiteral(teacher)}`)[0],'0');
     assert.equal(psqlMaintenance(maintenance,`SELECT count(*) FROM pg_database WHERE datname=${quoteLiteral(database)}`)[0],'0');
     assert.equal(await sha256File(originalPath),originalHash);
     const journal=readFileSync(join(evidenceRoot,'registry.log'),'utf8').trim().split('\n').map(JSON.parse);
     const final=journal.findLast(entry=>entry.action==='deactivate'&&entry.teacherId===teacher);
     assert.equal(final.teacherDump,prepared.teacherDump);assert.ok(final.sharedDump!==prepared.sharedDump);
+    assert.equal(final.dropOutcome,'already_absent');assert.ok(Number.isFinite(Date.parse(final.dropObservedAt)));
   } finally {process.argv=oldArgv;if(oldRoot===undefined)delete process.env.BACKUP_ROOT;else process.env.BACKUP_ROOT=oldRoot;}
 });
 test('dump digest handles a multi-chunk 32 MiB file and rejects mismatches',async t=>{

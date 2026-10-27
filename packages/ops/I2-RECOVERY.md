@@ -32,8 +32,22 @@ HTTP的加密备份检查必须传`authorizeStored({sourceTeacherId,bundleDigest
 
 ## 注销留证与续作
 
-主注销命令只支持独立教师数据库；共享库模式明确失败关闭，不能以部分擦除冒充安全注销。独立库先冻结账号/会话，建立数据库SHARE写锁等待已进入的写事务完成，再备份；备份后禁新连接并在锁内终止其他会话，收敛后才释放并DROP。旧事务已提交内容进入dump，锁后排队写入明确失败。备份失败保持deactivating与原库，按原命令受控重试；sealed后DROP失败的续作只在冻结身份与原留证均吻合时受控重开并重新建立保护。
+主注销命令只支持独立教师数据库，并要求**全平台受控维护窗口**：操作者先停止应用和后台共享连接，再显式使用`--confirm --maintenance-window`。没有该旗标在冻结、重开连接或写入前拒绝；`--dry-run`保持只读。共享库承载教师业务的部署模式仍明确拒绝此主入口，不能把部分擦除当完成。10秒仅为获取锁的超时，维护总时长取决于双库dump、证据持久化及可选媒体处理，不是在线注销或完成时限。
 
-删除账号前持久化完整删除意图，删除后追加确认；确认IO失败可依据原意图补记，不重建已删库。registry.log修尾/追加在同一跨进程OS锁内执行：Windows FileShare.None、POSIX flock，进程退出释放锁。Windows用后台.NET原生DACL设置并回读验证目录/文件只有当前SID FullControl；POSIX使用0700/0600，不能把chmod当Windows ACL。
+独立postgres维护连接的协调锁串行化共享连接权限转换；实际共享连接先取既有预算/导入advisory，再取表写锁。教师库等待已进入的写事务完成；共享dump和最终共享DELETE/COMMIT保持同一fence连接。共享禁新连接由独立维护连接提交生效，检查除fence外的任何共享连接；存在排队写者或idle池时，在媒体物理清理和教师库DROP前退出、恢复原共享ALLOW，保留源库和账号，不终止其他租户连接。账号可能已为deactivating，原意图与失败证据保留，停止相关actor后受控重试。
 
-此写锁保护数据库写事务，不宣称媒体tar与全部后台派生为跨存储原子快照。未结任务/预算须收敛；大dump仍受现有备份命令内存边界约束，未验证1GiB或更大极限压力。合成测试与运行日志见交付文档，不能借这些说明运行生产注销。
+删除账号前持久化完整删除意图，删除后追加确认；确认IO失败续作也先查询当前实际PG system_identifier并核原delete-intent持久cluster身份。账号与库都缺失不能替代身份核验；错配或旧意图缺cluster字段时保留原事实并明确拒绝补签，不重建已删库。共享禁连前持久维护意图，包含原ALLOW、当前operator、teacher、operationId、host/port、实际PG system_identifier及数据库OID。进程硬崩后默认保持隔离；仅显式`--resume-maintenance <operationId>`配合`--confirm --maintenance-window`、未终结原意图、原ALLOW=true、相同operator/实例身份及零存活共享actor才能受控恢复。原ALLOW=false、错配/已终结意图一律拒绝，不根据旧日志自动开库。OPERATOR是受控CLI的审计标识，维护权限仍依靠数据库权限与私有留证访问控制。
+
+若实际共享ALLOW已经true，匹配的旧未终结意图只能追加独立“观察到已开放”终结事实；不改ALLOW、不伪称工具执行了恢复。旧ID此后不得重开管理员后来禁连的库。单一维护窗口不得与其他管理员的手工DDL并行；按名称DROP不承诺对任意外部superadmin DDL的原子排他。
+
+新prepared/delete-intent记录原教师库OID及cluster identifier；sealed重开前、备份及不可逆操作前、最终DROP前复核原身份，不把后来同名新OID接纳为原库。失败时只对本次重开的同OID恢复sealed；原库实际缺失时不再执行DROP命令，完成journal分别持久化`dropped`或`already_absent`及观测时间，原prepared和I2回执不改写。
+
+### 旧留证缺少身份时的诊断与恢复路径
+
+旧sealed记录缺少教师库OID/cluster字段，或删除确认意图缺少cluster字段时，工具列明缺失项、保留原sealed状态和原事实并指向本文；没有跳过检查的旗标。操作者保全原journal、dump及其SHA256，使用维护数据库只读核`pg_control_system()`和`pg_database`中的system_identifier/OID/name/ALLOW，并核TeacherRegistry身份与原dump摘要。当前catalog值只是观察，不能填回旧事实冒充原始OID。
+
+此类旧记录不支持自动原地重开或补签完成。恢复负责人在全新隔离审计库核验可信dump与身份关系，形成独立核验记录后决定受控恢复或继续隔离；该审计不是业务上线、重新授权或旧身份已证明的结论。本次没有改写历史事实、增设自动绕过入口，亦未在生产执行该流程。原DB缺失续作与同名新库保护按可验证的原事实分别处理。
+
+registry.log读写都参加同一跨进程OS锁：POSIX reader持共享flock覆盖完整读取解析，writer持排它锁修尾/追加/fsync；Windows用FileShare.None及原生DACL。目录/日志/媒体tar/真实dump的Windows单当前SID权限、现成WSL原生临时目录的flock与0700/0600已分别实际验证；不将这解释为Windows与WSL同时写同一个日志文件的跨OS锁保证。
+
+写锁不把媒体tar和全部后台派生变成跨存储原子快照。大dump仍有现有db-backup整文件hash内存边界，256MiB极限包与1GiB极限压力未测。合成测试及原失败对照见交付说明；这些实现证据不授权生产注销。

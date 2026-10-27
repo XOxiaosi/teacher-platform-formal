@@ -6,6 +6,16 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {privateEvidenceDirectory,privateEvidenceFile} from './deactivation-permissions.mjs';
 const exec=promisify(execFile);
+export async function readPosixPrivateJournal(root,teacherId){
+  const path=resolve(root,'registry.log'),lock=resolve(root,'registry.lock');
+  if(!existsSync(path))return null;
+  if(!(await lstat(path)).isFile())throw new Error('SAFETY_BLOCK: 注销登记簿必须为普通文件');
+  if(!existsSync(lock)){const file=await open(lock,'a',0o600);await file.close();}
+  await privateEvidenceFile(lock);
+  const child=exec('flock',['--no-fork','--shared','--wait','10',lock,process.execPath,fileURLToPath(new URL('./deactivation-journal-worker.mjs',import.meta.url))],{encoding:'utf8',timeout:20000,maxBuffer:64*1024*1024});
+  child.child.stdin?.end(JSON.stringify({path,action:'read',teacherId}));
+  try{return JSON.parse((await child).stdout);}catch{throw new Error('SAFETY_BLOCK: 注销登记簿锁定读取失败');}
+}
 const WINDOWS_APPEND=String.raw`
 $ErrorActionPreference='Stop'
 $r=[Console]::In.ReadToEnd()|ConvertFrom-Json

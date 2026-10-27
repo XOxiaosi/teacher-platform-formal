@@ -1,8 +1,20 @@
 // Invoked only under flock --no-fork. The OS lock belongs to this actual writer
 // and releases on process death; there is no stale lock-file lease takeover.
 import {open} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
+import {createInterface} from 'node:readline';
 const chunks=[];for await(const chunk of process.stdin)chunks.push(chunk);
-const {path,line}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+const {path,line,action,teacherId}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+if(action==='read'){
+  const rows=[];let incomplete=false;
+  for await(const value of createInterface({input:createReadStream(path),crlfDelay:Infinity})){
+    if(!value.trim())continue;
+    let entry;try{entry=JSON.parse(value);}catch{incomplete=true;continue;}
+    if(incomplete)throw new Error('SAFETY_BLOCK: 注销登记簿中部存在损坏记录');
+    if(entry.teacherId===teacherId)rows.push(entry);
+  }
+  process.stdout.write(JSON.stringify(rows));
+}else{
 const file=await open(path,'a+',0o600);
 try{
   const {size}=await file.stat();
@@ -20,3 +32,4 @@ try{
   }
   await file.appendFile(line,'utf8');await file.sync();
 }finally{await file.close();}
+}

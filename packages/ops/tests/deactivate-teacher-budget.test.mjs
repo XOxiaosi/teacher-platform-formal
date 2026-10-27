@@ -105,7 +105,7 @@ test('unresolved and future reservations block preflight, freezing and deletion 
     assert.throws(() => freezeTeacherForDeactivation(sourceUrl, id), /SAFETY_BLOCK_unsettled_AI_budget/);
     assert.throws(() => deleteTeacherRecord(sourceUrl, id), /SAFETY_BLOCK_unsettled_AI_budget/);
     const originalArgv = process.argv;
-    process.argv = ['node', 'deactivate-teacher.mjs', '--teacher-id', id, '--confirm'];
+    process.argv = ['node', 'deactivate-teacher.mjs', '--teacher-id', id, '--confirm','--maintenance-window'];
     try { await assert.rejects(main, /SAFETY_BLOCK:.*AI/); } finally { process.argv = originalArgv; }
     assert.deepEqual(await accountSnapshot(id), before);
   }

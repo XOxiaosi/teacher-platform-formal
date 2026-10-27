@@ -32,7 +32,7 @@ async function tenant(label){
 }
 async function asCli(teacher,runMain){
   const argv=process.argv,backup=process.env.BACKUP_ROOT;
-  process.argv=['node','deactivate-teacher.mjs','--teacher-id',teacher,'--confirm'];process.env.BACKUP_ROOT=root;
+  process.argv=['node','deactivate-teacher.mjs','--teacher-id',teacher,'--confirm','--maintenance-window'];process.env.BACKUP_ROOT=root;
   try{return await runMain();}finally{process.argv=argv;process.env.BACKUP_ROOT=backup;}
 }
 async function waitFor(check,message){for(let n=0;n<300;n++){if(await check())return;await new Promise(resolve=>setTimeout(resolve,20));}throw new Error(message);}
@@ -100,6 +100,8 @@ test('a sealed database left by DROP failure reopens only with frozen identity a
   await asCli(item.teacher,()=>main());
   assert.equal(psqlMaintenance(maintenance,`SELECT count(*) FROM pg_database WHERE datname=${quoteLiteral(item.database)}`)[0],'0');
   assert.equal(existsSync(join(root,'deactivated',original.teacherDump)),true);
+  const final=(await readDeactivationJournal(join(root,'deactivated'),item.teacher)).findLast(row=>row.action==='deactivate');
+  assert.equal(final.dropOutcome,'dropped');assert.ok(Number.isFinite(Date.parse(final.dropObservedAt)));
 });
 test('a final journal failure after DELETE resumes the same durable intent without inventing facts or backing up a missing DB',async()=>{
   const item=await tenant('marker');

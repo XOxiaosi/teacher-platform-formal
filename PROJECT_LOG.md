@@ -48,19 +48,51 @@
 | 需求版本 | V035；C3-1接收/登记/冻结，保留A25及既有能力 |
 | 当前阶段 | C3-1实现与隔离技术检查中；A25与UI-20261021用户验收边界保留，最近公网记录为A21 |
 | 当前任务 | C3-1：I2接收登记与冻结试卷，执行聊天01a17aa9-cb3b-7491-8853-545f038d2e67；总管任务书在教师备课系统项目 |
-| 当前任务状态 | 进行中；checkpoint第二轮完整检查通过，后续Ops返修与最终复验进行中；MiMo按用户暂停，实际C2已经无头教师页面主动登记，尚未验收通过 |
+| 当前任务状态 | 进行中；de920修复前完整门禁通过，Ops后修独立检查3项已返修且二核闭环，进入独立修复版最终门禁；MiMo按用户暂停，旧精确版本实际C2已无头教师登记且原run停止，尚未验收通过 |
 | 长任务目标及结束条件 | C3-1完整实现、规定聚焦/实际隔离HTTP与恢复/无头UI、独审闭环、本地提交与服务停止证明后交总管另派独立检查；不自动进入下一模块 |
-| 当前可执行任务 | 执行隔离验证并修发现问题；C2发送器适配由总管另派题库聊天，平台不跨仓改码 |
-| 被阻塞任务及解除条件 | MiMo按用户暂停，不宣称双审通过；实际C2已真实发送并经合成教师无头页面主动登记；待源阶段回读/协调停机。历史UI-20261021 Figma权限缺口保留 |
+| 当前可执行任务 | 独立运行修复版完整门禁，核真实exit/源码hash/服务清理后交回总管；新矩阵不提前启动 |
+| 被阻塞任务及解除条件 | MiMo按用户暂停，不宣称双审通过；旧单题双端查询与只读收尾已完成且原run停止；新矩阵待双方稳定版，总管协调。历史UI-20261021 Figma权限缺口保留 |
 | 已确认事实 | 现网A21；A22能力保留，A23/A24完成且完整检查通过；备课/教案/课件生成取消，真实模型与供应商OCR未复测 |
 | 业务数据基线 | 原教学资料不修改；历史基线只供追溯，当前业务状态由正式查询核验 |
 | V009 进度 | A22时期已完成既有规划中的主要业务闭环；当时按A22交付，真实OCR/模型和真机新回合尚未代执行，本轮说明治理不改变其验收状态 |
 | 历史进度 | V008旧百分比仅作历史参考 |
 | 最近技术验证 | C3-1核心与边界50项、独立实际HTTP/PG/100题/17资源恢复及无头UI已过；完整check首轮14失败分类修复，第二轮exit0；后续Ops返修仍须最终复验。A25/A24历史门禁不代替本次检查 |
 | 本次工作区变更 | C3-1教学内容内I2子模块、5模型/迁移、HTTP/UI、冻结/在线权限、加密备份恢复和注销故障修复、有限大包代理配置、聚焦测试与文档。原composite-student-intake-policy.ts修改保持不暂存 |
-| 交付门禁 | C3-1待Ops最终返修复验/双审和真实C2贯通；A25历史通过保留 |
+| 交付门禁 | C3-1后修二核已闭环，独立最终完整gate待终态；MiMo暂停、新版本双端矩阵及总管独验待，不记验收通过 |
 
 A25部署基线说明（保留原投影事实）：2026-10-19任务为最新测试工作台17824迁入本机Docker；root整合构建/实际验证/文档，feedback_v2启动配置，teaching_content合成初始化，document_io偏好与独立审阅。原目标是常驻db/backend/web脱离聊天执行器运行，独立持久卷与原密钥复用；实际登录/保存/重启后回读及独审通过后提供可用17824入口。当时保存/重启/异常恢复/持续可达与独审通过，待用户验收；本轮未复测服务存活。
+
+## C3-1 F01–F03独立二核闭环（2026-10-27，最终完整门禁执行阶段）
+
+报告`.local/c31-dual-review/codex-ops3-F01-F03-recheck.md`及input manifest：独立检查者亲核14/14新freeze SHA、旧snapshot11/11 SHA、TypeScript AST五抽取函数体5/5逐字等价；官方file-size/governance真实exit0、14syntax全0、diffcheck0。F02固定原OID复核→guard登记→ALTER顺序及同OIDreseal已核，F03真实pg_control_system/持久cluster错缺在补签/报告前拒绝，F04文档未测边界正确。限定范围无新增阻断。
+
+此二核是独立只读代码/静态检查，作者red4→green4/额外1/相关15通过1跳过不冒充检查者亲跑。修复版完整gate交独立validation，入口`.local/c31-check-closure.ps1`，日志`.local/c31-full-check-closure.log`、结果`.local/c31-full-check-closure-result.json`；必须真实exit0、源码/HEAD不漂移和owned PG/端口清理后才能记录通过。当前不宣称已过最终gate、双审、总管独验或发布。
+
+## C3-1 F01–F03后修重新冻结（2026-10-27，待二核/完整门禁）
+
+实现子Agent已交14文件新冻结`.local/c31-ops3-reviewed-frozen.json`，fingerprint `935a47c28bf4df165d61eca459f4486a6f505176bd22e165faa0789febe74c0d`；main488行、官方file-size、syntax/LF/diff通过，core-v2无漂移，未提交。原样533快照`.local/c31-ops3-533-snapshot`2414文件/原11源SHA全部核对，node_modules仅既有锁定依赖junction，非独立归档；无.env/密钥/业务数据复制。
+
+F01 helper显式journal/digest/append回调，无lib反向import CLI，5抽取函数体证明保留；F02原OID验证且guard在ALTER调用前登记，最新OID不能接纳为新授权；F03补确认读取当前真实pg_control_system并核intent持久cluster，错配/旧缺身份拒绝，不填当前值到旧事实。实际ALTER提交后受控报错仍sealed/源Student与原dump哈希保留；最新OID替换不open亦不reseal。
+
+同版反例旧快照4红`.local/c31-review-red.log`、新源4绿`c31-review-green.log`；相关维护/kill/resume/recovery15通过/0失败/1POSIX-on-Windows跳过`c31-extract-regressions.log`；额外OID1/1`c31-oid-untouched.log`。测试专用ESM loader包装真实psql后注入错误/替换，生产源无故障env开关。所有owned PG已停止清理。待原独立检查者对实际抽取/修复二核，无新外审或桌面操作；最终完整gate只在二核闭环和准确代码提交后启动。
+
+## C3-1 独立Codex检查返修（2026-10-27，非最终门禁）
+
+独立检查报告`.local/c31-dual-review/codex-ops3-final-diff-review.md`，输入与实跑静态结果`codex-ops3-final-review-input.json`：11/11冻结hash一致，syntax/governance/diff check过；文件大小必需检查真实exit1（main533行）。业务检查确认ALTER已提交但调用报错的guard登记时序、最新OID不得接纳为新授权、双缺失补签前缺当前cluster身份核验。三项已交原实现子Agent同轮提取helper/修复/实际红绿验证，保留当前原样源与失败，之后独立二核和最终完整gate；不压行/改500阈值、不签跨实例旧事实。
+
+交付说明的极限压力并列误述由root立即修成“256MiB及1GiB未实测”；这条文档问题已由独立检查读当前句确认关闭。其余12矩阵的实现/实施证据未发现新增问题，但检查者没有把作者测试当作亲跑测试。当前没有新的外审、MiMo/桌面仍暂停、旧run保持stopped。
+
+## C3-1 Ops三项后修冻结（2026-10-27，待独立最终门禁）
+
+修复前完整gate真实exit0及20文件逐blob匹配已保全为`de920c1507eac1b7b2d6038bafa5ce12ec242b34`；日志`.local/c31-full-check-before-ops3-fixes.log`，freezeId `7caa2251c980740260d5e1c4585c80e94a08823b672dbb3b6f3e3ba8338ea0da`。这轮后端476文件4593通过/2跳过、前端118/834、admin19/103、Ops243通过/2跳过，lint/type/allbuild通过；只证明后修前三项未闭环版本。
+
+DeepSeek第三轮正文已读且21/21哈希一致，指出共享库晚写留证窗口、sealed重开后失败未恢复、POSIX reader未参加writer锁。现由GPT6.1Sol/medium实现子Agent在新隔离环境逐项复现并后修；独立Codex方案审查与后续实际diff检查由另两Agent承担，不递归外审。MiMo明确暂停，三轮外审限额已到，没有第4外审或双审通过声明。
+
+最终实现冻结`.local/c31-ops3-lifecycle-frozen.json`，11文件fingerprint `712832db4740e187a25a501299259b0d4557029e6100adf60691fe876d498302`，核心frozen-v2无漂移。实施自测报告`.local/c31-ops3-lifecycle-final.md`：完整相关组合48通过/0失败/2Windows不适用跳过，观察终结6/6、末端OID/DROP结果4/4、WSL POSIX1/1、OID负例2/2；不累加重复轮次。修前红及中间漏import导致37通过/9失败/2跳过的失败组合保留，后已重跑。
+
+账户注销CLI改显式全平台维护窗口，默认confirm前拒绝；10秒只锁获取超时。共享额外连接导致在媒体清理/tenant DROP前退出，不kill其他租户；原fence保持双库dump/共享delete；硬崩显式resume opId/当前operator/原allow/实例sysid、OID、hostport严格匹配，observed-open追加终结旧ID不伪称恢复。原教师OID固定，旧sealed缺OID/cluster明确保留隔离及事实并指向受控诊断；missing不发DROP、完成journal区分already_absent/dropped。Windows原生ACL与WSL POSIX锁分别实测，媒体/后台派生非跨存储原子、外部superadmin并行手工DDL/极限内存未保证。
+
+独立实际diff检查及修复版最终完整gate尚待；将用`.local/c31-check-closure.ps1`和专用closure日志，源码/HEAD前后相等、真实exit、PG/端口清理都需核实。当前没有下一批联调或生产操作。候选新平台23241/23242/23244、每run独立exchange；源eba7c57b8e75f58135c9f577d2ea12cf2ee5673f据总管报告已完成独立只读检查，新双端运行未验，新三题/百题等矩阵由总管统一协调。原run已stopped且现场保留，受保护脏文件不暂存、不重写。
 
 ## C3-1 真实跨仓登记（2026-10-27 10:02，非最终验收）
 

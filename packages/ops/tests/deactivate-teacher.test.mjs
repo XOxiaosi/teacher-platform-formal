@@ -255,7 +255,7 @@ test('confirm + --cleanup-media 全流程：媒体留证删除 + 库/记录/会�
   const originalMediaRoot = process.env.MEDIA_STORAGE_ROOT;
   process.env.BACKUP_ROOT = resolve(mediaRoot, 'backups');
   process.env.MEDIA_STORAGE_ROOT = mediaRoot;
-  process.argv = ['node', 'deactivate-teacher.mjs', '--teacher-id', mediaTeacherId, '--confirm', '--cleanup-media'];
+  process.argv = ['node', 'deactivate-teacher.mjs', '--teacher-id', mediaTeacherId, '--confirm','--maintenance-window', '--cleanup-media'];
   try {
     await main();
   } finally {
@@ -333,7 +333,7 @@ test('confirm 全流程：备份留证 → DROP 库 → 删记录 → 登记簿�
   const originalArgv = process.argv;
   const originalBackupRoot = process.env.BACKUP_ROOT;
   process.env.BACKUP_ROOT = resolve(tempRoot, 'backups');
-  process.argv = ['node', 'deactivate-teacher.mjs', '--teacher-id', TEACHER_ID, '--confirm'];
+  process.argv = ['node', 'deactivate-teacher.mjs', '--teacher-id', TEACHER_ID, '--confirm','--maintenance-window'];
   try {
     await main();
   } finally {
@@ -378,7 +378,7 @@ test('confirm 全流程：备份留证 → DROP 库 → 删记录 → 登记簿�
 
 test('幂等：已注销的教师再次注销 → 明确错误', async () => {
   const originalArgv = process.argv;
-  process.argv = ['node', 'deactivate-teacher.mjs', '--teacher-id', TEACHER_ID, '--confirm'];
+  process.argv = ['node', 'deactivate-teacher.mjs', '--teacher-id', TEACHER_ID, '--confirm','--maintenance-window'];
   try {
     await assert.rejects(() => main(), /教师不存在/);
   } finally {
