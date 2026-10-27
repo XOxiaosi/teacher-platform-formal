@@ -1,0 +1,203 @@
+{
+  "version": "I2-platform/1",
+  "notice": "合成协议向量，不是有效内容包或授权证据。固定时间只测试结构，实际在线响应必须按当前时钟签发。",
+  "envelope": {
+    "contractVersion": "I2-platform/1",
+    "transferId": "10000000-0000-4000-8000-000000000001",
+    "attemptId": "10000000-0000-4000-8000-000000000002",
+    "producer": "question-bank-c2",
+    "receiverSystem": "teacher-platform-c3-isolated",
+    "teacherIdentityRef": {
+      "ownerId": "synthetic-owner",
+      "system": "teacher-platform-c3-isolated",
+      "teacherId": "synthetic-teacher",
+      "mappingRevision": 1
+    },
+    "assessmentRef": {
+      "system": "question-bank-c2",
+      "id": "10000000-0000-4000-8000-000000000003",
+      "releaseVersion": 1
+    },
+    "payloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "canonical": {
+    "input": "{\"z\":1.25,\"a\":\"e\\u0301\",\"b\":-0}",
+    "utf8": "{\"a\":\"é\",\"b\":0,\"z\":1.25}",
+    "sha256": "936439eca530f1e36bf2e26fac27e057d8a83bf6e77c893ab2b15f0a713043e3"
+  },
+  "positive": {
+    "pending": {
+      "found": true,
+      "receiveReceipt": {
+        "contractVersion": "I2-platform/1",
+        "receiptId": "10000000-0000-4000-8000-000000000004",
+        "receiverSystem": "teacher-platform-c3-isolated",
+        "producer": "question-bank-c2",
+        "teacherIdentityRef": {
+          "ownerId": "synthetic-owner",
+          "system": "teacher-platform-c3-isolated",
+          "teacherId": "synthetic-teacher",
+          "mappingRevision": 1
+        },
+        "platformTeacherId": "10000000-0000-4000-8000-000000000005",
+        "assessmentRef": {
+          "system": "question-bank-c2",
+          "id": "10000000-0000-4000-8000-000000000003",
+          "releaseVersion": 1
+        },
+        "payloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transport": {
+          "transferId": "10000000-0000-4000-8000-000000000001",
+          "attemptId": "10000000-0000-4000-8000-000000000002"
+        },
+        "phase": "receive",
+        "status": "received",
+        "receivedAt": "2026-10-27T00:00:00.000Z",
+        "packageId": "10000000-0000-4000-8000-000000000006"
+      },
+      "registrationState": "pending",
+      "registrationReceipt": null
+    },
+    "registered": {
+      "found": true,
+      "receiveReceipt": {
+        "contractVersion": "I2-platform/1",
+        "receiptId": "10000000-0000-4000-8000-000000000004",
+        "receiverSystem": "teacher-platform-c3-isolated",
+        "producer": "question-bank-c2",
+        "teacherIdentityRef": {
+          "ownerId": "synthetic-owner",
+          "system": "teacher-platform-c3-isolated",
+          "teacherId": "synthetic-teacher",
+          "mappingRevision": 1
+        },
+        "platformTeacherId": "10000000-0000-4000-8000-000000000005",
+        "assessmentRef": {
+          "system": "question-bank-c2",
+          "id": "10000000-0000-4000-8000-000000000003",
+          "releaseVersion": 1
+        },
+        "payloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transport": {
+          "transferId": "10000000-0000-4000-8000-000000000001",
+          "attemptId": "10000000-0000-4000-8000-000000000002"
+        },
+        "phase": "receive",
+        "status": "received",
+        "receivedAt": "2026-10-27T00:00:00.000Z",
+        "packageId": "10000000-0000-4000-8000-000000000006"
+      },
+      "registrationState": "registered",
+      "registrationReceipt": {
+        "contractVersion": "I2-platform/1",
+        "receiptId": "10000000-0000-4000-8000-000000000007",
+        "receiverSystem": "teacher-platform-c3-isolated",
+        "producer": "question-bank-c2",
+        "teacherIdentityRef": {
+          "ownerId": "synthetic-owner",
+          "system": "teacher-platform-c3-isolated",
+          "teacherId": "synthetic-teacher",
+          "mappingRevision": 1
+        },
+        "platformTeacherId": "10000000-0000-4000-8000-000000000005",
+        "assessmentRef": {
+          "system": "question-bank-c2",
+          "id": "10000000-0000-4000-8000-000000000003",
+          "releaseVersion": 1
+        },
+        "payloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transport": {
+          "transferId": "10000000-0000-4000-8000-000000000001",
+          "attemptId": "10000000-0000-4000-8000-000000000002"
+        },
+        "phase": "registration",
+        "status": "registered",
+        "registeredAt": "2026-10-27T00:00:01.000Z",
+        "packageId": "10000000-0000-4000-8000-000000000006",
+        "receiveReceiptId": "10000000-0000-4000-8000-000000000004",
+        "operationId": "synthetic-register-1",
+        "examId": "10000000-0000-4000-8000-000000000008",
+        "documentVersion": 1,
+        "items": [
+          {
+            "itemId": "10000000-0000-4000-8000-000000000009",
+            "questionId": "10000000-0000-4000-8000-000000000010"
+          }
+        ]
+      }
+    },
+    "unknown": {
+      "found": false
+    },
+    "authority": {
+      "contractVersion": "I2-platform-authority/1",
+      "use": "new",
+      "authorized": true,
+      "envelope": {
+        "contractVersion": "I2-platform/1",
+        "transferId": "10000000-0000-4000-8000-000000000001",
+        "attemptId": "10000000-0000-4000-8000-000000000002",
+        "producer": "question-bank-c2",
+        "receiverSystem": "teacher-platform-c3-isolated",
+        "teacherIdentityRef": {
+          "ownerId": "synthetic-owner",
+          "system": "teacher-platform-c3-isolated",
+          "teacherId": "synthetic-teacher",
+          "mappingRevision": 1
+        },
+        "assessmentRef": {
+          "system": "question-bank-c2",
+          "id": "10000000-0000-4000-8000-000000000003",
+          "releaseVersion": 1
+        },
+        "payloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "checkedAt": "2026-10-27T00:00:00.000Z",
+      "notAfter": "2026-10-27T00:00:30.000Z",
+      "state": "available",
+      "revokedPublicationRefs": []
+    }
+  },
+  "negative": [
+    {
+      "base": "positive.pending",
+      "change": "receiveReceipt.examId=any",
+      "reason": "接收事实不得含exam映射"
+    },
+    {
+      "base": "positive.registered",
+      "change": "registrationReceipt.items=[]",
+      "reason": "itemId集合须精确匹配固定包"
+    },
+    {
+      "base": "positive.registered",
+      "change": "registrationReceipt.items duplicate itemId",
+      "reason": "映射必须唯一"
+    },
+    {
+      "base": "positive.registered",
+      "change": "registrationReceipt.payloadDigest=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "reason": "两个事实绑定同摘要"
+    },
+    {
+      "base": "positive.authority",
+      "change": "use=history for new request",
+      "reason": "用途必须精确echo"
+    },
+    {
+      "base": "positive.authority",
+      "change": "notAfter=not-a-time",
+      "expected": "i2_authority_invalid/503"
+    },
+    {
+      "base": "positive.authority",
+      "change": "state=revoked,revokedPublicationRefs=[]",
+      "expected": "i2_authority_invalid/503"
+    },
+    {
+      "base": "positive.authority",
+      "change": "unknown response field",
+      "expected": "i2_authority_invalid/503"
+    }
+  ]
+}
