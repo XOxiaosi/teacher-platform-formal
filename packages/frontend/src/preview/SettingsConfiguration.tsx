@@ -19,11 +19,12 @@ function settingsRoute(): SettingsRoute {
   return route[0] === 'settings' && ['wechat', 'privacy', 'desktop', 'account', 'collaboration'].includes(route[1]) ? route[1] as SettingsRoute : 'studio';
 }
 
-export function SettingsPage({ actions, wechatSettings, dataImport, connectedTeachingPreferences, connectedSupportFeedback, desktopSettings, accountProfile, collaborationSettings }: {
+export function SettingsPage({ actions, wechatSettings, dataImport, accountDeactivation, connectedTeachingPreferences, connectedSupportFeedback, desktopSettings, accountProfile, collaborationSettings }: {
   actions: PreviewActions;
   modelSettings?: ReactNode;
   wechatSettings?: ReactNode;
   dataImport?: ReactNode;
+  accountDeactivation?: ReactNode;
   connectedTeachingPreferences?: ReactNode;
   connectedSupportFeedback?: ReactNode;
   desktopSettings?: ReactNode;
@@ -39,7 +40,7 @@ export function SettingsPage({ actions, wechatSettings, dataImport, connectedTea
     <div className="settings-layout"><SettingsNav route={route} /><div className="settings-content">
       {route === 'studio' && <div className="settings-stack"><StudioSettings actions={actions} /><WorkspaceSupport actions={actions} connectedTeachingPreferences={connectedTeachingPreferences} connectedSupportFeedback={connectedSupportFeedback} /></div>}
       {route === 'wechat' && (wechatSettings ?? <WechatConnectionSettings actions={actions} />)}
-      {route === 'privacy' && <div className="settings-stack"><PrivacySettings actions={actions} />{dataImport}</div>}
+      {route === 'privacy' && <div className="settings-stack"><PrivacySettings actions={actions} />{dataImport}{accountDeactivation}</div>}
       {route === 'desktop' && (desktopSettings ?? <PreviewDesktopSettings />)}
       {route === 'collaboration' && (collaborationSettings ?? <p role="status">请在正式工作台管理助教协作。</p>)}
       {route === 'account' && (accountProfile ?? <PreviewAccountProfile />)}

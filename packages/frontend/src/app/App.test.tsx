@@ -23,6 +23,14 @@ beforeEach(() => {
 });
 
 describe('认证壳', () => {
+  it('限时注销回执页独立于登录恢复，不加载任何教师工作区', async () => {
+    window.history.replaceState(null, '', '/deactivation-result');
+    vi.mocked(authApi.me).mockReturnValue(new Promise<MeData | null>(() => undefined));
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: '查询注销结果' })).toBeInTheDocument();
+    expect(screen.queryByTestId('workspace-mounted-for')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('只读查询凭据')).toHaveAttribute('type', 'password');
+  });
   it('注册路由等待会话恢复，不在已有会话未知时开放注册表单', async () => {
     window.history.replaceState(null, '', '/register/');
     let resolveMe!: (value: MeData | null) => void;

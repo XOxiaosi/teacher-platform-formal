@@ -19,10 +19,10 @@ import type { RateLimiter } from '../middleware/rate-limit.js';
 import { createJobStore, runSpawnJob, type BackgroundJobStore } from '../../shared/background-jobs/index.js';
 import { defaultBackupRoot } from '../../features/admin/admin-health.js';
 import { createPrivacyImportRouter } from './privacy-import.routes.js';
+import { createPrivacyDeactivationRouter } from './privacy-deactivate.routes.js';
 
 /** 隐私自助导出与注销 API；所有操作均受 session owner 围栏与服务端门禁保护。 */
 
-const SESSION_COOKIE_NAME = 'sessionToken';
 const EXPORT_TTL_MS = 60 * 60 * 1000;
 
 /**
@@ -42,19 +42,6 @@ async function retryRm(target: string, options: { recursive?: boolean; force?: b
     }
   }
   throw lastError;
-}
-
-/** 生产强制 Secure（与 auth.routes 同规则）。 */
-function secureAttribute(): string {
-  return process.env.NODE_ENV === 'production' ? '; Secure' : '';
-}
-
-/** 清空会话 cookie（注销成功后）。 */
-function clearSessionCookie(res: Response): void {
-  res.setHeader(
-    'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureAttribute()}`,
-  );
 }
 
 function statusFromError(error: CommonError): number {
@@ -105,8 +92,8 @@ export interface PrivacyRateLimitConfig {
 
 export interface PrivacyRouterOptions {
   authService: AuthService;
-  /** 共享库 client（TeacherRegistry 邮箱匹配 + SessionStore 会话失效；隔离测试注入） */
-  registryPrisma: Pick<PrismaClient, 'teacherRegistry' | 'sessionStore'>;
+  /** 共享库 client（账号门禁、实际实例身份与可信时间；隔离测试注入） */
+  registryPrisma: Pick<PrismaClient, 'teacherRegistry' | 'sessionStore' | '$queryRaw'>;
   /** 结构化日志（审计 actor=teacher；缺省静默） */
   logger?: Logger;
   /** 限流器（复用 RateLimiter；缺省不限流） */
@@ -115,11 +102,13 @@ export interface PrivacyRouterOptions {
   rateLimitConfig?: Partial<PrivacyRateLimitConfig>;
   /** 导出产物根目录（测试注入；缺省 env BACKUP_ROOT > 平台默认） */
   exportRoot?: string;
+  /** Shared private request volume; unrelated to teacher export/restore bundles. */
+  deactivationRequestRoot?: string;
   /** 注销二次确认固定短语（缺省 'DELETE'；confirm=邮箱 也接受） */
   confirmPhrase?: string;
   /** spawn 工作目录（npm -w 上溯 monorepo 根；缺省 process.cwd()） */
   spawnCwd?: string;
-  /** 注销 spawn 超时（ms），默认 5 分钟 */
+  /** 旧调用兼容字段；在线受理不再启动物理清理进程。 */
   deactivateTimeoutMs?: number;
 }
 
@@ -133,10 +122,10 @@ interface ExportJobMeta {
 export function createPrivacyRouter(options: PrivacyRouterOptions): Router {
   const router = Router();
   router.use(createPrivacyImportRouter(options));
+  router.use(createPrivacyDeactivationRouter(options));
   const requireAuth = createRequireAuth(options.authService);
   const logger = options.logger;
   const exportRoot = options.exportRoot ?? defaultBackupRoot();
-  const confirmPhrase = options.confirmPhrase ?? 'DELETE';
   const spawnCwd = options.spawnCwd ?? process.cwd();
   const rateLimitConfig: PrivacyRateLimitConfig = {
     exportWindowMs: options.rateLimitConfig?.exportWindowMs ?? 10 * 60 * 1000,
@@ -381,103 +370,6 @@ export function createPrivacyRouter(options: PrivacyRouterOptions): Router {
       recordAudit(logger, { actor: teacherId, action: 'privacy.export.download', error: message });
       sendError(res, internalError(`读取导出产物失败：${message}`));
     }
-  });
-
-  // POST /api/v1/privacy/deactivate → 邮箱+密码双验证 + confirm 二次确认 → 服务端 spawn --confirm → 会话失效
-  router.post('/privacy/deactivate', requireAuth, async (req: AuthenticatedRequest, res) => {
-    const teacherId = req.teacherId;
-    if (!teacherId) {
-      sendError(res, validationError('缺少身份信息', 'teacherId'));
-      return;
-    }
-    if (!(await checkRateLimit(res, teacherId, 'deactivate'))) return;
-
-    const email = readStringBody(req.body, 'email');
-    const password = readStringBody(req.body, 'password');
-    const confirm = readStringBody(req.body, 'confirm');
-    if (email === undefined || password === undefined || confirm === undefined) {
-      recordAudit(logger, { actor: teacherId, action: 'privacy.deactivate', error: validationError('缺少字段', 'body') });
-      sendError(res, validationError('请求体必须包含 email/password/confirm', 'body'));
-      return;
-    }
-
-    // 1. 邮箱匹配（owner 隔离：只能注销当前 session 教师的账号）
-    let teacher;
-    try {
-      teacher = await options.registryPrisma.teacherRegistry.findUnique({ where: { id: teacherId } });
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      sendError(res, internalError(`读取账号失败：${message}`));
-      return;
-    }
-    if (!teacher) {
-      recordAudit(logger, { actor: teacherId, action: 'privacy.deactivate', error: notFound('教师不存在') });
-      sendError(res, notFound('教师不存在'));
-      return;
-    }
-    if (teacher.email !== email.trim().toLowerCase()) {
-      recordAudit(logger, { actor: teacherId, action: 'privacy.deactivate', error: validationError('邮箱与当前账号不匹配', 'email') });
-      sendError(res, validationError('邮箱与当前账号不匹配', 'email'));
-      return;
-    }
-
-    // 2. 密码验证（auth-service verifyCredentials，不签发会话；统一错误防枚举）
-    const verified = await options.authService.verifyCredentials({ teacherId, email, password });
-    if (!verified.ok) {
-      const error = verified.error.code === 'PERMISSION_DENIED'
-        ? validationError('邮箱或密码错误', 'password')
-        : verified.error;
-      recordAudit(logger, { actor: teacherId, action: 'privacy.deactivate', error });
-      sendError(res, error);
-      return;
-    }
-
-    // 3. 二次确认：confirm=邮箱 或 固定短语（服务端门禁；前端不传裸 confirm）
-    const confirmOk = confirm.trim().toLowerCase() === email.trim().toLowerCase()
-      || confirm.trim() === confirmPhrase;
-    if (!confirmOk) {
-      recordAudit(logger, { actor: teacherId, action: 'privacy.deactivate', error: validationError('二次确认不匹配', 'confirm') });
-      sendError(res, validationError('二次确认不匹配（需输入邮箱或确认短语）', 'confirm'));
-      return;
-    }
-
-    // 4. 服务端 spawn deactivate-teacher.mjs --confirm（--confirm 只由服务端追加）
-    const jobId = jobs.create('privacy-deactivate', teacherId);
-    await runSpawnJob(jobs, jobId, {
-      command: 'npm',
-      args: ['-w', '@teacher-platform/ops', 'run', 'deactivate-teacher', '--', '--teacher-id', teacherId, '--confirm'],
-      cwd: spawnCwd,
-      env: { BACKUP_ROOT: exportRoot },
-      timeoutMs: options.deactivateTimeoutMs,
-    });
-    const job = jobs.get(jobId);
-    if (!job || job.status !== 'succeeded') {
-      const message = job?.error ?? '注销任务失败';
-      recordAudit(logger, { actor: teacherId, action: 'privacy.deactivate', error: message });
-      sendError(res, internalError(`注销失败：${message}`));
-      return;
-    }
-
-    // 5. 会话失效：删该教师全部 SessionStore（脚本已删共享库侧；API 侧同步删除，测试可断言登录 401）
-    try {
-      await options.registryPrisma.sessionStore.deleteMany({ where: { teacherId } });
-      await options.registryPrisma.teacherRegistry.deleteMany({ where: { id: teacherId } });
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      recordAudit(logger, { actor: teacherId, action: 'privacy.deactivate', error: message });
-      sendError(res, internalError(`注销后清理失败：${message}`));
-      return;
-    }
-    clearSessionCookie(res);
-    recordAudit(logger, { actor: teacherId, action: 'privacy.deactivate', detail: { jobId } });
-    res.status(200).json({
-      ok: true,
-      data: {
-        jobId: job.jobId,
-        status: job.status,
-        ...(job.result !== undefined ? { result: job.result } : {}),
-      },
-    });
   });
 
   return router;

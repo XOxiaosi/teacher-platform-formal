@@ -6,6 +6,7 @@ import { AcceptInvitationPage } from './AcceptInvitationPage';
 import { ConnectedWorkspace } from '../connected/ConnectedWorkspace';
 import './auth-shell.css';
 import { DesktopNetworkNotice } from '../connected/DesktopAppSettings';
+import { DeactivationResultPage } from './DeactivationResultPage';
 
 export function App() { return <TeacherProvider><DesktopNetworkNotice /><AuthGate /></TeacherProvider>; }
 
@@ -21,6 +22,7 @@ function AuthGate() {
   if (publicRoute === '/accept-invitation') {
     return <AcceptInvitationPage onAccepted={async () => { await auth.refresh(); window.history.replaceState(null, '', '/'); window.dispatchEvent(new PopStateEvent('popstate')); }} />;
   }
+  if (publicRoute === '/deactivation-result') return <DeactivationResultPage />;
   if (auth.status === 'loading') return <main className="auth-shell auth-state" aria-live="polite"><p>正在恢复登录状态…</p></main>;
   if (publicRoute === '/register') {
     return <RegisterPage currentAccount={auth.status === 'authed' ? { displayName: auth.displayName ?? '当前账号', email: auth.email ?? '' } : undefined}

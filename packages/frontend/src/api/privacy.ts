@@ -1,4 +1,4 @@
-import { apiDownloadBlob, apiRequest } from './client';
+import { apiDownloadBlob, apiRequest, publicRequest } from './client';
 
 /**
  * 隐私自助 API 契约（P8 t29 backend /api/v1/privacy/*，P9 前端接线；P14 t5 zip 单包）。
@@ -11,8 +11,7 @@ import { apiDownloadBlob, apiRequest } from './client';
  *   GET /privacy/export/download?jobId= 取 application/zip 附件
  *   export-<teacherId>.zip（含 manifest/account/tables/media，服务端下载后清理产物）。
  *   注：缺省 format='json'（{manifest,account,tables} JSON 附件）仍受支持（exportDownload）。
- * - 注销：POST /privacy/deactivate {email,password,confirm} → 200 {jobId,status,result?}；
- *   真实删除由服务端 deactivate-teacher --confirm 门禁执行，前端永不直接删除。
+ * - 注销：POST /privacy/deactivate → 202 持久受理，等待维护；状态与最终完成分开。
  *   错误：邮箱不匹配/密码错/confirm 错 → 400 VALIDATION_ERROR；限流 → 429 RATE_LIMITED。
  */
 
@@ -69,10 +68,18 @@ export interface PrivacyDeactivateInput {
   confirm: string;
 }
 
-export interface PrivacyDeactivateResult {
-  jobId: string;
-  status: PrivacyJobStatus;
-  result?: unknown;
+export interface PrivacyDeactivationRequest {
+  requestId: string;
+  status: 'pending' | 'processing' | 'failed' | 'unknown' | 'completed';
+  requestedAt: string;
+  updatedAt: string;
+  maintenanceRequired: true;
+  receiptExpiresAt: string;
+  completedAt?: string;
+  failureCode?: string;
+}
+export interface PrivacyDeactivateResult extends PrivacyDeactivationRequest {
+  receiptCredential: string;
 }
 
 /** POST /api/v1/privacy/export → 202 {jobId}（owner 由 session 决定；format 缺省 'json'）。 */
@@ -115,7 +122,16 @@ export function parseAttachmentFilename(contentDisposition: string | null): stri
   }
 }
 
-/** POST /api/v1/privacy/deactivate {email,password,confirm} → 200 {jobId,status,result?}。 */
+/** Authenticated durable request; acceptance does not delete data. */
 export function deactivate(input: PrivacyDeactivateInput): Promise<PrivacyDeactivateResult> {
   return apiRequest<PrivacyDeactivateResult>('/privacy/deactivate', { method: 'POST', body: input });
+}
+
+export function deactivationStatus(): Promise<PrivacyDeactivationRequest | null> {
+  return apiRequest('/privacy/deactivate/status', { method: 'GET' });
+}
+
+/** Opaque read-only credential stays in the POST body; no session is sent. */
+export function deactivationResult(credential: string): Promise<PrivacyDeactivationRequest> {
+  return publicRequest('/privacy/deactivate/result', { method: 'POST', body: { credential } });
 }

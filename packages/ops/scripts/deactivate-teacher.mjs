@@ -32,7 +32,6 @@ import { createReadStream } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
   assertSafeBaseUrl,
@@ -52,10 +51,12 @@ import {
 } from '../lib/pg-utils.mjs';
 import { dumpOneDatabase, buildDumpFileName } from './db-backup.mjs';
 import {privateEvidenceDirectory,privateEvidenceFile} from '../lib/deactivation-permissions.mjs';
-import {appendPrivateJournal,readPosixPrivateJournal} from '../lib/deactivation-journal.mjs';
+import {appendPrivateJournal,readPrivateJournal as readDeactivationJournal} from '../lib/deactivation-journal.mjs';
 import {teacherWriteFence,sharedMaintenanceFence,maintenanceCoordinator} from '../lib/deactivation-write-fence.mjs';
 
 import {teacherDatabaseExists,sharedCatalogIdentity,originalTeacherDatabasePresent,recoverSharedMaintenance,recoverConfirmedDeletion,resealOriginalTeacherDatabase} from '../lib/deactivation-maintenance.mjs';
+
+import {runDeactivationCLI,assertDeactivationRequestContext,assertDeactivationRequestAccount} from '../lib/deactivation-request-cli.mjs';
 
 const SHARED_DB = SHARED_DB_NAME;
 export {teacherDatabaseExists};
@@ -145,13 +146,14 @@ export async function sha256File(filePath) {
 }
 
 export function parseArgs(argv) {
-  const args = { teacherId: undefined, dryRun: false, confirm: false, cleanupMedia: false, maintenanceWindow:false, resumeMaintenance:undefined };
+  const args = { teacherId: undefined, dryRun: false, confirm: false, cleanupMedia: false, maintenanceWindow:false, resumeMaintenance:undefined, requestId:undefined };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--teacher-id') args.teacherId = argv[++i];
     else if (arg === '--dry-run') args.dryRun = true;
     else if (arg === '--confirm') args.confirm = true;
     else if (arg === '--cleanup-media') args.cleanupMedia = true;
+    else if (arg === '--request-id'){args.requestId=argv[++i];if(!/^[0-9a-f-]{36}$/i.test(args.requestId??''))throw new Error('SAFETY_BLOCK: invalid --request-id');}
     else if (arg === '--maintenance-window') args.maintenanceWindow = true;
     else if (arg === '--resume-maintenance'){args.resumeMaintenance=argv[++i];if(!/^[A-Za-z0-9_-]{1,128}$/.test(args.resumeMaintenance??''))throw new Error('SAFETY_BLOCK: invalid --resume-maintenance operationId');}
     else if (arg.startsWith('--')) throw new Error(`未知参数: ${arg}`);
@@ -234,23 +236,7 @@ async function evidenceDigest(rootDir,fileName) {
 }
 
 /** Durable prepared evidence survives a crash immediately after DROP. */
-export async function readDeactivationJournal(rootDir,teacherId) {
-  if(process.platform!=='win32')return readPosixPrivateJournal(rootDir,teacherId);
-  const path=resolve(rootDir,'registry.log');if(!existsSync(path))return null;
-  if(!(await lstat(path)).isFile())throw new Error('SAFETY_BLOCK: 注销登记簿必须为普通文件');
-  for(let attempt=0;attempt<100;attempt++){
-    const rows=[];let incomplete=false;
-    try{
-      for await(const line of createInterface({input:createReadStream(path),crlfDelay:Infinity})) {
-        if(!line.trim())continue;
-        let entry;try{entry=JSON.parse(line);}catch{incomplete=true;continue;}
-        if(incomplete)throw new Error('SAFETY_BLOCK: 注销登记簿中部存在损坏记录');
-        if(entry.teacherId===teacherId)rows.push(entry);
-      }
-      return rows;
-    }catch(error){if(!['EPERM','EBUSY','EACCES'].includes(error.code)||attempt===99)throw error;await new Promise(resolve=>setTimeout(resolve,20));}
-  }
-}
+export {readDeactivationJournal};
 export async function readPreparedEvidence(rootDir,teacherId,databaseName) {
   const latest=(await readDeactivationJournal(rootDir,teacherId))?.findLast(entry=>entry.action==='deactivation-prepared'&&entry.databaseName===databaseName);
   if(!latest)return null;
@@ -324,7 +310,7 @@ export function deleteTeacherRecord(sourceUrl, teacherId) {
   return psqlQuery(sourceUrl,SHARED_DB,`BEGIN; ${budgetDeletionGuardSql(teacherId)} ${teacherDeletionSql(teacherId)} COMMIT;`).includes('teacher-deleted');
 }
 
-export async function main({backup=backupEvidence,append=appendRegistryLog,drop=dropTeacherDatabase,seal=fence=>fence.seal()}={}) {
+export async function main({backup=backupEvidence,append=appendRegistryLog,drop=dropTeacherDatabase,seal=fence=>fence.seal(),requestContext}={}) {
   const args = parseArgs(process.argv.slice(2));
   if (!args.confirm && !args.dryRun) {
     throw new Error('SAFETY_BLOCK: 注销是删除操作，必须显式 --confirm 二次确认（或 --dry-run 预演）');
@@ -340,6 +326,7 @@ export async function main({backup=backupEvidence,append=appendRegistryLog,drop=
   try{
   if(args.confirm&&!args.dryRun&&existsSync(rootDir))await privateEvidenceDirectory(rootDir);
 
+  await assertDeactivationRequestContext({context:requestContext,args,sourceUrl,evidenceRoot:rootDir});
   if(args.confirm&&!args.dryRun)await recoverSharedMaintenance(rootDir,args.teacherId,maintenanceUrl,sourceUrl,append,args.resumeMaintenance,coordinator,readDeactivationJournal);
   // 读教师
   const accountRows = psqlQuery(
@@ -352,6 +339,7 @@ export async function main({backup=backupEvidence,append=appendRegistryLog,drop=
     throw new Error(`教师不存在（id=${args.teacherId}）——幂等：无需注销`);
   }
   const account = JSON.parse(accountRows[0]);
+  assertDeactivationRequestAccount(requestContext,account);
   const databaseName = account.databaseName ?? SHARED_DB;
   if(databaseName!==SHARED_DB)assertSafeTeacherDatabaseName(databaseName,databaseNameFromUrl(sourceUrl));
   let reopenedOriginallySealed=false,reopenedDatabaseOid=null;
@@ -407,8 +395,8 @@ export async function main({backup=backupEvidence,append=appendRegistryLog,drop=
 
   await privateEvidenceDirectory(rootDir);
   const oldEntries=await readDeactivationJournal(rootDir,args.teacherId)??[];
-  const deactivationId=previousEvidence?.deactivationId??oldEntries.findLast(row=>row.action==='deactivation-intent')?.deactivationId??randomBytes(16).toString('hex');
-  const identity={deactivationId,operator:process.env.OPERATOR??'ops-cli',teacherId:args.teacherId,email:account.email,displayName:account.displayName,databaseName};
+  const deactivationId=previousEvidence?.deactivationId??oldEntries.findLast(row=>row.action==='deactivation-intent')?.deactivationId??requestContext?.deactivationId??randomBytes(16).toString('hex');
+  const identity={deactivationId,operator:process.env.OPERATOR??'ops-cli',teacherId:args.teacherId,email:account.email,displayName:account.displayName,databaseName,...(requestContext?{requestId:requestContext.requestId,requestInstance:requestContext.instance}:{})};
   await append(rootDir,{...identity,ts:new Date().toISOString(),action:'deactivation-intent'});
   // Freeze before the snapshot. Existing authenticated transactions are then
   // drained by the tenant table fence rather than silently killed after dump.
@@ -480,7 +468,7 @@ export async function main({backup=backupEvidence,append=appendRegistryLog,drop=
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
+  runDeactivationCLI(main,{parseArgs,evidenceRoot:deactivatedRoot(),verifyEvidence:evidenceDigest}).catch((error) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   });

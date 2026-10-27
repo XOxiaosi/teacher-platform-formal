@@ -144,13 +144,13 @@ describe('privacy API client（契约 backend privacy.routes：导出 jobId 轮�
   });
 
   it('deactivate 发 POST /api/v1/privacy/deactivate，body 仅 {email,password,confirm}（不附加 teacherId）', async () => {
-    const fetchMock = mockSuccess({ jobId: 'job_d1', status: 'succeeded' });
+    const fetchMock = mockSuccess({ requestId: 'request_d1', status: 'pending', receiptCredential: 'opaque' });
 
     await expect(deactivate({
       email: 'demo@example.com',
       password: 'secret',
       confirm: 'demo@example.com',
-    })).resolves.toEqual({ jobId: 'job_d1', status: 'succeeded' });
+    })).resolves.toEqual({ requestId: 'request_d1', status: 'pending', receiptCredential: 'opaque' });
 
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/privacy/deactivate', {
       method: 'POST',

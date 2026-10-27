@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { err, internalError } from '@teacher-platform/contracts';
 import { createHealthRouter } from './app/routes/health.routes.js';
 import { createAuthRouter } from './app/routes/auth.routes.js';
+import { createPrivacyDeactivationRouter } from './app/routes/privacy-deactivate.routes.js';
 import { createCoreRouter } from './app/routes/core.routes.js';
 import { createCoreRouteDependencies } from './app/composition/core-route-dependencies.js';
 import { createPlatformI2Service } from './app/composition/i2-assessments-assembly.js';
@@ -239,6 +240,10 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
     logger,
   }));
   app.use('/api/v1', createAuthRouter(authService, { loginLimiter: limiter, registerLimiter: limiter }));
+  // Shared request/receipt lifecycle stays available without a tenant connection.
+  app.use('/api/v1', createPrivacyDeactivationRouter(options?.privacy ?? {
+    authService, registryPrisma: client, logger, limiter,
+  }));
   // P1 限流：日志中间件之后（被限流请求留痕 status=429）、业务路由组之前；health 放行，
   // metrics 参与限流（G3 收口：t3 契约 §3.2 改动 B——/metrics 落入通用 IP 限流窗口）。
   if (rateLimit) {

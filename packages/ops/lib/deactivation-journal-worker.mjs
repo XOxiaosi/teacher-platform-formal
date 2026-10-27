@@ -4,7 +4,7 @@ import {open} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {createInterface} from 'node:readline';
 const chunks=[];for await(const chunk of process.stdin)chunks.push(chunk);
-const {path,line,action,teacherId}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+const {path,line,action,teacherId,expectedRevision}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
 if(action==='read'){
   const rows=[];let incomplete=false;
   for await(const value of createInterface({input:createReadStream(path),crlfDelay:Infinity})){
@@ -30,6 +30,13 @@ try{
       await file.truncate(boundary);
     }
   }
-  await file.appendFile(line,'utf8');await file.sync();
+  let head=null,applied=true;
+  if(expectedRevision!==undefined){
+    const {size}=await file.stat();if(size>4194304)throw new Error('CAS journal capacity exceeded');
+    if(size){const bytes=Buffer.alloc(size);await file.read(bytes,0,size,0);head=JSON.parse(bytes.toString('utf8').trimEnd().split('\n').at(-1));}
+    applied=(head?.revision??-1)===expectedRevision;
+  }
+  if(applied){await file.appendFile(line,'utf8');await file.sync();head=JSON.parse(line);}
+  if(expectedRevision!==undefined)process.stdout.write(JSON.stringify({applied,head}));
 }finally{await file.close();}
 }

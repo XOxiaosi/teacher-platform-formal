@@ -66,6 +66,11 @@ export async function authRequest<T>(path: string, options: AuthRequestOptions =
   });
 }
 
+/** Limited public receipt lookup: never sends or changes the current session. */
+export async function publicRequest<T>(path: string, options: AuthRequestOptions = {}): Promise<T> {
+  return fetchJson<T>(path, { ...options, credentials: 'omit' });
+}
+
 /** Sends the original file as a stream; server chunks and authenticates its storage. */
 export async function apiUploadBinary<T>(path: string, file: Blob, headers: Record<string, string>, signal?: AbortSignal): Promise<T> {
   try {
@@ -119,7 +124,7 @@ async function fetchJson<T>(path: string, options: FetchJsonOptions): Promise<T>
   try {
     const response = await fetch(`${API_BASE}${path}`, buildFetchOptions(options));
 
-    if (response.status === 401) {
+    if (response.status === 401 && options.credentials !== 'omit') {
       sessionExpiredHandler?.();
     }
 

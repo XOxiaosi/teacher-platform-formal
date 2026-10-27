@@ -28,7 +28,7 @@ import {
  * - POST /api/v1/privacy/export → 202 jobId → GET /export/status 轮询 succeeded → GET /export/download
  *   （manifest/account/tables JSON 附件，下载后清理导出目录及空父目录 exports/<teacherId>，P12 t4）；jobId 不存在 404；owner 隔离（他人 404）；未认证 401
  * - POST /api/v1/privacy/deactivate：邮箱错/密码错/confirm 错 → 400（不 spawn）；confirm=固定短语通过；
- *   成功后演练库 DROP + 真实共享库注册行删除 + 会话失效（登录 401）；未认证 401
+ *   成功链路移至 privacy-deactivation-flow.test.ts，覆盖持久受理/维护/回执/会话失效；未认证 401
  * - 限流（注销更严）：窗口上限 → 429 RATE_LIMITED + Retry-After；审计：结构化日志 actor=teacher
  *
  * 拓扑（与 admin-actions 备份测试同）：spawn 的 ops 脚本连本地真实 teacher_platform（共享库）与
@@ -129,20 +129,6 @@ function dropIsolatedDb(dbName: string): void {
     `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}' AND pid <> pg_backend_pid()`,
   );
   psqlMaintenance(maintenanceUrl, `DROP DATABASE IF EXISTS ${quoteIdentifier(dbName)}`);
-}
-
-function teacherDbExists(dbName: string): boolean {
-  const rows = psqlMaintenance(maintenanceUrl, `SELECT 1 FROM pg_database WHERE datname = '${dbName}'`);
-  return Array.isArray(rows) && rows.length > 0;
-}
-
-function registryRowExists(teacherId: string): boolean {
-  const rows = psqlQuery(
-    baseUrl,
-    'teacher_platform',
-    `SELECT "id" FROM "TeacherRegistry" WHERE "id" = ${quoteLiteral(teacherId)}`,
-  );
-  return rows.length > 0;
 }
 
 async function pollJob(app: ReturnType<typeof buildApp>, cookie: string, jobId: string, timeoutMs = 120_000) {
@@ -376,55 +362,9 @@ describe('privacy deactivate：邮箱/密码/confirm 双验证 + 会话失效', 
     expect(res.status).toBe(401);
   });
 
-  it('注销成功（confirm=邮箱）：演练库 DROP + 真实共享库注册行删除 + 会话失效（登录 401）', async () => {
-    const logger = mockLogger();
-    const app = buildApp({ logger });
-    const email = `priv-deact-ok-${randomBytes(4).toString('hex')}@example.com`;
-    const { cookie, teacherId } = await registerAndCookie(app, email);
-    const deactDb = createDrillTeacherDb(teacherId, email, 'deact');
-    expect(registryRowExists(teacherId)).toBe(true);
+  // Successful confirmation now runs through the durable request -> explicit maintenance -> receipt
+  // flow in privacy-deactivation-flow.test.ts; request acceptance alone is never deletion.
 
-    const result = await request(app)
-      .post('/api/v1/privacy/deactivate')
-      .set('Cookie', cookie)
-      .send({ email, password: PASSWORD, confirm: email });
-    expect(result.status).toBe(200);
-    expect(result.body.data).toMatchObject({ status: 'succeeded' });
-    expect((result.body.data.result as { tool?: string }).tool).toBe('deactivate-teacher');
-
-    // 演练库已 DROP（ops 脚本删除）
-    expect(teacherDbExists(deactDb)).toBe(false);
-    // 真实共享库注册行已删（ops 脚本删除）
-    expect(registryRowExists(teacherId)).toBe(false);
-
-    // 会话失效：登录 → 401（TeacherRegistry 已删 → 统一凭据错误）
-    const login = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ email, password: PASSWORD });
-    expect(login.status).toBe(401);
-
-    // 审计：privacy.deactivate（actor=teacher）
-    const infos = logger.info as ReturnType<typeof vi.fn>;
-    const audit = infos.mock.calls.find((call: unknown[]) => call[0] === 'privacy action' && call[1]?.action === 'privacy.deactivate');
-    expect(audit).toBeDefined();
-    expect(audit![1]).toMatchObject({ actor: teacherId, action: 'privacy.deactivate' });
-  }, 240_000);
-
-  it('注销成功（confirm=固定短语）：门禁接受固定短语', async () => {
-    const app = buildApp({ confirmPhrase: 'DELETE-ME' });
-    const email = `priv-deact-phrase-${randomBytes(4).toString('hex')}@example.com`;
-    const { cookie, teacherId } = await registerAndCookie(app, email);
-    const deactDb = createDrillTeacherDb(teacherId, email, 'phrase');
-
-    const result = await request(app)
-      .post('/api/v1/privacy/deactivate')
-      .set('Cookie', cookie)
-      .send({ email, password: PASSWORD, confirm: 'DELETE-ME' });
-    expect(result.status).toBe(200);
-    expect(result.body.data).toMatchObject({ status: 'succeeded' });
-    expect(teacherDbExists(deactDb)).toBe(false);
-    expect(registryRowExists(teacherId)).toBe(false);
-  }, 240_000);
 });
 
 describe('privacy 限流（注销更严）', () => {

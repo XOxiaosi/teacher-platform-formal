@@ -6,12 +6,13 @@ import './workflows.css';
 import './redesign-business.css';
 import type { ReactNode } from 'react';
 
-export function Workflows({ page, actions, wechatSettings, dataImport, assistantContent, connectedTeachingPreferences, connectedSupportFeedback, desktopSettings, accountProfile, collaborationSettings }: {
+export function Workflows({ page, actions, wechatSettings, dataImport, accountDeactivation, assistantContent, connectedTeachingPreferences, connectedSupportFeedback, desktopSettings, accountProfile, collaborationSettings }: {
   page: string;
   actions: PreviewActions;
   modelSettings?: ReactNode;
   wechatSettings?: ReactNode;
   dataImport?: ReactNode;
+  accountDeactivation?: ReactNode;
   assistantContent?: ReactNode;
   connectedTeachingPreferences?: ReactNode;
   connectedSupportFeedback?: ReactNode;
@@ -26,7 +27,7 @@ export function Workflows({ page, actions, wechatSettings, dataImport, assistant
   if (page === 'schedules') return <SchedulesPage actions={actions} />;
   if (page === 'finance') return <FinancePage actions={actions} />;
   if (page === 'feedback') return <FeedbackPage actions={actions} />;
-  return <SettingsPage actions={actions} wechatSettings={wechatSettings} dataImport={dataImport} connectedTeachingPreferences={connectedTeachingPreferences}
+  return <SettingsPage actions={actions} wechatSettings={wechatSettings} dataImport={dataImport} accountDeactivation={accountDeactivation} connectedTeachingPreferences={connectedTeachingPreferences}
     connectedSupportFeedback={connectedSupportFeedback} desktopSettings={desktopSettings} accountProfile={accountProfile} collaborationSettings={collaborationSettings} />;
 }
 export { scheduleGeometry, weekTimeRange } from './SchedulePage';
