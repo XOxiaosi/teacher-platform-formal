@@ -2,6 +2,7 @@ import type { TeachingContentDocument } from '@prisma/client';
 import { notFound, permissionDenied } from '@teacher-platform/contracts';
 import { fail, requireValue, type ContentRuntime, type ContentTx } from './runtime.js';
 import { CONTENT_KINDS, type ContentKind, type GrantPermissions, type GrantScope } from './types.js';
+import { assertI2ContentReadable } from './i2-assessments/content-policy.js';
 
 export async function ownStudent(tx: ContentTx, teacherId: string, studentId?: string | null) {
   if (!studentId) return;
@@ -26,6 +27,7 @@ export async function canRead(runtime: ContentRuntime, tx: ContentTx, teacherId:
   return canReadDocument(runtime, tx, teacherId, row, new Set());
 }
 async function canReadDocument(runtime: ContentRuntime, tx: ContentTx, teacherId: string, row: TeachingContentDocument, ancestors: Set<string>): Promise<boolean> {
+  try { await assertI2ContentReadable(runtime, tx, row); } catch { return false; }
   if (row.studentId && !await tx.student.findFirst({ where: { id: row.studentId, teacherId: row.teacherId }, select: { id: true } })) return false;
   if (row.teacherId === teacherId) return true;
   if (row.deletedAtTs || row.visibility !== 'shared') return false;

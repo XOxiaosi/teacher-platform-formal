@@ -16,3 +16,7 @@ coverage/
 
 # 临时调试和试验输出
 .local/
+
+# Generated caches of the pinned I2 Python verifier.
+__pycache__/
+*.py[cod]

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** P6-READABLE: teacher-scoped, strictly decrypted export. */
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSafeExportBaseUrl, assertSafeTeacherDatabaseName, SHARED_DB_NAME } from '../lib/db-safety.mjs';
@@ -16,6 +16,19 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const jsonText = value => `${JSON.stringify(value, null, 2)}\n`;
 const writePrivate = (path, value) => writeFile(path, value, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
 const sharedSet = new Set(SHARED_DB_TABLES);
+const i2Tables=['I2AssessmentPackage','I2AssessmentAttempt','I2AssessmentOperation','I2AssessmentTransport','I2AssessmentRevocation'];
+const i2Denied=()=>{throw new Error('I2资料的可读导出需要实时可信授权；请使用 export-teacher-data 加密备份，并通过受控恢复入口恢复');};
+export function assertReadableAuthority(sourceUrl,databaseName,teacherId) {
+  const groups=databaseName===SHARED_DB_NAME?[[databaseName,i2Tables]]:[[databaseName,i2Tables.slice(0,3)],[SHARED_DB_NAME,i2Tables.slice(3)]];
+  for(const [database,names] of groups) {
+    const sql=`SELECT ${names.map(table=>`EXISTS(SELECT 1 FROM "${table}" WHERE "teacherId"=${quoteLiteral(teacherId)})`).join(' OR ')}`;
+    if(psqlQuery(sourceUrl,database,sql)[0]!=='f') i2Denied();
+  }
+}
+function containsFrozen(value) {
+  if(!value||typeof value!=='object')return false;
+  return value.frozen===true||Object.hasOwn(value,'externalAssessment')||Object.values(value).some(containsFrozen);
+}
 
 export function parseReadableArgs(argv) {
   const filtered = argv.filter(arg => arg !== '--readable');
@@ -62,39 +75,57 @@ async function exportReadableMedia(sourceUrl, databaseName, teacherId, outDir, k
   return entries;
 }
 
-export async function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2), { afterTable } = {}) {
   validateExportPolicy();
   const args = parseReadableArgs(argv);
   const keys = loadReadableKeys(process.env);
   const { url: sourceUrl } = assertSafeExportBaseUrl(loadDatabaseUrl());
   const sourceDatabaseName = databaseNameFromUrl(sourceUrl);
   const { account, teacherId, databaseName } = accountAndDatabase(sourceUrl, sourceDatabaseName, args);
+  // A durable 'available' flag is not a fresh permission check. Until this CLI
+  // can reuse the backend's online history policy, I2 content is backup-only.
+  const checkI2=()=>assertReadableAuthority(sourceUrl,databaseName,teacherId);
+  checkI2();
   const outDir = resolve(args.out ?? `export-readable-${teacherId}`);
   await prepareExportDirectory(outDir, args.zip);
   const tablesDir = resolve(outDir, 'tables');
   await mkdir(tablesDir, { mode: 0o700 });
   const tables = [];
+  const writtenFiles=[];
   let mediaRows = [];
+  let ownedZip = null;
+  try {
   for (const table of BUSINESS_TABLES) {
+    checkI2();
     const source = sharedSet.has(table) ? SHARED_DB_NAME : databaseName;
     const storedLines = exportTable(sourceUrl, source, table, teacherId);
     if (table === 'MediaAsset') mediaRows = storedLines.map(line => JSON.parse(line));
-    const readableLines = storedLines.map(line => JSON.stringify(readableRow(table, JSON.parse(line), keys)));
+    if(i2Tables.includes(table)&&storedLines.length)i2Denied();
+    const readableLines = storedLines.map(line => {
+      const row=readableRow(table,JSON.parse(line),keys);
+      if(containsFrozen(row))i2Denied();
+      return JSON.stringify(row);
+    });
     const content = readableLines.length ? `${readableLines.join('\n')}\n` : '';
     const file = `tables/${table.toLowerCase()}.jsonl`;
     await writePrivate(resolve(outDir, file), content);
+    writtenFiles.push(resolve(outDir,file));
     tables.push({ table, source: sharedSet.has(table) ? 'shared_db' : 'teacher_db', file, rows: readableLines.length, sha256: digest(content) });
+    await afterTable?.(table);
   }
   const activeMedia = mediaRows.filter(row => row.orphanStatus !== 'redacted');
-  const check = () => assertCurrentMedia(sourceUrl, databaseName, teacherId, activeMedia.map(row => row.id));
-  let ownedZip = null;
+  const check = () => {checkI2();assertCurrentMedia(sourceUrl, databaseName, teacherId, activeMedia.map(row => row.id));};
   const result = await guardMediaExport(check, async () => {
   const media = await exportReadableMedia(sourceUrl, databaseName, teacherId, outDir, keys, mediaRows);
+  checkI2();
+  writtenFiles.push(...media.filter(item=>item.path).map(item=>resolve(outDir,item.path)));
   const accountContent = jsonText(account);
   await writePrivate(resolve(outDir, 'account.json'), accountContent);
+  writtenFiles.push(resolve(outDir,'account.json'));
   const manifest = readableManifest({ teacherId, account, databaseName, tables, media });
   manifest.accountSha256 = digest(accountContent);
   await writePrivate(resolve(outDir, 'manifest.json'), jsonText(manifest));
+  writtenFiles.push(resolve(outDir,'manifest.json'));
   const entries = await collectExportZipEntries(outDir, manifest);
   let zipPath = null; let zipBytes = 0;
   if (args.zip) {
@@ -111,6 +142,10 @@ export async function main(argv = process.argv.slice(2)) {
   }, { outDir, paths: [...tables.map(item => item.file), ...activeMedia.map(row => row.originalPath), 'account.json', 'manifest.json'], getZipPath: () => ownedZip });
   process.stdout.write(`${JSON.stringify(result)}\n`);
   return result;
+  } catch(error) {
+    for(const path of [...writtenFiles,...(ownedZip?[ownedZip]:[])])try{await unlink(path);}catch(cleanup){if(cleanup.code!=='ENOENT')throw cleanup;}
+    throw error;
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

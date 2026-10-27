@@ -8,6 +8,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { delimiter, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { MAX_TRANSFER_BYTES } from './transfer-limits.mjs';
 
 export const opsRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const projectRoot = resolve(opsRoot, '../..');
@@ -111,6 +112,8 @@ export function run(command, args, options = {}) {
     cwd: options.cwd ?? projectRoot,
     env: options.env ?? process.env,
     encoding: 'utf8',
+    windowsHide: true,
+    maxBuffer: MAX_TRANSFER_BYTES,
     ...options.spawn,
   });
 }

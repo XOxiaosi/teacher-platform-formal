@@ -26,10 +26,19 @@ export function createRequireAuth(authService: TokenAuthService) {
   return async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
     const token = parseSessionToken(req.headers.cookie);
     if (token) {
-      const result = await authService.validateToken(token);
+      let result: Awaited<ReturnType<TokenAuthService['validateToken']>>;
+      try { result = await authService.validateToken(token); }
+      catch {
+        res.status(503).json({ ok: false, error: { code: 'INTERNAL_ERROR', message: '登录状态暂时无法核验，请稍后重试。' } });
+        return;
+      }
       if (result.ok) {
         (req as AuthenticatedRequest).teacherId = result.value.teacherId;
         next();
+        return;
+      }
+      if (result.error.code === 'INTERNAL_ERROR') {
+        res.status(503).json({ ok: false, error: { code: 'INTERNAL_ERROR', message: '登录状态暂时无法核验，请稍后重试。' } });
         return;
       }
     }

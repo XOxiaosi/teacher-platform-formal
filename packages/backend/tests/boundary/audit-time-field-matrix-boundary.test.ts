@@ -58,19 +58,19 @@ describe('D47 audit-time field matrix boundary', () => {
     expect(extractDateTimeFieldKeys(schema)).toEqual(['Probe.occurredAt', 'Probe.optionalAt']);
   });
 
-  it('手工矩阵与Prisma schema的163个DateTime字段双向完全一致', () => {
+  it('手工矩阵与Prisma schema的170个DateTime字段双向完全一致', () => {
     const schemaKeys = extractDateTimeFieldKeys(readPrismaSchema());
     const matrixKeys = D47_AUDIT_TIME_FIELD_MATRIX.map((entry) => entry.key);
     const uniqueMatrixKeys = new Set(matrixKeys);
 
-    expect(schemaKeys).toHaveLength(163);
-    expect(matrixKeys).toHaveLength(163);
+    expect(schemaKeys).toHaveLength(170);
+    expect(matrixKeys).toHaveLength(170);
     expect(uniqueMatrixKeys.size).toBe(matrixKeys.length);
     expect(schemaKeys.filter((key) => !uniqueMatrixKeys.has(key))).toEqual([]);
     expect(matrixKeys.filter((key) => !schemaKeys.includes(key))).toEqual([]);
   });
 
-  it('冻结159个instant、四个业务日期与零本地墙上时间', () => {
+  it('冻结166个instant、四个业务日期与零本地墙上时间', () => {
     const instantKeys = D47_AUDIT_TIME_FIELD_MATRIX
       .filter((entry) => entry.semantics === 'INSTANT')
       .map((entry) => entry.key);
@@ -81,21 +81,32 @@ describe('D47 audit-time field matrix boundary', () => {
       .filter((entry) => entry.semantics === 'LOCAL_WALL_TIME')
       .map((entry) => entry.key);
 
-    expect(instantKeys).toHaveLength(159);
+    expect(instantKeys).toHaveLength(166);
     expect(businessDateKeys).toEqual(['DailyReview.dateTs', 'Schedule.recurrenceDay', 'RecurrenceRule.startDate', 'RecurrenceRule.endDate']);
     expect(localWallTimeKeys).toEqual([]);
   });
 
-  it('新增46个字段逐项登记来源、用途和真实代码路径', () => {
+  it('新增53个字段逐项登记来源、用途和真实代码路径', () => {
     const evidenceKeys = D47_NEW_TIME_FIELD_EVIDENCE.map((entry) => entry.key);
     const schemaKeys = extractDateTimeFieldKeys(readPrismaSchema());
-    expect(evidenceKeys).toHaveLength(46);
-    expect(new Set(evidenceKeys).size).toBe(46);
+    expect(evidenceKeys).toHaveLength(53);
+    expect(new Set(evidenceKeys).size).toBe(53);
     for (const entry of D47_NEW_TIME_FIELD_EVIDENCE) {
       expect(schemaKeys).toContain(entry.key);
       expect(D47_AUDIT_TIME_FIELD_MATRIX.find(field => field.key === entry.key)?.currentSource).toBe(entry.source);
       expect(entry.purpose.length).toBeGreaterThan(4);
       expect(existsSync(resolve(process.cwd(), '../..', entry.path))).toBe(true);
+    }
+  });
+
+  it('C3-1七项接收、登记与撤销审计字段逐项绑定数据库时刻及无历史转换', () => {
+    const additions = ['I2AssessmentPackage.receivedAtTs','I2AssessmentPackage.registeredAtTs','I2AssessmentPackage.updatedAtTs',
+      'I2AssessmentAttempt.createdAtTs','I2AssessmentOperation.createdAtTs','I2AssessmentTransport.createdAtTs','I2AssessmentRevocation.observedAtTs'];
+    for (const key of additions) {
+      expect(D47_AUDIT_TIME_FIELD_MATRIX.find(entry => entry.key === key)).toEqual({
+        key,semantics:'INSTANT',currentSource:'TRUSTED_DB',newWriteRisk:'LOW',migrationRisk:'LOW',
+      });
+      expect(D47_NEW_TIME_FIELD_EVIDENCE.find(entry => entry.key === key)?.purpose).toContain('数据库');
     }
   });
 

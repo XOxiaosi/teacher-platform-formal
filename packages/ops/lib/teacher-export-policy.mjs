@@ -240,6 +240,17 @@ export const EXPORT_POLICY = {
   TeachingContentReceipt: { source: 'teacher_db',
     fields: ['id','teacherId','requestId','fingerprint','resultCiphertext','createdAtTs'], exclude: [], relations: [],
   },
+  I2AssessmentPackage: { source: 'teacher_db',
+    fields: ['id','teacherId','identityKey','payloadDigest','envelopeCiphertext','packageCiphertext','receiveReceiptCiphertext','registrationReceiptCiphertext','examId','documentVersion','state','controlState','accessState','receivedAtTs','registeredAtTs','updatedAtTs'], exclude: [], relations: [],
+  },
+  I2AssessmentAttempt: { source: 'teacher_db',
+    fields: ['id','teacherId','attemptKey','fingerprint','packageId','receiptCiphertext','createdAtTs'], exclude: [], relations: [],
+  },
+  I2AssessmentOperation: { source: 'teacher_db',
+    fields: ['id','teacherId','requestId','fingerprint','packageId','resultCiphertext','createdAtTs'], exclude: [], relations: [],
+  },
+  I2AssessmentTransport: { source: 'shared_db', fields: ['id','teacherId','attemptKey','fingerprint','createdAtTs'], exclude: [], relations: [] },
+  I2AssessmentRevocation: { source: 'shared_db', fields: ['id','teacherId','publicationKey','identityFingerprint','observedAtTs'], exclude: [], relations: [] },
   // Delegation is live consent, not portable teaching content. Imported workspaces
   // must receive a fresh explicit authorization from their current owner.
   TeachingContentGrant: { source: 'excluded', fields: [],

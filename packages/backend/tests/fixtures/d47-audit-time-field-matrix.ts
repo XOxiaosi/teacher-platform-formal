@@ -37,7 +37,22 @@ const A04_TIME_FIELDS = [
   { key: 'UserRequirementReply.createdAtTs', source: 'TRUSTED_DB', purpose: '平台答复创建审计时刻', path: 'packages/backend/src/features/requirements/support-feedback-service.ts' },
 ] as const satisfies readonly D47AuditTimeFieldEvidence[];
 
+// C3-1 writes each audit field explicitly from its owning database clock. The
+// authorization deadline uses a separate clock_timestamp() port so transaction
+// duration cannot freeze the security clock at BEGIN. Recovery preserves facts.
+const C31_TIME_FIELDS = [
+  { key: 'I2AssessmentPackage.receivedAtTs', source: 'TRUSTED_DB', purpose: '完整包与资源校验后，同一接收事务取得数据库可信时刻绑定不可变接收事实；重放不重签', path: 'packages/backend/src/features/teaching-content/i2-assessments/service.ts' },
+  { key: 'I2AssessmentPackage.registeredAtTs', source: 'TRUSTED_DB', purpose: '教师主动登记通过最终实时期限及权限检查后，试卷和登记事实统一绑定事务数据库审计时刻', path: 'packages/backend/src/features/teaching-content/i2-assessments/service.ts' },
+  { key: 'I2AssessmentPackage.updatedAtTs', source: 'TRUSTED_DB', purpose: '接收、登记、停用及授权观察均显式写入当前数据库可信时刻，不依赖Prisma应用时钟；恢复保留原事实', path: 'packages/backend/src/features/teaching-content/i2-assessments/policy.ts' },
+  { key: 'I2AssessmentAttempt.createdAtTs', source: 'TRUSTED_DB', purpose: '接收或明确拒绝尝试的持久回执与运输关联使用相同事务数据库审计时刻；基础设施未知不伪造拒绝', path: 'packages/backend/src/features/teaching-content/i2-assessments/service.ts' },
+  { key: 'I2AssessmentOperation.createdAtTs', source: 'TRUSTED_DB', purpose: '主动登记或停用请求的独立幂等预留在本教师数据库事务内取得创建时刻，重复操作不重建', path: 'packages/backend/src/features/teaching-content/i2-assessments/service.ts' },
+  { key: 'I2AssessmentTransport.createdAtTs', source: 'TRUSTED_DB', purpose: '共享注册库运输身份预留使用该库数据库可信时刻，身份改绑不能迁移旧运输', path: 'packages/backend/src/features/teaching-content/i2-assessments/service.ts' },
+  { key: 'I2AssessmentRevocation.observedAtTs', source: 'TRUSTED_DB', purpose: '精确发布撤销墓碑在共享注册库取得首次观察数据库时刻并独立提交，登记回滚及恢复不得抹去', path: 'packages/backend/src/features/teaching-content/i2-assessments/policy.ts' },
+] as const satisfies readonly D47AuditTimeFieldEvidence[];
+
 export const D47_AUDIT_TIME_FIELD_MATRIX = [
+  ...C31_TIME_FIELDS.map(entry => ({ key: entry.key, semantics: 'INSTANT' as const,
+    currentSource: entry.source, newWriteRisk: 'LOW' as const, migrationRisk: 'LOW' as const })),
   ...A04_TIME_FIELDS.map(entry => ({ key: entry.key, semantics: 'INSTANT' as const,
     currentSource: entry.source, newWriteRisk: entry.source === 'TRUSTED_DB' ? 'LOW' as const : 'MEDIUM' as const,
     migrationRisk: 'LOW' as const })),
@@ -218,6 +233,7 @@ export interface D47AuditTimeFieldEvidence {
 }
 
 export const D47_NEW_TIME_FIELD_EVIDENCE = [
+  ...C31_TIME_FIELDS,
   ...A04_TIME_FIELDS,
   { key: 'Lesson.feeSnapshotAtTs', source: 'MIXED', purpose: '首次完课由数据库clock_timestamp冻结单价；既有完课以createdAtTs封存缺价，导入保留原快照（teacher-import.mjs）；不是课次发生日期，后续更正不重置', path: 'packages/contracts/prisma/migrations/20261008010000_student_lesson_fee/migration.sql' },
   { key: 'Schedule.recurrenceDay', source: 'INPUT', purpose: '按重复规则物化例外所属业务日', path: 'packages/backend/src/features/scheduling-web/scheduling-web-service.ts' },

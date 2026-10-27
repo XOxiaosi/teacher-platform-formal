@@ -57,6 +57,7 @@ export async function validateReferences(runtime: ContentRuntime, tx: ContentTx,
   await tx.$queryRaw`SELECT "id" FROM "TeachingContentDocument" WHERE "id"=${payload.examId} AND "teacherId"=${teacherId} FOR SHARE`;
   const exam = await tx.teachingContentDocument.findFirst({ where: { id: payload.examId, teacherId, kind: 'exam', deletedAtTs: null } });
   if (!exam) fail(notFound('试卷不存在'));
+  requireValue(!await tx.i2AssessmentPackage.findFirst({where:{examId:exam.id,teacherId},select:{id:true}}), '外部冻结试卷暂不支持答卷和成绩录入');
   if (exam.version !== payload.examVersion) fail(versionConflict());
   payload.examSnapshot = runtime.dto(exam);
   const questions = runtime.decrypt<ContentPayload>(exam.payloadCiphertext).questions as ExamQuestion[];

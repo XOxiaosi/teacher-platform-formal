@@ -10,7 +10,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -32,7 +32,8 @@ import {
   withPostgresBinPath,
 } from '../lib/pg-utils.mjs';
 import { assertDifferentDatabases, readDumpRowCounts, databaseRowCounts, compareRowCounts } from '../lib/restore-verification.mjs';
-import { loadPrivacyAuthority, replayPrivacyAuthority, verifyAdminAuthorityUnchanged } from '../lib/restore-privacy.mjs';
+import { loadPrivacyAuthority, replayPrivacyAuthority, verifyAdminAuthorityUnchanged, verifyAccountAuthorityUnchanged } from '../lib/restore-privacy.mjs';
+import { verifyI2AuthorityUnchanged } from '../lib/restore-i2.mjs';
 
 const DEFAULT_BACKUP_ROOT = process.env.BACKUP_ROOT
   ?? (process.platform === 'win32'
@@ -115,12 +116,13 @@ function readdirManifests(dailyDir) {
 }
 
 /** sha256 校验文件；不匹配抛错。 */
-export function assertFileSha256(absolute, expectedSha) {
+export async function assertFileSha256(absolute, expectedSha) {
   if (!expectedSha) {
     throw new Error('SAFETY_BLOCK: dump 不属于任何受信 MANIFEST，禁止恢复');
   }
-  const content = readFileSync(absolute);
-  const actual = createHash('sha256').update(content).digest('hex');
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(absolute)) hash.update(chunk);
+  const actual = hash.digest('hex');
   if (actual !== expectedSha) {
     throw new Error(`SAFETY_BLOCK: sha256 不匹配（清单 ${expectedSha} vs 实际 ${actual}）`);
   }
@@ -211,7 +213,7 @@ export async function main() {
   // Before creating any database, prove the explicit current authority is reachable.
   loadPrivacyAuthority({ database, restoredUrl, target });
   const { absolute: dumpPath, fileName } = resolveDumpSource(root, from);
-  assertFileSha256(dumpPath, lookupManifestSha(root, database, fileName));
+  await assertFileSha256(dumpPath, lookupManifestSha(root, database, fileName));
   // Read the actual hashed archive, also supporting older manifests lacking counts.
   const expectedRows = await readDumpRowCounts(dumpPath);
   process.stdout.write(`quarantined restore: ${database} → ${target}\n`);
@@ -229,7 +231,10 @@ export async function main() {
     // Re-read AFTER restore; never apply a snapshot captured before a long restore.
     const authority = loadPrivacyAuthority({ database, restoredUrl, target });
     const privacy = replayPrivacyAuthority(restoredUrl, target, authority);
-    verifyAdminAuthorityUnchanged(authority, loadPrivacyAuthority({ database, restoredUrl, target }));
+    const latestAuthority = loadPrivacyAuthority({ database, restoredUrl, target });
+    verifyAccountAuthorityUnchanged(authority, latestAuthority);
+    verifyAdminAuthorityUnchanged(authority, latestAuthority);
+    verifyI2AuthorityUnchanged(authority, latestAuthority);
     quarantineDatabase(maintenanceUrl, target);
     process.stdout.write(JSON.stringify({ tool: 'db-restore', mode: 'quarantined', database, target,
       rowMatch: true, verification: 'hashed-dump-row-counts-before-privacy', ...privacy,

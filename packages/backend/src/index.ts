@@ -5,6 +5,8 @@ import { createHealthRouter } from './app/routes/health.routes.js';
 import { createAuthRouter } from './app/routes/auth.routes.js';
 import { createCoreRouter } from './app/routes/core.routes.js';
 import { createCoreRouteDependencies } from './app/composition/core-route-dependencies.js';
+import { createPlatformI2Service } from './app/composition/i2-assessments-assembly.js';
+import { createI2TransportRouter } from './app/routes/i2-assessments.routes.js';
 import type { CoreRouteDependencies } from './app/composition/types.js';
 import type { MediaAssetRetentionWorker } from './features/media/index.js';
 import type { TeachingTaskRuntimeWorker } from './app/teaching-runtime/teaching-task-runtime-worker.js';
@@ -225,6 +227,8 @@ export function createApp(client: PrismaClient = prisma, options?: CreateAppOpti
   // Default remains same-host nginx. Containers must name the exact proxy CIDR;
   // never enable trust-all or hop-count trust for forwarded IP/HTTPS headers.
   app.set('trust proxy', trustedProxyCidrs);
+  const i2 = createPlatformI2Service(client, client, router ? pool : undefined);
+  if (i2) app.use('/api/v1/i2', createI2TransportRouter(i2.service, i2.config.serviceToken, i2.config.python));
   app.use('/api/v1/teaching-content', express.json({ limit: '1mb' }));
   app.use(express.json());
   app.use(createRequestIdMiddleware());

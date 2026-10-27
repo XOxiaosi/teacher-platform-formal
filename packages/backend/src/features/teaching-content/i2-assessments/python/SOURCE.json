@@ -1,0 +1,47 @@
+{
+  "source": "D:/xiaosi/题库软件",
+  "sourceCommit": "cf635a5b8b365e5610e61254604fbb813ec548c9",
+  "acceptedImplementation": "ba5f5977d4c74d29abfde7b8564fbb04abc87cbc",
+  "purpose": "Internal authorized pinned verifier reuse; no runtime cross-repository dependency",
+  "license": "Internal user-authorized source; upstream I1 provenance retained in vendor/qb_i1/SOURCE.json",
+  "modifications": "validator/i2.py only: MemoryError/OSError/ImportError exit3 infrastructure unknown; original sha256 recorded per file, current adapted hash recorded as vendoredSha256. Node adapter invokes pinned canonical/validator with dependency preflight",
+  "files": [
+    {
+      "path": "validator/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "validator/cli.py",
+      "sha256": "83c0e81c9ee6bd40a685ba99123e98f6cb09e4c47e8937a209a90d1f548bb948"
+    },
+    {
+      "path": "validator/i2.py",
+      "sha256": "f6ec56575de8819038f4bbde3d3469e4490409a8e13f34da705e5f7245b7bdc9",
+      "vendoredSha256": "9bbbf4c38397935aff3a4f27f7e9c0d55771ad67c0ed02716dbc410802475ac4"
+    },
+    {
+      "path": "validator/requirements.lock",
+      "sha256": "ef652c44e791dafbcc09af929e72ae31ad3ae3d7544ff74cb678bcc47ce2dc9c"
+    },
+    {
+      "path": "vendor/qb_i1/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "vendor/qb_i1/equations.py",
+      "sha256": "e0f12e13b563fd0f580a5f115bb40561e64ad44520571e6249059981cf470a3d"
+    },
+    {
+      "path": "vendor/qb_i1/publications.py",
+      "sha256": "c7c55ebd9cb71d11b8879f26f568971f9f6783f1ab3fdd06febcaf3b49548a79"
+    },
+    {
+      "path": "vendor/qb_i1/standard_document.py",
+      "sha256": "553bf520b802142422d6ca21455db82cdd375da2b210722ee55897393249330f"
+    },
+    {
+      "path": "vendor/qb_i1/standard_figures.py",
+      "sha256": "22f02bc05d3b600fb7125e71349d0c47979484edd948129b14b249181244d663"
+    }
+  ]
+}

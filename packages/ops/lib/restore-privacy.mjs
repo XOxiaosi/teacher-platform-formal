@@ -9,10 +9,12 @@ import { databaseNameFromUrl, psqlEnvironment, runRequired, withPostgresBinPath,
 import { assertDifferentDatabases } from './restore-verification.mjs';
 import { DERIVED_AUTHORITY_COLUMNS, DERIVED_REPLAY_TABLES, derivedPrivacyReplaySql } from './restore-derived-privacy.mjs';
 import { CONTENT_RESTORE_AUTHORITY_COLUMNS, CONTENT_RESTORE_TABLES, teachingContentPrivacyReplaySql } from './restore-teaching-content.mjs';
+import { I2_RESTORE_AUTHORITY_COLUMNS, I2_RESTORE_TABLES, i2PrivacyReplaySql } from './restore-i2.mjs';
 
 const AUTHORITY_TABLES = {
   ...DERIVED_AUTHORITY_COLUMNS,
   ...CONTENT_RESTORE_AUTHORITY_COLUMNS,
+  ...I2_RESTORE_AUTHORITY_COLUMNS,
   CaptureEvent: '"id", "teacherId", "redactedAtTs", ("rawText" IS NULL) AS "empty"',
   CaptureDeletionReceipt: '"id", "teacherId", "eventId"',
   CaptureCandidate: '"id", "teacherId", "eventId", "redactedAtTs", "reviewStatus", "revision"',
@@ -53,7 +55,9 @@ export function loadPrivacyAuthority({ database, restoredUrl, target, environmen
     SELECT jsonb_build_object('inRecovery', pg_is_in_recovery(), 'accounts',
       (SELECT COALESCE(json_agg(t), '[]'::json) FROM (SELECT "id", "status", "databaseName" FROM "TeacherRegistry") t),
       'admins',(SELECT COALESCE(json_agg(t), '[]'::json) FROM
-        (SELECT id,email,status,role,"tokenVersion",md5("passwordHash") AS "credentialFingerprint" FROM "AdminAccount") t)); COMMIT;`);
+        (SELECT id,email,status,role,"tokenVersion",md5("passwordHash") AS "credentialFingerprint" FROM "AdminAccount") t),
+      'I2AssessmentTransport',(SELECT COALESCE(json_agg(t),'[]'::json) FROM "I2AssessmentTransport" t),
+      'I2AssessmentRevocation',(SELECT COALESCE(json_agg(t),'[]'::json) FROM "I2AssessmentRevocation" t)); COMMIT;`);
   const pairs = Object.entries(AUTHORITY_TABLES).map(([table, columns]) =>
     `${quoteLiteral(table)}, (SELECT COALESCE(json_agg(t), '[]'::json) FROM (SELECT ${columns} FROM ${quoteIdentifier(table)}) t)`);
   const data = jsonQuery(url, database, `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
@@ -62,7 +66,9 @@ export function loadPrivacyAuthority({ database, restoredUrl, target, environmen
   if (!Array.isArray(registry.accounts) || !Array.isArray(registry.admins) || Object.keys(AUTHORITY_TABLES).some(table => !Array.isArray(data[table]))) {
     throw new Error('SAFETY_BLOCK: 权威删除/身份信息不完整');
   }
-  return { version: 1, database, accounts: registry.accounts, admins: registry.admins, ...data };
+  if (!Array.isArray(registry.I2AssessmentTransport) || !Array.isArray(registry.I2AssessmentRevocation)) throw new Error('SAFETY_BLOCK: 缺少当前I2传输/撤销权威信息');
+  return { version: 1, database, accounts: registry.accounts, admins: registry.admins, ...data,
+    I2AssessmentTransport: registry.I2AssessmentTransport, I2AssessmentRevocation: registry.I2AssessmentRevocation };
 }
 
 // Only these tables have replay rules below. Any other owner-bearing table with
@@ -71,6 +77,8 @@ export function loadPrivacyAuthority({ database, restoredUrl, target, environmen
 const REPLAY_SAFE_TABLES = [
   ...DERIVED_REPLAY_TABLES,
   ...CONTENT_RESTORE_TABLES,
+  ...I2_RESTORE_TABLES,
+  'I2AssessmentTransport', 'I2AssessmentRevocation',
   'CaptureEvent', 'CaptureTask', 'CaptureCandidate', 'CaptureDeletionReceipt',
   'StudentSourceRecord', 'StudentRecord', 'StudentRecordDeletionReceipt', 'AssessmentDetail', 'CommunicationDetail',
   'Conversation', 'ConversationTurn', 'Student', 'SessionStore', 'ChannelIdentity', 'AiBudgetReservation', 'MediaAsset',
@@ -78,10 +86,12 @@ const REPLAY_SAFE_TABLES = [
 const SHARED_OWNER_TABLES = [
   'SessionStore', 'UserRequirement', 'UserRequirementReply', 'ProviderConfig', 'ProviderUsage',
   'ChannelIdentity', 'ChannelMessage', 'ChannelConversation', 'AiBudgetReservation',
+  'I2AssessmentTransport', 'I2AssessmentRevocation',
 ];
 
 export function replayPrivacyAuthority(restoredUrl, target, authority) {
   if (authority?.version !== 1 || !Array.isArray(authority.accounts) || !Array.isArray(authority.admins)) throw new Error('SAFETY_BLOCK: 缺少完整当前隐私权威信息');
+  if (![...I2_RESTORE_TABLES,'I2AssessmentTransport','I2AssessmentRevocation'].every(table => Array.isArray(authority[table]))) throw new Error('SAFETY_BLOCK: 缺少当前I2传输/撤销/资料权威信息');
   const json = quoteLiteral(JSON.stringify(authority));
   const sql = `SET standard_conforming_strings = on; BEGIN;
     SET LOCAL search_path = public, pg_catalog;
@@ -212,6 +222,7 @@ export function replayPrivacyAuthority(restoredUrl, target, authority) {
     END $derived$;
     ${derivedPrivacyReplaySql()}
     ${teachingContentPrivacyReplaySql()}
+    ${i2PrivacyReplaySql()}
     UPDATE "MediaAsset" r SET "orphanStatus"='redacted', "orphanMarkedAtTs"=COALESCE("orphanMarkedAtTs",clock_timestamp()),
       "originalPath"='', "originalRetentionStatus"='deleting', "originalDeletedAtTs"=NULL,
       "sourceEntityType"=NULL, "sourceEntityId"=NULL, "duplicateOf"=NULL,
@@ -301,4 +312,15 @@ export function verifyAdminAuthorityUnchanged(before, after) {
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'en')));
   };
   if (normalize(before) !== normalize(after)) throw new Error('SAFETY_BLOCK: 恢复期间管理员身份已变化，目标保持隔离，请重新恢复');
+}
+
+/** Account deletion, disabling and database reassignment during replay must not
+ * be rolled back by a previously captured restore snapshot. */
+export function verifyAccountAuthorityUnchanged(before, after) {
+  const normalize=authority=>{
+    if(!Array.isArray(authority?.accounts))throw new Error('SAFETY_BLOCK: 缺少当前教师账号权威信息');
+    return JSON.stringify(authority.accounts.map(row=>[row.id,row.status,row.databaseName])
+      .sort((a,b)=>String(a[0]).localeCompare(String(b[0]),'en')));
+  };
+  if(normalize(before)!==normalize(after))throw new Error('SAFETY_BLOCK: 恢复期间教师账号身份已变化，目标保持隔离，请重新恢复');
 }

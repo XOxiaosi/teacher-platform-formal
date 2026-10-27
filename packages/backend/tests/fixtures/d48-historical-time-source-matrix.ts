@@ -28,6 +28,15 @@ export interface D48HistoricalTimeSourceEntry {
 }
 
 export const D48_HISTORICAL_TIME_SOURCE_MATRIX: readonly D48HistoricalTimeSourceEntry[] = [
+  // C3-1 tables were introduced on 2026-10-27, after the frozen D48
+  // historical snapshot; this does not claim a current production row count.
+  { key: 'I2AssessmentPackage.receivedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'I2AssessmentPackage.registeredAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'I2AssessmentPackage.updatedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'I2AssessmentAttempt.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'I2AssessmentOperation.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'I2AssessmentTransport.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'I2AssessmentRevocation.observedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
   // A04 fields were introduced by 20261002 migrations, after the frozen D48
   // historical snapshot. No historical value exists to convert for these fields.
   { key: 'ChannelMessage.processingStartedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },

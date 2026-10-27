@@ -5,6 +5,7 @@ import { err, internalError, notFound, ok, validationError, versionConflict, typ
 import { createFieldCipherFromEnv } from '../../shared/field-encryption/index.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import type { ContentDocument, ContentPayload, ContentServiceOptions } from './types.js';
+import { assertI2ContentReadable } from './i2-assessments/content-policy.js';
 
 export type ContentTx = Prisma.TransactionClient;
 export class ContentFault extends Error { constructor(readonly detail: CommonError) { super(detail.message); } }
@@ -61,6 +62,7 @@ export function createContentRuntime(options: ContentServiceOptions) {
           if (replay && typeof replay === 'object' && 'kind' in replay && 'id' in replay) {
             const documentOwner = 'teacherId' in replay && typeof replay.teacherId === 'string' ? replay.teacherId : teacherId;
             const current = await tx.teachingContentDocument.findFirst({ where: { id: String(replay.id), teacherId: documentOwner } });
+            if (current) await assertI2ContentReadable(runtimeApi, tx, current);
             if (!current || (current.deletedAtTs && (await now(tx)).getTime() - current.deletedAtTs.getTime() >= 86400000)) fail(notFound('该内容已清理，旧请求不能重新创建'));
             if (current.deletedAtTs && 'deletedAt' in replay && replay.deletedAt === null) fail({ ...versionConflict(), message: '该内容已在回收区，请先恢复后再上传或编辑' });
             if (current.studentId && !await tx.student.findFirst({ where: { id: current.studentId, teacherId: current.teacherId } })) fail(notFound('关联学生已删除，旧请求不能恢复内容'));
@@ -84,6 +86,7 @@ export function createContentRuntime(options: ContentServiceOptions) {
     await tx.$queryRaw`SELECT "id" FROM "TeachingContentDocument" WHERE "id"=${id} AND "teacherId"=${teacherId} FOR UPDATE`;
     const row = await tx.teachingContentDocument.findFirst({ where: { id, teacherId } });
     if (!row) fail(notFound('教学内容不存在'));
+    if (await tx.i2AssessmentPackage.findFirst({ where:{examId:row.id,teacherId:row.teacherId},select:{id:true} })) fail(validationError('该试卷来自固定外部版本，只能通过独立停用入口管理'));
     if (row.version !== expectedVersion) fail(versionConflict());
     return row;
   }
@@ -117,6 +120,7 @@ export function createContentRuntime(options: ContentServiceOptions) {
   async function mutateIn<T>(db: PrismaClient, teacherId: string, requestId: string, input: unknown, operation: (tx: ContentTx, now: Date) => Promise<T>) {
     return mutate(teacherId, requestId, input, operation, db);
   }
-  return { ...options, encrypt, decrypt, dto, read, mutate, mutateIn, lock, snapshot, now, registry, ownerClient };
+  const runtimeApi = { ...options, encrypt, decrypt, dto, read, mutate, mutateIn, lock, snapshot, now, registry, ownerClient };
+  return runtimeApi;
 }
 export type ContentRuntime = ReturnType<typeof createContentRuntime>;

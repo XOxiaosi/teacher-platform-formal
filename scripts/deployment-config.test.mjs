@@ -10,6 +10,17 @@ import { runtimeGraph, stageRuntime } from './stage-dsh-runtime.mjs';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 
+test('I2 backup recovery has a bounded one-GiB import route through every nginx layer', () => {
+  for (const file of ['deploy/nginx.conf', 'deploy/nginx.public.conf', 'deploy/nginx.edge.conf']) {
+    const block = read(file).match(/location = \/api\/v1\/privacy\/import\/preview \{([^}]+)\}/u)?.[1];
+    assert.ok(block, file);
+    assert.match(block, /client_max_body_size 1g;/u, file);
+    assert.match(block, /proxy_request_buffering off;/u, file);
+    assert.match(block, /proxy_read_timeout 3600s;/u, file);
+    assert.match(read(file), /client_max_body_size 25m;/u, 'Other endpoints retain their existing limit');
+  }
+});
+
 test('deployment builds both production apps and runs the API behind TLS nginx', () => {
   const compose = read('compose.yaml');
   const dockerfile = read('deploy/Dockerfile');

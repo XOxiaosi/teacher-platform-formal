@@ -34,6 +34,8 @@ export const READABLE_JSON_FIELDS = Object.freeze({
   TeachingContentDocument: ['payloadCiphertext'], TeachingContentVersion: ['snapshotCiphertext'],
   TeachingContentOriginal: ['contentCiphertext','recognitionCiphertext'], TeachingContentReceipt: ['resultCiphertext'],
   TeacherWorkspacePreference: ['teachingPreferences'],
+  I2AssessmentPackage: ['envelopeCiphertext','packageCiphertext','receiveReceiptCiphertext','registrationReceiptCiphertext'],
+  I2AssessmentAttempt: ['receiptCiphertext'], I2AssessmentOperation: ['resultCiphertext'],
 });
 
 function safety(message) { throw new Error(`SAFETY_BLOCK: ${message}`); }
@@ -122,7 +124,7 @@ function mediaDecrypt(data, key) {
   } catch { safety('媒体文件解密失败'); }
 }
 
-function decryptReadableMediaPart(data, row, keys) {
+export function decryptReadableMediaPart(data, row, keys) {
   if (!row || typeof row !== 'object') safety('媒体元数据无效');
   if (!Buffer.isBuffer(data)) safety('媒体内容类型无效');
   if (row.encryptionVersion != null && row.encryptionVersion !== 'aes-256-gcm') safety('不支持的媒体加密版本');

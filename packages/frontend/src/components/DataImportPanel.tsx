@@ -10,7 +10,7 @@ export function DataImportPanel({ onImported }: { onImported?: () => Promise<voi
   async function inspect(file: File | undefined) {
     setPreview(null); setMessage(''); setDone(false);
     if (!file) return;
-    if (file.size > 100 * 1024 * 1024) { setMessage('请选择不超过 100 MB 的数据包。'); return; }
+    if (file.size > 1024 * 1024 * 1024) { setMessage('请选择不超过 1 GiB 的数据包。'); return; }
     setBusy(true);
     try { setPreview(await previewImport(file)); }
     catch (error) { setMessage(error instanceof Error ? error.message : '数据包检查失败'); }
@@ -28,8 +28,8 @@ export function DataImportPanel({ onImported }: { onImported?: () => Promise<voi
   }
   return <Card className="white-card settings-form"><CardContent><section className="data-import-panel" aria-label="恢复数据包">
     <h2>导入数据包</h2>
-    <p>将本平台导出的可读 ZIP 数据包恢复到空工作台，用于恢复或迁移。先检查内容，再由你确认导入。</p>
-    <label>选择数据包（最大 100 MB）<input type="file" accept=".zip,application/zip" disabled={busy} onChange={event => { void inspect(event.target.files?.[0]); event.target.value = ''; }} /></label>
+    <p>将本平台导出的可读或加密 ZIP 数据包恢复到空工作台。加密包需要服务器具备原密钥，并对当前账号和这份包授权；先检查内容，再由你确认导入。</p>
+    <label>选择数据包（最大 1 GiB）<input type="file" accept=".zip,application/zip" disabled={busy} onChange={event => { void inspect(event.target.files?.[0]); event.target.value = ''; }} /></label>
     {busy && <p role="status">正在处理，请保持页面打开…</p>}
     {preview && !done && <div className="data-import-preview">
       <p>导出时间：{new Date(preview.summary.exportedAt).toLocaleString('zh-CN')}</p>

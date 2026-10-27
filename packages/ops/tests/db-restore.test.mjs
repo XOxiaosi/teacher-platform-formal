@@ -76,9 +76,9 @@ test('assertFileSha256：匹配通过；不匹配拒绝', async () => {
   await writeFile(file, Buffer.from('content'));
   const { createHash } = await import('node:crypto');
   const sha = createHash('sha256').update('content').digest('hex');
-  assertFileSha256(file, sha); // 通过
-  assert.throws(() => assertFileSha256(file, 'f'.repeat(64)), /SAFETY_BLOCK/);
-  assert.throws(() => assertFileSha256(file, undefined), /SAFETY_BLOCK.*MANIFEST/i);
+  await assertFileSha256(file, sha); // 通过
+  await assert.rejects(() => assertFileSha256(file, 'f'.repeat(64)), /SAFETY_BLOCK/);
+  await assert.rejects(() => assertFileSha256(file, undefined), /SAFETY_BLOCK.*MANIFEST/i);
 });
 
 test('lookupManifestSha：从 MANIFEST 找到对应库的 sha256', async () => {

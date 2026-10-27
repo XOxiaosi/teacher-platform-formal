@@ -1,0 +1,63 @@
+// I2 uses the same tenant database and field cipher as teaching content. The
+// complete validated package (including resource bytes) is one atomic SQL blob.
+model I2AssessmentPackage {
+  id String @id @default(uuid())
+  teacherId String
+  identityKey String
+  payloadDigest String
+  envelopeCiphertext String
+  packageCiphertext String
+  receiveReceiptCiphertext String
+  registrationReceiptCiphertext String?
+  examId String? @unique
+  documentVersion Int?
+  state String @default("pending")
+  controlState String @default("active")
+  accessState String @default("unknown")
+  receivedAtTs DateTime @default(now()) @db.Timestamptz(3)
+  registeredAtTs DateTime? @db.Timestamptz(3)
+  updatedAtTs DateTime @updatedAt @db.Timestamptz(3)
+  @@unique([teacherId, identityKey])
+  @@index([teacherId, state])
+}
+
+model I2AssessmentAttempt {
+  id String @id @default(uuid())
+  teacherId String
+  attemptKey String
+  fingerprint String
+  packageId String?
+  receiptCiphertext String
+  createdAtTs DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([teacherId, attemptKey])
+}
+
+model I2AssessmentOperation {
+  id String @id @default(uuid())
+  teacherId String
+  requestId String
+  fingerprint String
+  packageId String
+  resultCiphertext String
+  createdAtTs DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([teacherId, requestId])
+}
+
+// Global registry pins a transport even if trusted mapping configuration changes.
+// A reservation is not a received fact; only the owning tenant's receipt is one.
+model I2AssessmentTransport {
+  id String @id @default(uuid())
+  teacherId String
+  attemptKey String @unique
+  fingerprint String
+  createdAtTs DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model I2AssessmentRevocation {
+  id String @id @default(uuid())
+  teacherId String
+  publicationKey String
+  identityFingerprint String
+  observedAtTs DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([teacherId, publicationKey, identityFingerprint])
+}

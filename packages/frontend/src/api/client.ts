@@ -72,6 +72,7 @@ export async function apiUploadBinary<T>(path: string, file: Blob, headers: Reco
     const response = await fetch(`${API_BASE}${path}`, { method: 'POST', credentials: 'include',
       headers: { ...headers, 'content-type': 'application/octet-stream' }, body: file, signal });
     if (response.status === 401) sessionExpiredHandler?.();
+    if (response.status === 413) throw new ApiError({ code: 'VALIDATION_ERROR', message: '文件超过当前入口允许的大小，请缩小后重试。' }, 413);
     const payload = await response.json().catch(() => null) as ApiResponse<T> | null;
     if (!payload || typeof payload.ok !== 'boolean') throw new ApiError({ code: 'INTERNAL_ERROR', message: '尚未取得上传回执，请保留文件并重试。' }, response.status);
     if (!payload.ok) throw new ApiError(payload.error, response.status);

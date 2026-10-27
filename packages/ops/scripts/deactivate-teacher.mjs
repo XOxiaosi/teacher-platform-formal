@@ -24,11 +24,12 @@
  * - --cleanup-media 必须先备份留证成功才物理删除媒体目录（与备份留证纪律一致）。
  */
 
-import { appendFile, mkdir, rm, stat } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, rm, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
   assertSafeBaseUrl,
@@ -39,18 +40,24 @@ import {
   databaseNameFromUrl,
   loadDatabaseUrl,
   projectRoot,
-  psqlEnvironment,
   psqlMaintenance,
   psqlQuery,
   quoteIdentifier,
   quoteLiteral,
   run,
   withDatabase,
-  withPostgresBinPath,
 } from '../lib/pg-utils.mjs';
 import { dumpOneDatabase, buildDumpFileName } from './db-backup.mjs';
 
 const SHARED_DB = SHARED_DB_NAME;
+async function privateEvidenceDirectory(rootDir) {
+  await mkdir(rootDir,{recursive:true,mode:0o700});
+  if(!(await lstat(rootDir)).isDirectory())throw new Error('SAFETY_BLOCK: 注销留证根目录必须为真实目录');
+  await chmod(rootDir,0o700);
+}
+export function teacherDatabaseExists(sourceUrl,databaseName) {
+  return psqlMaintenance(withDatabase(sourceUrl,'postgres'),`SELECT 1 FROM pg_database WHERE datname=${quoteLiteral(databaseName)}`).length>0;
+}
 /** 注销留证根目录：调用时求值（BACKUP_ROOT env 可被测试注入）。 */
 export function deactivatedRoot() {
   return process.env.BACKUP_ROOT
@@ -89,18 +96,22 @@ export async function cleanupMediaEvidence(mediaRoot, teacherId, deactivatedRoot
     return { skipped: true, reason: 'no-media-dir', tarFile: null, sha256: null };
   }
 
-  await mkdir(deactivatedRoot, { recursive: true });
+  await privateEvidenceDirectory(deactivatedRoot);
   const now = new Date();
   const pad = (n, w = 2) => String(n).padStart(w, '0');
   const stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}`;
-  const tarFile = `media-${teacherId}-${stamp}.tar`;
+  const tarFile = `media-${teacherId}-${stamp}-${randomBytes(4).toString('hex')}.tar`;
   const tarAbsolute = resolve(deactivatedRoot, tarFile);
+  const privateTar=await open(tarAbsolute,'wx',0o600);
+  await privateTar.close();
+  await chmod(tarAbsolute,0o600);
 
   // 打包（bsdtar/GNU tar 通用；-C 指定父目录，只打包 teacherId 子目录）
   const result = run('tar', ['-cf', tarAbsolute, '-C', resolve(mediaRoot, 'media'), teacherId], {});
   if (result.error || result.status !== 0) {
     throw new Error(`媒体留证打包失败: ${result.error?.message ?? result.stderr?.trim() ?? 'tar failed'}`);
   }
+  await chmod(tarAbsolute,0o600);
 
   // sha256 校验
   const fileStat = await stat(tarAbsolute);
@@ -163,8 +174,9 @@ export function preflight(sourceUrl, databaseName, teacherId) {
   // 独立库里的业务前置检查（共享库模式跳过——业务表在共享库但按教师过滤查询同样可行）
   let pendingActions = 0;
   let runningExecutions = 0;
-  try {
-    const env = withPostgresBinPath(psqlEnvironment(sourceUrl, databaseName));
+  // Only positive catalog evidence of absence permits skipping these checks.
+  // Permissions, missing tables and transient failures on an existing DB abort.
+  if(teacherDatabaseExists(sourceUrl,databaseName)) {
     const pendingSql = `SELECT COUNT(*) FROM "PendingAction" WHERE "teacherId" = ${quoteLiteral(teacherId)} AND "status" IN ('pending','executing')`;
     const pending = psqlQuery(sourceUrl, databaseName, pendingSql);
     pendingActions = Number(pending[0] ?? 0);
@@ -172,8 +184,6 @@ export function preflight(sourceUrl, databaseName, teacherId) {
     const runningSql = `SELECT COUNT(*) FROM "AgentExecution" WHERE "teacherId" = ${quoteLiteral(teacherId)} AND "status" = 'running'`;
     const running = psqlQuery(sourceUrl, databaseName, runningSql);
     runningExecutions = Number(running[0] ?? 0);
-  } catch {
-    // 库不存在（未建库/已删）：业务前置检查无意义，视为 0
   }
 
   return { activeSessions, pendingActions, runningExecutions, unresolvedBudgetReservations };
@@ -181,19 +191,22 @@ export function preflight(sourceUrl, databaseName, teacherId) {
 
 /** 备份留证：dump 教师独立库（非共享库）+ 共享库 → BACKUP_ROOT/deactivated/。返回 { teacherDump, sharedDump }。 */
 export async function backupEvidence(sourceUrl, databaseName, rootDir) {
-  await mkdir(rootDir, { recursive: true });
+  await privateEvidenceDirectory(rootDir);
   const now = new Date();
-  const result = { teacherDump: null, sharedDump: null };
+  const result = { teacherDump: null, sharedDump: null,teacherDatabaseMissing:false };
+  const uniqueName=name=>name.replace(/\.dump$/,`-${randomBytes(4).toString('hex')}.dump`);
 
   if (databaseName !== SHARED_DB) {
-    const fileName = buildDumpFileName(databaseName, now);
-    const absolute = resolve(rootDir, fileName);
-    const entry = await dumpOneDatabase(sourceUrl, databaseName, `deactivate-${now.toISOString()}`, absolute);
-    if (entry.status !== 'ok') throw new Error(`备份留证失败（${databaseName}）: ${entry.error ?? 'unknown'}`);
-    result.teacherDump = fileName;
+    if(teacherDatabaseExists(sourceUrl,databaseName)) {
+      const fileName = uniqueName(buildDumpFileName(databaseName, now));
+      const absolute = resolve(rootDir, fileName);
+      const entry = await dumpOneDatabase(sourceUrl, databaseName, `deactivate-${now.toISOString()}`, absolute);
+      if (entry.status !== 'ok') throw new Error(`备份留证失败（${databaseName}）: ${entry.error ?? 'unknown'}`);
+      result.teacherDump = fileName;
+    } else result.teacherDatabaseMissing=true;
   }
 
-  const sharedFile = buildDumpFileName(SHARED_DB, now);
+  const sharedFile = uniqueName(buildDumpFileName(SHARED_DB, now));
   const sharedAbsolute = resolve(rootDir, sharedFile);
   const sharedEntry = await dumpOneDatabase(sourceUrl, SHARED_DB, `deactivate-${now.toISOString()}`, sharedAbsolute);
   if (sharedEntry.status !== 'ok') throw new Error(`备份留证失败（${SHARED_DB}）: ${sharedEntry.error ?? 'unknown'}`);
@@ -204,10 +217,61 @@ export async function backupEvidence(sourceUrl, databaseName, rootDir) {
 
 /** 注销登记簿：追加 JSON 行（t37 §4 备份残留合规缓解）。 */
 export async function appendRegistryLog(rootDir, entry) {
-  await mkdir(rootDir, { recursive: true });
+  await privateEvidenceDirectory(rootDir);
   const logPath = resolve(rootDir, 'registry.log');
-  await appendFile(logPath, `${JSON.stringify({ tool: 'deactivate-teacher', ...entry })}\n`, 'utf8');
+  if(existsSync(logPath)&&!(await lstat(logPath)).isFile())throw new Error('SAFETY_BLOCK: 注销登记簿必须为普通文件');
+  const log=await open(logPath,'a+',0o600);
+  try {
+    await log.chmod(0o600);
+    // A crashed append can leave an incomplete final line. Preserve all complete
+    // fsynced facts and discard only that tail before appending the next fact.
+    const {size}=await log.stat();
+    if(size){
+      const end=Buffer.alloc(1);await log.read(end,0,1,size-1);
+      if(end[0]!==10){
+        let position=size,boundary=0;
+        while(position>0){
+          const length=Math.min(65536,position);position-=length;
+          const buffer=Buffer.alloc(length);await log.read(buffer,0,length,position);
+          const newline=buffer.lastIndexOf(10);
+          if(newline>=0){boundary=position+newline+1;break;}
+        }
+        // Windows append handles do not grant ftruncate rights. Use a separate
+        // read/write handle for tail repair and retain O_APPEND for log writes.
+        const repair=await open(logPath,'r+');
+        try{await repair.truncate(boundary);await repair.sync();}finally{await repair.close();}
+      }
+    }
+    await log.appendFile(`${JSON.stringify({ tool: 'deactivate-teacher', ...entry })}\n`,'utf8');
+    await log.sync();
+  } finally {await log.close();}
   return logPath;
+}
+
+async function evidenceDigest(rootDir,fileName) {
+  if(typeof fileName!=='string'||basename(fileName)!==fileName||!fileName.endsWith('.dump'))throw new Error('SAFETY_BLOCK: 注销留证文件名无效');
+  const file=resolve(rootDir,fileName);
+  if(!(await lstat(file)).isFile())throw new Error('SAFETY_BLOCK: 注销留证必须为普通文件');
+  await chmod(file,0o600);
+  return sha256File(file);
+}
+
+/** Durable prepared evidence survives a crash immediately after DROP. */
+export async function readPreparedEvidence(rootDir,teacherId,databaseName) {
+  const path=resolve(rootDir,'registry.log');if(!existsSync(path))return null;
+  if(!(await lstat(path)).isFile())throw new Error('SAFETY_BLOCK: 注销登记簿必须为普通文件');
+  let latest=null,incomplete=false;
+  for await(const line of createInterface({input:createReadStream(path),crlfDelay:Infinity})) {
+    if(!line.trim())continue;
+    let entry;try{entry=JSON.parse(line);}catch{incomplete=true;continue;}
+    if(incomplete)throw new Error('SAFETY_BLOCK: 注销登记簿中部存在损坏记录');
+    if(entry.action==='deactivation-prepared'&&entry.teacherId===teacherId&&entry.databaseName===databaseName)latest=entry;
+  }
+  if(!latest)return null;
+  for(const field of ['teacherDump','sharedDump']) {
+    if(await evidenceDigest(rootDir,latest[field])!==latest[`${field}Sha256`])throw new Error('SAFETY_BLOCK: 原注销留证摘要不匹配，禁止无证据继续');
+  }
+  return latest;
 }
 
 /** 删除独立教师库：terminate 连接后 DROP（共享库禁删；库名过 assertSafeTeacherDatabaseName）。 */
@@ -250,6 +314,11 @@ export function deleteTeacherRecord(sourceUrl, teacherId) {
   const owner = quoteLiteral(teacherId);
   const result = psqlQuery(sourceUrl, SHARED_DB, `BEGIN;
     ${budgetDeletionGuardSql(teacherId)}
+    DELETE FROM "I2AssessmentOperation" WHERE "teacherId"=${owner};
+    DELETE FROM "I2AssessmentAttempt" WHERE "teacherId"=${owner};
+    DELETE FROM "I2AssessmentPackage" WHERE "teacherId"=${owner};
+    DELETE FROM "I2AssessmentTransport" WHERE "teacherId"=${owner};
+    DELETE FROM "I2AssessmentRevocation" WHERE "teacherId"=${owner};
     DELETE FROM "TeachingContentGrant" WHERE "ownerTeacherId"=${owner} OR "collaboratorTeacherId"=${owner};
     DELETE FROM "TeachingContentReceipt" WHERE "teacherId"=${owner};
     DELETE FROM "TeachingContentDocument" WHERE "teacherId"=${owner};
@@ -291,6 +360,11 @@ export async function main() {
   }
   const account = JSON.parse(accountRows[0]);
   const databaseName = account.databaseName ?? SHARED_DB;
+  let previousEvidence=null;
+  if(databaseName!==SHARED_DB&&!teacherDatabaseExists(sourceUrl,databaseName)) {
+    if(account.status==='deactivating')previousEvidence=await readPreparedEvidence(rootDir,args.teacherId,databaseName);
+    if(!previousEvidence)throw new Error('SAFETY_BLOCK: 教师库缺失且无完整注销续作留证，禁止继续删除账号');
+  }
 
   // 1. 前置检查
   const pre = preflight(sourceUrl, databaseName, args.teacherId);
@@ -318,7 +392,12 @@ export async function main() {
   }
 
   // 2. 备份留证
-  const { teacherDump, sharedDump } = await backupEvidence(sourceUrl, databaseName, rootDir);
+  const evidence=await backupEvidence(sourceUrl,databaseName,rootDir);
+  if(evidence.teacherDatabaseMissing&&!previousEvidence)throw new Error('SAFETY_BLOCK: 备份期间教师库消失，缺少原注销留证');
+  const teacherDump=evidence.teacherDump??previousEvidence?.teacherDump??null,sharedDump=evidence.sharedDump;
+  await appendRegistryLog(rootDir,{ts:new Date().toISOString(),teacherId:args.teacherId,databaseName,action:'deactivation-prepared',
+    teacherDump,sharedDump,teacherDumpSha256:teacherDump?await evidenceDigest(rootDir,teacherDump):null,
+    sharedDumpSha256:await evidenceDigest(rootDir,sharedDump)});
   process.stdout.write(`backup evidence: teacher=${teacherDump ?? '(skipped)'} shared=${sharedDump}\n`);
 
   // Serialize with reserve: an earlier hold blocks freezing; later reserves see deactivating.

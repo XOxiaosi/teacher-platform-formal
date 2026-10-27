@@ -13,6 +13,7 @@ const ORDER = [
   'StudentSourceRecord', 'StudentRecord', 'StudentRecordDeletionReceipt', 'AssessmentDetail', 'CommunicationDetail',
   'ParentFeedback', 'FeedbackDraftTask', 'FeedbackDraftAttempt', 'FeedbackContextSnapshot', 'FeedbackEvidence',
   'TeachingContentDocument', 'TeachingContentVersion', 'TeachingContentOriginal', 'TeachingContentReceipt',
+  'I2AssessmentPackage', 'I2AssessmentAttempt', 'I2AssessmentOperation',
 ];
 const SECRET = new Set(['passwordHash', 'tokenHash', 'apiKeyEnc', 'claimToken', 'leaseToken', 'submissionKey', 'submissionFingerprint', 'requestKey', 'actorEmail']);
 export function syntheticRow(modelName, teacher) {
@@ -42,6 +43,8 @@ export function syntheticRow(modelName, teacher) {
     row.originalDeletedAtTs = null;
   }
   if (modelName === 'ProviderConfig') row.baseUrl = 'https://synthetic.invalid/v1';
+  if (modelName === 'I2AssessmentPackage') { row.examId = null; row.documentVersion = null; }
+  if (['I2AssessmentAttempt','I2AssessmentOperation'].includes(modelName)) row.packageId = modelId('I2AssessmentPackage', teacher);
   if (modelName === 'CaptureCandidate') row.confirmedRecordId = modelId('StudentRecord', teacher);
   if (modelName === 'PendingAction') {
     // A13 automatic-only proposals belong to one task/execution and cannot also

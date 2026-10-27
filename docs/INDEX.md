@@ -21,6 +21,20 @@
 
 `teacher-dashboard-redesign.html` 承担可直接打开的本地设计样板；适用范围见 [docs/DESIGN.md](DESIGN.md)。实际浏览器验证、待用户验收及 Figma 权限阻塞只记在 [PROJECT_LOG.md](../PROJECT_LOG.md) 的 `UI-20261021`，不将此样板等同于正式首页实现。
 
+## C3-1 题库试卷接收登记
+
+契约：[C3-1-I2.md](C3-1-I2.md)；交付与安全复跑说明：[C3-1交付.md](C3-1交付.md)。平台版本需求见 PRODUCT V035；当前验证与未决项见 PROJECT_LOG 的 C3-1。
+
+| 责任 | 实现入口 | 验证入口 |
+|---|---|---|
+| 独立服务认证、两阶段回执、受控教师路由 | `app/routes/i2-assessments.routes.ts`、`composition/i2-assessments-assembly.ts`、`features/teaching-content/i2-assessments/` | I2核心/路由聚焦测试，独立隔离HTTP/PG证据 |
+| 完整固定包与资源、映射/幂等/撤销墓碑 | `contracts/prisma/i2-assessments.prisma`、`20261027010000_i2_assessments`迁移 | 合成与真实r7/p3、故障重启及独立审阅 |
+| 冻结与所有既有内容读写边界 | `teaching-content/access.ts`、`runtime.ts`、`validation.ts`、数据库trigger | 通用更新/删除/恢复/旧成绩负例及普通卷回归 |
+| 教师主动登记、查询/停用、只读展示 | `teaching-content/I2Inbox.tsx`、`i2-api.ts`、`ContentWorkbench.tsx`、`ContentDetail.tsx` | `I2Inbox.test.tsx`、无头实际/受控UI分列 |
+| 加密导出、空库/新账号恢复、权威删除不复活 | `ops/lib/restore-i2.mjs`、`teacher-import.mjs`、export policy、db-restore/deactivate | `i2-portability.test.mjs`、`i2-recovery.test.mjs` |
+
+新增模块承担已有内容服务没有的外部服务身份、固定包核验和两阶段登记；复用现有内容版本/字段加密/教师库/备份，不另建演示接收器或消息总线。既有A25运行入口与当前公网部署状态没有因本轮改动而改变。
+
 ## A25 Docker持久测试部署
 
 | 需求 / 责任 | 代码与数据入口 | 验证入口 |

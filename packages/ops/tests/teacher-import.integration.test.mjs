@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { main as exportReadable } from '../scripts/export-teacher-readable.mjs';
-import { inspectImport, restoreImport, targetImportState } from '../lib/teacher-import.mjs';
-import { decryptReadableText, decryptReadableMedia, loadReadableKeys } from '../lib/teacher-export-readable.mjs';
+import { inspectImport, restoreImport, targetImportState, readImportZip } from '../lib/teacher-import.mjs';
+import { decryptReadableText, decryptReadableJson, decryptReadableMedia, loadReadableKeys } from '../lib/teacher-export-readable.mjs';
 import { createStoreOnlyZip } from '../lib/zip-writer.mjs';
 
 if (!process.env.TEACHER_PLATFORM_ISOLATED_TEST_HARNESS?.startsWith('teacher-platform-pg17:')) throw new Error('Synthetic PostgreSQL harness required');
@@ -85,5 +85,33 @@ test('readable ZIP restores core records and media into another owner; repeat is
     await prisma.$disconnect();
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('pre-I2 complete ordinary exam backups restore with exactly all five absent I2 tables; partial/missing tables reject',async()=> {
+  const db=new PrismaClient(),root=await mkdtemp(join(tmpdir(),'legacy-pre-i2-'));
+  const owners=[`legacy_source_${randomUUID().replaceAll('-','')}`,`legacy_target_${randomUUID().replaceAll('-','')}`];
+  try {
+    for(const id of owners)await db.teacherRegistry.create({data:{id,email:`${id}@example.invalid`,displayName:'Legacy synthetic',passwordHash:'synthetic',databaseName:'teacher_platform'}});
+    await db.teachingContentDocument.create({data:{teacherId:owners[0],kind:'exam',payloadCiphertext:JSON.stringify({title:'ordinary historical exam',questions:[{id:'legacy-q1',fullScore:5}]})}});
+    const out=join(root,'export');await exportReadable(['--teacher-id',owners[0],'--out',out,'--zip']);
+    const original=await readImportZip(await readFile(`${out}.zip`));
+    async function archive(name,mutate) {
+      const entries=new Map(original),manifest=JSON.parse(entries.get('manifest.json'));
+      mutate(entries,manifest);entries.set('manifest.json',Buffer.from(JSON.stringify(manifest)));
+      const path=join(root,name);await createStoreOnlyZip({outputPath:path,entries:[...entries].map(([name,data])=>({name,data})),exclusive:true});return readFile(path);
+    }
+    const bytes=await archive('legacy.zip',(entries,manifest)=>{for(const item of manifest.tables.filter(item=>item.table.startsWith('I2Assessment')))entries.delete(item.file);manifest.tables=manifest.tables.filter(item=>!item.table.startsWith('I2Assessment'));});
+    const bundle=await inspectImport(bytes);assert.equal(bundle.tables.I2AssessmentPackage.length,0);
+    await restoreImport(db,owners[1],bundle);
+    const restored=await db.teachingContentDocument.findFirstOrThrow({where:{teacherId:owners[1]}});
+    assert.equal(decryptReadableJson(restored.payloadCiphertext,loadReadableKeys().field).title,'ordinary historical exam');
+    await db.teachingContentDocument.update({where:{id:restored.id},data:{version:2}});
+    const partial=await archive('partial.zip',(entries,manifest)=>{const item=manifest.tables.find(item=>item.table==='I2AssessmentPackage');entries.delete(item.file);manifest.tables=manifest.tables.filter(item=>item!==item);});
+    await assert.rejects(()=>inspectImport(partial),/表清单不完整/);
+    const missing=await archive('missing.zip',(entries,manifest)=>entries.delete(manifest.tables.find(item=>item.table==='I2AssessmentPackage').file));
+    await assert.rejects(()=>inspectImport(missing),/业务记录校验失败/);
+  } finally {
+    await db.teachingContentDocument.deleteMany({where:{teacherId:{in:owners}}});await db.webMutationReceipt.deleteMany({where:{teacherId:{in:owners}}});await db.teacherRegistry.deleteMany({where:{id:{in:owners}}});await db.$disconnect();await rm(root,{recursive:true,force:true});
   }
 });
