@@ -11,4 +11,4 @@
 
 # Pinned verifier provenance records SHA-256 of these exact source bytes.
 # Keep upstream CRLF where present, including on fresh Linux checkouts.
-/packages/backend/src/features/teaching-content/i2-assessments/python/** -text
+/packages/backend/src/features/teaching-content/i2-assessments/python/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
