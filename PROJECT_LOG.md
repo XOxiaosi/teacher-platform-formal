@@ -6,7 +6,7 @@
 
 | 事项 | 当前结果与未决 | 下一步与边界 |
 |---|---|---|
-| C3-1（当前） | 诊断完整入口61b8be实际exit1，process-guard健康超时未达Ops；原fail90未知；仅process-guard辅助生命周期test-only修复中 | 旧完整运行额度结束；离线红绿/独审后仅一次fresh原process-guard文件，非whole；无稳定通过版/不启跨仓 |
+| C3-1（当前） | 测试侧修复268f399独审及fresh原文件实际exit0：3通过/1原Windows skip；原健康超时及fail90未知原因保留 | 文档/字节核验后唯一validation做新测试实现的正式原完整check一次，无observer/新探针；暂无完整通过版/跨仓未启 |
 | 本轮 GOV-20261021-DOCS | 说明文件职责、当前/历史定位与引用整理；完整盘点和逐文件动作在批次A报告 | 只做说明治理与本地提交，不开发、部署、迁移数据或操作自动化 |
 | UI-20261021 | 独立HTML已做本地浏览器验证、待用户视觉验收；Figma写入受编辑权限阻塞 | 原位UI记录保留；不把样板当正式前端，不代用户确认权限 |
 | A25及A22/A23/A24 | 本机Docker合成测试技术交付完成，用户最终验收未代确认 | README列17824入口；本轮未重启或重新探测运行环境 |
@@ -48,15 +48,15 @@
 | 需求版本 | V035；C3-1接收/登记/冻结，保留A25及既有能力 |
 | 当前阶段 | C3-1实现与隔离技术检查中；A25与UI-20261021用户验收边界保留，最近公网记录为A21 |
 | 当前任务 | C3-1：I2接收登记与冻结试卷，执行聊天01a17aa9-cb3b-7491-8853-545f038d2e67；总管任务书在教师备课系统项目 |
-| 当前任务状态 | 进行中；未达到最终门禁；F18代码1a3856f/test-only142d261。61b8be诊断完整入口因原process-guard健康超时未达Ops，原fail90与十项级联保留；已停止新增runtime，MiMo暂停/新跨仓未启 |
+| 当前任务状态 | 进行中；未达到最终完整门禁；process-guard test-only268f399专项3通过/1原平台skip，产品未改，旧健康超时/fail90原因仍未知；待文档冻结后一次正式全检，MiMo暂停/新跨仓未启 |
 | 长任务目标及结束条件 | C3-1完整实现、规定聚焦/实际隔离HTTP与恢复/无头UI、独审闭环、本地提交与服务停止证明后交总管另派独立检查；不自动进入下一模块 |
-| 当前可执行任务 | 仅process-guard测试spawn即记录exit/close、health识别exit/signal、后置wait读保存终态及脱敏诊断；先fake-child旧红新绿/独审，再唯一validation一次fresh原文件；不改1200/10s/断言/产品，不whole/maintenance/UI/PSQLRC |
+| 当前可执行任务 | 专项结果doc-only提交及独立产品等价核后冻结最终HEAD，唯一validation一次正式原npm check；官方入口/顺序/pinned工具、无maintenance observer/新探针，不并行runtime，不另重复专项/UI/WSL |
 | 被阻塞任务及解除条件 | MiMo按用户暂停，不宣称双审通过；旧单题双端查询与只读收尾已完成且原run停止；新矩阵待双方稳定版，总管协调。历史UI-20261021 Figma权限缺口保留 |
 | 已确认事实 | 现网A21；A22能力保留，A23/A24完成且完整检查通过；备课/教案/课件生成取消，真实模型与供应商OCR未复测 |
 | 业务数据基线 | 原教学资料不修改；历史基线只供追溯，当前业务状态由正式查询核验 |
 | V009 进度 | A22时期已完成既有规划中的主要业务闭环；当时按A22交付，真实OCR/模型和真机新回合尚未代执行，本轮说明治理不改变其验收状态 |
 | 历史进度 | V008旧百分比仅作历史参考 |
-| 最近技术验证 | 61b8be诊断入口后端4593通过/1失败/2跳过，477文件476通过/1失败；front/admin/Ops/build未到，目标观测未激活。142d261旧fail90及单文件17/17未复现分别保留 |
+| 最近技术验证 | 268f399原process-guard文件actual0/3pass1原Windows skip，3API child及runner生命周期、7PG字节/50hash/产品等价和清理通过；仅专项过，不冲销61b8诊断fail/142d261 fail90 |
 | 本次工作区变更 | C3-1教学内容内I2子模块、5模型/迁移、HTTP/UI、冻结/在线权限、加密备份恢复和注销故障修复、有限大包代理配置、聚焦测试与文档。原composite-student-intake-policy.ts修改保持不暂存 |
 | 交付门禁 | 三轮原完整gate及本次诊断完整入口均exit1分别保留；本次未检验到Ops suite假设，单文件17/17不能冲销旧失败；无稳定通过版，新双端/用户验收待 |
 
@@ -64,7 +64,11 @@ A25部署基线说明（保留原投影事实）：2026-10-19任务为最新测�
 
 ## C3-1 4c615独立gate失败与F18兼容授权（2026-10-27）
 
-### F18修复、完整门禁失败与有界诊断（唯一额度已结束）
+### F18修复与进程测试专项（正式完整全检待冻结）
+
+测试侧新提交`268f3991cdba5214fe6f0ce6c62d29e32560e04e`仅原process-guard测试和专用helper；相对61b8产品源码字节不变，原describe/expect/skip和1200/10s等时值逐字保留。离线旧2红/新5绿及独立3边界后，唯一fresh原文件实际exit0、3通过/1原Windows skip、13.79秒。API子进程71328与85048 exit/close0，故意hang用例1608预期exit/close1，均最后HTTP200、spawnError=null且无需cleanup kill；原backend runner24308 exit/close0。有界脱敏stream与spawn-health-exit-close时序均保存，不把故意exit1算失败。报告`.local/c31-process-guard-independent-actual-report.md`，SHA`2ef8052d77f7813b8ee66c44c37883b6cdd49b3fdbcd9da950edec4463a533f8`；证据`.local/c31-process-guard-independent/2026-10-27T10-37-53-634Z/`。实际7PG字节及server image通过，未注入maintenance observer；50hash/HEAD/原M/旧六证据保持，3API/runner/PG113896全退出、四端口空、39470及tempTD3bHE清理。
+
+专项通过仍不证明旧健康超时或fail90原因已消失。总管已明确安排新测试实现后的必需正式全检：先本次doc-only及独立治理/产品等价核查、冻结准确最终HEAD，再唯一validation一次原npm run check，官方包/文件顺序、实际pinned工具、原guard/时值/skip保持，不加载maintenance observer或新探针、不并行其他runtime，新log/result/evidence保全旧全部失败。不再另重复已过专项/UI/WSL。若通过只记本次全检及各组数/skip，旧不稳定与安全恢复限制保留，交新run/exchange准备由总管协调跨仓；若失败只报首失败/级联及已有材料，自然收尾，不自动重跑/扩诊断。该正式全检尚未启动，不把本段当结果。
 
 总管对新失败只读后给出明确test-only任务：SHUTDOWN_PROBE_MS=1200是listen调用后的自关闭timer，不是启动SLA，父health最多10秒无握手；现有证据不足定因。已确认测试辅助缺口为health只查exitCode而不查signalCode、waitForExit在health之后才监听exit可能漏终态。仅原测试或必要专用test helper改为spawn即记录exit/close，health检查退出/信号，后置wait读取保存结果；失败保有界脱敏stdout/stderr、最后HTTP/fetch观察和时间/终态。不改1200/10s、不skip或弱断言、不改产品shutdown/正式guard。先离线fake child验证signal退出exitCode=null与监听前已exit的旧红/新绿，再独立Codex核diff/断言；之后仅允许唯一validation一次fresh原process-guard文件，完整生命周期与cleanup另记。若通过仍原cause未知，新test SHA/产品字节等价和专项结果交总管决定gate/跨仓；若失败依据新证据再报最小任务，不并行其他服务或重跑whole。
 
