@@ -37,6 +37,8 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Private preview key required}
       MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:?Private preview key required}
       PROVIDER_KEY_ENCRYPTION_KEY: ${PROVIDER_KEY_ENCRYPTION_KEY:?Private preview key required}
+      # Empty by default: exact source/target/raw-ZIP digest approval is required.
+      TEACHER_RESTORE_BINDINGS_JSON: ${TEACHER_RESTORE_BINDINGS_JSON:-}
       PREVIEW_PASSWORD: ${PREVIEW_PASSWORD:?Private preview login password required}
       TEACHER_PLATFORM_LOCAL_PREVIEW: "true"
       LOCAL_SAFE_MODE: "true"

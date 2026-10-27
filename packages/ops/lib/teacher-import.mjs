@@ -75,6 +75,10 @@ export async function inspectImport(bytes, { sourceEnvironment = process.env, au
     for (const row of rows) {
       if (!row || row.teacherId !== manifest.teacherId || Object.keys(row).some(k => !EXPORT_POLICY[item.table].fields.includes(k))) fail('记录身份或字段无效');
       const id = row.id ?? row.teacherId; if (ids.has(id)) fail('数据包存在重复记录'); ids.add(id);
+      if(!stored) for(const field of [...(READABLE_TEXT_FIELDS[item.table]??[]),...(READABLE_JSON_FIELDS[item.table]??[])]) {
+        const value=row[field];
+        if(typeof value==='string'&&/^(?:enc:v1:|v1:)/.test(value)) fail('可读数据包仍含字段密文，请使用受控加密备份恢复');
+      }
     }
     tables[item.table] = stored ? rows.map(row => readableRow(item.table,row,sourceKeys)) : rows; allowed.add(item.file);
   }
@@ -85,6 +89,7 @@ export async function inspectImport(bytes, { sourceEnvironment = process.env, au
     assertOwnedMediaKey(media.path, manifest.teacherId);
     const content = entries.get(media.path);
     if (!content || hash(content) !== media.sha256 || content.length !== media.sizeBytes || allowed.has(media.path)) fail('媒体原件校验失败');
+    if(!stored&&content.subarray(0,8).equals(Buffer.from('TPMEDENC')))fail('可读数据包仍含加密媒体，请使用受控加密备份恢复');
     allowed.add(media.path);
   }
   const mediaByPath = new Map(manifest.media.filter(item => item.path).map(item => [item.path, item]));
@@ -138,7 +143,18 @@ function encryptMedia(value, key) {
   return Buffer.concat([Buffer.from('TPMEDENC'), Buffer.from([1]), iv, cipher.getAuthTag(), data]);
 }
 
-export async function targetImportState(prisma, teacherId, digest) {
+export async function assertTargetDatabase(prisma,teacherId,{registryClient}={}) {
+  const actual=(await prisma.$queryRawUnsafe('SELECT current_database() AS name'))[0]?.name;
+  if(!registryClient&&actual!=='teacher_platform')fail('跨库恢复必须显式提供当前共享身份库');
+  const registry=registryClient??prisma;
+  if((await registry.$queryRawUnsafe('SELECT current_database() AS name'))[0]?.name!=='teacher_platform')fail('恢复身份权威必须是当前共享身份库');
+  const account=await registry.teacherRegistry.findFirst({where:{id:teacherId,status:{in:['active','disabled']}},select:{databaseName:true}});
+  if(!account)fail('恢复目标教师身份不存在或已注销');
+  if(actual!==account.databaseName)fail('恢复目标数据库与教师注册身份不一致，未写入资料');
+  return account;
+}
+export async function targetImportState(prisma, teacherId, digest, options={}) {
+  await assertTargetDatabase(prisma,teacherId,options);
   const receipt = await prisma.webMutationReceipt.findUnique({ where: { teacherId_clientRequestId: { teacherId, clientRequestId: `privacy-import:${digest}` } } });
   if (receipt) return 'imported';
   for (const table of TEACHER_DB_TABLES) {
@@ -153,19 +169,23 @@ export async function targetImportState(prisma, teacherId, digest) {
  * Media uses fresh paths and is removed on transaction failure. */
 export async function restoreImport(prisma, teacherId, bundle, env = process.env, { registryClient, authorizeRestore } = {}) {
   assertExportTeacherId(teacherId);
-  const authorization={sourceTeacherId:bundle.manifest.teacherId,targetTeacherId:teacherId,bundleDigest:bundle.digest,representation:bundle.storageRepresentation??bundle.manifest.representation};
+  const representation=bundle.manifest.representation;
+  if(!['stored_encoding','readable'].includes(representation)||(bundle.storageRepresentation!==undefined&&bundle.storageRepresentation!==representation))fail('恢复数据包表示类型无效');
+  const authorization={sourceTeacherId:bundle.manifest.teacherId,targetTeacherId:teacherId,bundleDigest:bundle.digest,representation};
   const requireAuthorization=async()=>{if(authorizeRestore&&await authorizeRestore(authorization)!==true) fail('恢复来源、目标或固定备份授权已失效');};
   await requireAuthorization();
+  await assertTargetDatabase(prisma,teacherId,{registryClient});
   assertI2ImportDependencies(bundle.tables);
   await validateI2Import(bundle.tables,env);
   const keys = loadReadableKeys(env);
   if ((env.STORAGE_BACKEND ?? 'local') !== 'local') fail('当前导入仅支持电脑端本地存储');
   const registry=registryClient??prisma;
-  const hasI2=(bundle.tables.I2AssessmentPackage??[]).length||(bundle.tables.I2AssessmentRevocation??[]).length;
+  const hasI2=['I2AssessmentPackage','I2AssessmentAttempt','I2AssessmentOperation','I2AssessmentTransport','I2AssessmentRevocation'].some(table=>(bundle.tables[table]??[]).length);
   const needsAuthority=hasI2||!!authorizeRestore;
   async function executeRestore(authority) {
   let revoked = bundle.tables.I2AssessmentRevocation ?? [];
   async function refreshAuthority() {
+  await assertTargetDatabase(prisma,teacherId,{registryClient:authority});
   if (needsAuthority) {
     const current=await authority.$queryRawUnsafe('SELECT current_database() AS name');
     if(current[0]?.name!=='teacher_platform') fail('I2恢复必须提供当前共享身份库，不能将租户库当作身份权威');
@@ -182,7 +202,7 @@ export async function restoreImport(prisma, teacherId, bundle, env = process.env
       create:{teacherId,publicationKey:row.publicationKey,identityFingerprint:row.identityFingerprint,observedAtTs:row.observedAtTs},update:{}});
   }
   }
-  if (hasI2&&await targetImportState(prisma,teacherId,bundle.digest)==='not_empty') fail('当前工作台已有业务记录，请使用新的空账号恢复；不会覆盖或合并已有资料');
+  if (hasI2&&await targetImportState(prisma,teacherId,bundle.digest,{registryClient:authority})==='not_empty') fail('当前工作台已有业务记录，请使用新的空账号恢复；不会覆盖或合并已有资料');
   await refreshAuthority();
   const storage = createStorageBackendFromEnv(env, env.MEDIA_STORAGE_ROOT ? resolve(env.MEDIA_STORAGE_ROOT) : resolveMediaRoot());
   const written = []; const mediaPaths = new Map();
@@ -190,7 +210,7 @@ export async function restoreImport(prisma, teacherId, bundle, env = process.env
     return await prisma.$transaction(async tx => {
       // Lock every affected table in deterministic order, including against ordinary writes.
       await tx.$executeRawUnsafe(`LOCK TABLE ${[...TEACHER_DB_TABLES].sort().map(ident).join(',')} IN SHARE ROW EXCLUSIVE MODE`);
-      const state = await targetImportState(tx, teacherId, bundle.digest);
+      const state = await targetImportState(tx, teacherId, bundle.digest,{registryClient:authority});
       if (state === 'imported') {await requireAuthorization();return { ...bundle.summary, alreadyImported: true };}
       if (state !== 'empty') fail('当前工作台已有业务记录，请使用新的空账号恢复；不会覆盖或合并已有资料');
       for (const row of bundle.tables.MediaAsset) {

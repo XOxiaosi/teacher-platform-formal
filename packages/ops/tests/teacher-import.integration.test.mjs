@@ -18,7 +18,7 @@ test('readable ZIP restores core records and media into another owner; repeat is
   const previous = { STORAGE_LOCAL_ROOT: process.env.STORAGE_LOCAL_ROOT, MEDIA_ENCRYPTION_KEY: process.env.MEDIA_ENCRYPTION_KEY };
   process.env.STORAGE_LOCAL_ROOT = join(root, 'media'); process.env.MEDIA_ENCRYPTION_KEY = '12'.repeat(32);
   try {
-    for (const id of [source, target]) await prisma.teacherRegistry.create({ data: { id, email: `${id}@example.invalid`, displayName: '合成测试', passwordHash: 'not-real', databaseName: 'teacher_platform' } });
+    for (const id of [source, target,`${target}_legacy`,`${target}_rollback`]) await prisma.teacherRegistry.create({ data: { id, email: `${id}@example.invalid`, displayName: '合成测试', passwordHash: 'not-real', databaseName: 'teacher_platform' } });
     const student = await prisma.student.create({ data: { teacherId: source, name: '合成学生', grade: '初一', unitPriceCents: 55000 } });
     const payment = await prisma.payment.create({ data: { teacherId: source, studentId: student.id, amount: 500, lessonCount: 5, paidAtTs: new Date(), note: '合成备注' } });
     await prisma.student.update({ where: { id: student.id }, data: { stageGoal: student.id } });
@@ -81,7 +81,7 @@ test('readable ZIP restores core records and media into another owner; repeat is
     assert.equal(remaining.some(name => name.endsWith('original')), false, 'failed transaction removes encrypted originals');
   } finally {
     for (const delegate of ['lessonLedgerEntry', 'lessonLedgerAdjustmentConfirmation', 'lessonStatusCorrectionConfirmation', 'payment', 'lesson', 'schedule', 'student', 'taskRuntime', 'conversation', 'mediaAsset', 'webMutationReceipt']) await prisma[delegate].deleteMany({ where: { teacherId: { in: [source, target, `${target}_rollback`, `${target}_legacy`] } } });
-    await prisma.teacherRegistry.deleteMany({ where: { id: { in: [source, target] } } });
+    await prisma.teacherRegistry.deleteMany({ where: { id: { in: [source, target,`${target}_legacy`,`${target}_rollback`] } } });
     await prisma.$disconnect();
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     await rm(root, { recursive: true, force: true });

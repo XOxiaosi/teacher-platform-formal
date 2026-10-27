@@ -58,7 +58,7 @@ test('I2 full snapshot/resources, frozen mapping and both receipt phases round t
     await assert.rejects(async () => inspectImport(await readFile(`${out}.zip`),{sourceEnvironment:{...process.env,ENCRYPTION_KEY:randomBytes(32).toString('hex')}}),/解密失败/);
     assert.deepEqual(bundle.tables.I2AssessmentPackage[0].packageCiphertext, body);
     let tamperIndex=0;
-    const tamper=async mutate=> {
+    const tamper=async(mutate,expected=/I2|交接包/)=> {
       const entries=await readImportZip(await readFile(`${out}.zip`)),manifest=JSON.parse(entries.get('manifest.json'));
       const tableRows=Object.fromEntries(manifest.tables.map(item=>[item.table,entries.get(item.file).toString('utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse)]));
       mutate(tableRows,manifest);
@@ -67,7 +67,7 @@ test('I2 full snapshot/resources, frozen mapping and both receipt phases round t
       for(const name of entries.keys()) if(!declared.has(name)) entries.delete(name);
       entries.set('manifest.json',Buffer.from(JSON.stringify(manifest)));
       const path=join(root,`tampered-${tamperIndex++}.zip`);await createStoreOnlyZip({outputPath:path,entries:[...entries].map(([name,data])=>({name,data})),exclusive:true});
-      await assert.rejects(async()=>inspectImport(await readFile(path)),/I2|交接包/);
+      await assert.rejects(async()=>inspectImport(await readFile(path)),expected);
     };
     await tamper(tables=>{tables.I2AssessmentPackage[0].examId=ordinary.id;});
     await tamper(tables=>{const corrupt=structuredClone(body);corrupt.resources.pop();tables.I2AssessmentPackage[0].packageCiphertext=seal(corrupt);});
@@ -76,7 +76,7 @@ test('I2 full snapshot/resources, frozen mapping and both receipt phases round t
     await tamper(tables=>{const row=tables.TeachingContentDocument.find(row=>row.id===exam.id),payload=structuredClone(exam.payload);payload.questions[0].sourceQuestion={tampered:true};row.payloadCiphertext=seal(payload);});
     await tamper(tables=>{const copy=structuredClone(receipt);copy.items[0].questionId='forged-question';tables.I2AssessmentPackage[0].registrationReceiptCiphertext=seal(copy);});
     await tamper(tables=>{const version=tables.TeachingContentVersion.find(row=>row.documentId===exam.id);const snapshot=decryptReadableJson(version.snapshotCiphertext,Buffer.from(process.env.ENCRYPTION_KEY,'hex'));snapshot.payload.questions[0].fullScore++;version.snapshotCiphertext=seal(snapshot);});
-    await tamper((tables,manifest)=>{manifest.version='1.2';manifest.representation='readable';manifest.complete=true;manifest.scope='records_and_media';});
+    await tamper((tables,manifest)=>{manifest.version='1.2';manifest.representation='readable';manifest.complete=true;manifest.scope='records_and_media';},/可读数据包仍含字段密文/);
     await tamper((_tables,manifest)=>{manifest.tables=manifest.tables.filter(item=>!item.table.startsWith('I2Assessment'));});
     await tamper(tables=>{tables.I2AssessmentPackage=[];tables.I2AssessmentAttempt=[];tables.I2AssessmentOperation=[];});
     await assert.rejects(()=>restoreImport(db,target,{...bundle,tables:{...bundle.tables,I2AssessmentPackage:[{...bundle.tables.I2AssessmentPackage[0],examId:ordinary.id}]}}),/I2恢复校验失败/);
@@ -151,7 +151,9 @@ test('I2 full snapshot/resources, frozen mapping and both receipt phases round t
     assert.equal(await db.i2AssessmentOperation.count({ where: { teacherId: source } }),0);
     assert.equal(await db.teachingContentDocument.count({ where: { teacherId: source } }),0);
     assert.equal(await db.i2AssessmentPackage.count({ where: { teacherId: target } }),1);
-    await assert.rejects(()=>restoreImport(db,`${target}_old_deleted`,bundle,newEnv),/来源教师已注销/);
+    const deletedTarget=`${target}_old_deleted`;owners.push(deletedTarget);
+    await db.teacherRegistry.create({data:{id:deletedTarget,email:`${deletedTarget}@example.invalid`,displayName:'Deleted source target',passwordHash:'synthetic',databaseName:'teacher_platform'}});
+    await assert.rejects(()=>restoreImport(db,deletedTarget,bundle,newEnv),/来源教师已注销/);
   } finally {
     for (const delegate of ['i2AssessmentOperation','i2AssessmentAttempt','i2AssessmentPackage','i2AssessmentTransport','i2AssessmentRevocation','teachingContentReceipt','teachingContentDocument','webMutationReceipt','mediaAsset']) await db[delegate].deleteMany({ where: { teacherId: { in: owners } } });
     await db.teacherRegistry.deleteMany({ where: { id: { in: owners } } }); await db.$disconnect();

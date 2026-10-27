@@ -13,7 +13,7 @@ interface Bundle { digest: string; summary: Summary; entries: Map<string, Buffer
 class RestoreAuthorizationUnavailable extends Error {}
 interface ImportModule {
   inspectImport(bytes: Buffer, options: { authorizeStored: (input: { sourceTeacherId: string; bundleDigest: string }) => Promise<boolean> }): Promise<Bundle>;
-  targetImportState(client: PrismaClient, teacherId: string, digest: string): Promise<'empty' | 'not_empty' | 'imported'>;
+  targetImportState(client: PrismaClient, teacherId: string, digest: string, options: { registryClient: PrismaClient }): Promise<'empty' | 'not_empty' | 'imported'>;
   restoreImport(client: PrismaClient, teacherId: string, bundle: Bundle, env: NodeJS.ProcessEnv, options: { registryClient: PrismaClient; authorizeRestore: (input: { sourceTeacherId: string; targetTeacherId: string; bundleDigest: string; representation: string }) => Promise<boolean> }): Promise<Summary & { alreadyImported: boolean }>;
 }
 export function createPrivacyImportRouter(options: PrivacyRouterOptions, moduleOverride?: ImportModule): Router {
@@ -56,7 +56,7 @@ export function createPrivacyImportRouter(options: PrivacyRouterOptions, moduleO
         return authorizeStored(input.sourceTeacherId, owner, input.bundleDigest);
       } });
       stage = 'database';
-      const state = await module.targetImportState(client(), owner, bundle.digest);
+      const state = await module.targetImportState(client(), owner, bundle.digest, { registryClient: options.registryPrisma as PrismaClient });
       const bytes = [...bundle.entries.values()].reduce((n, entry) => n + entry.length, 0);
       const token = randomUUID(); pending.set(token, { owner, bundle, bytes, expires: performance.now() + 600000 });
       const timer = setTimeout(sweep, 601000); timer.unref();
@@ -77,16 +77,22 @@ export function createPrivacyImportRouter(options: PrivacyRouterOptions, moduleO
     if (!item || item.owner !== req.teacherId) { res.status(404).json({ ok: false, error: { code: 'NOT_FOUND', message: '导入预览已过期，请重新选择数据包' } }); return; }
     if (req.body?.confirm !== 'IMPORT' || item.running) { res.status(409).json({ ok: false, error: { code: 'VALIDATION_ERROR', message: '请确认导入，或等待正在执行的导入完成' } }); return; }
     item.running = true;
+    let stage: 'module' | 'restore' = 'module';
     try {
-      const result = await (await load()).restoreImport(client(), req.teacherId!, item.bundle, process.env, { registryClient: options.registryPrisma as PrismaClient,
+      const module = await load(); stage = 'restore';
+      const result = await module.restoreImport(client(), req.teacherId!, item.bundle, process.env, { registryClient: options.registryPrisma as PrismaClient,
         authorizeRestore: async input => {
           if (input.representation === 'stored_encoding') return authorizeStored(input.sourceTeacherId, req.teacherId!, input.bundleDigest);
-          return true;
+          if (input.representation === 'readable') return true;
+          throw new RestoreAuthorizationError();
         } });
       options.logger?.info('privacy action', { actor: req.teacherId, action: 'privacy.import.completed', digest: item.bundle.digest });
       res.json({ ok: true, data: result });
-    } catch {
-      res.status(409).json({ ok: false, error: { code: 'VALIDATION_ERROR', message: '导入未完成：请确认工作台为空、数据包关系完整且本地加密存储可用。业务记录未写入，请保留数据包。' } });
+    } catch (error) {
+      const denied = error instanceof RestoreAuthorizationError;
+      const temporary = stage === 'module' || error instanceof RestoreAuthorizationUnavailable;
+      options.logger?.warn('privacy import confirm failed', { actor: req.teacherId, stage, errorType: error instanceof Error ? error.name : 'unknown' });
+      res.status(denied ? 403 : temporary ? 503 : 409).json({ ok: false, error: { code: denied ? 'PERMISSION_DENIED' : temporary ? 'INTERNAL_ERROR' : 'VALIDATION_ERROR', message: denied ? error.message : temporary ? '数据包恢复暂时不可用，请稍后重试。' : '导入未完成：请保留数据包，核对工作台、数据包完整性和本地加密存储后重新检查原结果。' } });
     } finally { item.running = false; }
   });
   return router;

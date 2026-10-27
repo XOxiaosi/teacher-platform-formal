@@ -28,6 +28,7 @@ function I2InboxAccount({ onRegistered }: { onRegistered: () => void }) {
   }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (selected) detailHeading.current?.focus(); }, [selected?.id]);
+  useEffect(() => { if (selected && notice && !busy) detailHeading.current?.focus(); }, [notice, busy, selected?.id]);
   const open = async (row: I2Package) => {
     if (mutating.current || busy) return;
     const scope = ++epoch.current; setBusy(true); setError(''); setSelected(null); setRegistration(null); setUnknown(false); setNotice('');

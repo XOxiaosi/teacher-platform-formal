@@ -23,3 +23,17 @@ HTTP的加密备份检查必须传`authorizeStored({sourceTeacherId,bundleDigest
 完整SQL隔离恢复继续使用 `db-restore --database <源库> --from <受信dump> --target <全新restore库>`。要求当前在线业务/身份权威源；每张表先与受信dump独立行数对比，再核I2租户三表精确当前指纹，过时、变更、撤销或删除均失败关闭。共享传输预留及撤销墓碑取备份与当前身份库的并集，永久保留仅备份存在的事实；同attempt的不同fingerprint/teacher冲突拒绝，不允许重绑。当前已删除账号仍按原身份门禁处理；最后复读权威源防恢复期间变化。授权重置unknown，恢复库保持禁连，不自动上线。非空/已存在目标拒绝；既有命令不恢复独立媒体文件，因此完整包含媒体的迁移使用上述加密ZIP恢复路径。
 
 聚焦合成验证在 `tests/i2-portability.test.mjs` 和 `tests/i2-recovery.test.mjs`：真实ZIP加密导出、新teacher/新字段及媒体密钥恢复、加密分块媒体与包内资源字节摘要、回执/映射/NULL、非空/缺依赖/错密钥、注销隔离、实际SQL dump空库恢复、后发撤销及权威竞态。所有运行必须由项目PG17隔离harness启动。重连回读已覆盖；数据库与应用进程实际重启由主任务另行验收，不能把重连称作服务重启。
+
+## 恢复目标与导出故障保护
+
+`targetImportState(target,teacherId,digest,{registryClient})` 与恢复开始、目标事务内和提交末，均核实际 `current_database()` 等于共享注册表记录的目标databaseName。独立教师库必须显式提供当前`teacher_platform`身份client；共享回退或错库拒绝且不写资料。五张I2表任意非空（含只有无packageId的拒绝attempt）都触发来源/目标身份复核。HTTP接口已传该registryClient。
+
+加密授权回调的异常原样传播，固定表示仅`stored_encoding`与`readable`；原始ZIP摘要用于授权，不能以manifest摘要代替。可读1.2逐字段拒绝`enc:v1:`/`v1:`，媒体拒绝TPMEDENC，不能重标stored清单绕过解密；HTTP的源密钥限制及精确授权配置见平台契约。可读导出exclusive创建文件后立即登记owned path，部分写入失败也清理当前明文残片；deleted/deleting媒体保留删除事实，不读取其空原件路径。
+
+## 注销留证与续作
+
+主注销命令只支持独立教师数据库；共享库模式明确失败关闭，不能以部分擦除冒充安全注销。独立库先冻结账号/会话，建立数据库SHARE写锁等待已进入的写事务完成，再备份；备份后禁新连接并在锁内终止其他会话，收敛后才释放并DROP。旧事务已提交内容进入dump，锁后排队写入明确失败。备份失败保持deactivating与原库，按原命令受控重试；sealed后DROP失败的续作只在冻结身份与原留证均吻合时受控重开并重新建立保护。
+
+删除账号前持久化完整删除意图，删除后追加确认；确认IO失败可依据原意图补记，不重建已删库。registry.log修尾/追加在同一跨进程OS锁内执行：Windows FileShare.None、POSIX flock，进程退出释放锁。Windows用后台.NET原生DACL设置并回读验证目录/文件只有当前SID FullControl；POSIX使用0700/0600，不能把chmod当Windows ACL。
+
+此写锁保护数据库写事务，不宣称媒体tar与全部后台派生为跨存储原子快照。未结任务/预算须收敛；大dump仍受现有备份命令内存边界约束，未验证1GiB或更大极限压力。合成测试与运行日志见交付文档，不能借这些说明运行生产注销。

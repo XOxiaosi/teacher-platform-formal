@@ -19,6 +19,7 @@ describe('teacher-initiated I2 registration', () => {
     expect(await screen.findByText(/本地试卷：exam-a/u)).toBeInTheDocument();
     expect(api.register).toHaveBeenCalledWith('package-a', expect.any(String), row.payloadDigest);
     expect(changed).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole('heading', { name: row.title })).toHaveFocus());
     expect(screen.queryByRole('button', { name: '核对完成，登记为正式试卷' })).not.toBeInTheDocument();
   });
   it('queries a lost registration response without creating another operation', async () => {
@@ -98,6 +99,7 @@ describe('teacher-initiated I2 registration', () => {
     fireEvent.click(await screen.findByRole('button', { name: '停用此试卷' }));
     expect(await screen.findByText('已停用；材料保留，不会新建正式试卷。')).toBeInTheDocument();
     expect(screen.getByText('发布版 2 · 已停用')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: row.title })).toHaveFocus());
     expect(screen.queryByText(/本地试卷：/u)).not.toBeInTheDocument();
   });
   it('restores keyboard focus after an asynchronous return-list refresh has completed', async () => {

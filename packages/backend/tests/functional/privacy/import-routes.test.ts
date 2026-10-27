@@ -29,7 +29,7 @@ describe('privacy import confirmation boundaries', () => {
     const allowed = await preview(); expect(allowed.status).toBe(200);
     vi.stubEnv('TEACHER_RESTORE_BINDINGS_JSON', '');
     const confirm = await request(app).post('/privacy/import/confirm').set('Cookie', 'sessionToken=owner-b').send({ token: allowed.body.data.token, confirm: 'IMPORT' });
-    expect(confirm.status).toBe(409); expect(persisted).toBe(false);
+    expect(confirm.status).toBe(403); expect(persisted).toBe(false);
   });
   it('requires authentication, owner token and explicit confirmation; invokes persistence only after confirm', async () => {
     const summary = { exportedAt: '2026-10-07', students: 1, schedules: 0, payments: 0, lessons: 0, records: 0, feedback: 0, media: 0, totalRows: 1 };
@@ -62,6 +62,36 @@ describe('privacy import confirmation boundaries', () => {
     const response = await request(app).post('/privacy/import/preview').set('Cookie', 'sessionToken=synthetic').set('Content-Type', 'application/octet-stream').send(Buffer.from('invalid zip'));
     expect(response.status).toBe(400);
     expect(response.body.error.message).toBe('无法读取 ZIP 数据包');
+  });
+
+  it.each(['unknown_encoding', 'stored-encoding', ''])('rejects unknown restore representation %s before persistence', async representation => {
+    let persisted = false;
+    const module = { inspectImport: vi.fn().mockResolvedValue({ digest: 'a'.repeat(64), summary: {}, entries: new Map() }), targetImportState: vi.fn().mockResolvedValue('empty'),
+      restoreImport: vi.fn(async (...args: unknown[]) => {
+        const options = args[4] as { authorizeRestore: (input: { sourceTeacherId: string; targetTeacherId: string; bundleDigest: string; representation: string }) => Promise<boolean> };
+        await options.authorizeRestore({ sourceTeacherId: 'source', targetTeacherId: 'owner', bundleDigest: 'a'.repeat(64), representation });
+        persisted = true; return {};
+      }) };
+    const authService = { validateToken: async () => ({ ok: true, value: { teacherId: 'owner' } }) };
+    const app = express().use(express.json()).use(createPrivacyImportRouter({ authService, registryPrisma: {} } as PrivacyRouterOptions, module as never));
+    const preview = await request(app).post('/privacy/import/preview').set('Cookie', 'sessionToken=owner').set('Content-Type', 'application/octet-stream').send(Buffer.from('zip'));
+    const result = await request(app).post('/privacy/import/confirm').set('Cookie', 'sessionToken=owner').send({ token: preview.body.data.token, confirm: 'IMPORT' });
+    expect(result.status).toBe(403); expect(persisted).toBe(false);
+  });
+  it('returns safe temporary failure when confirmation source authority is unavailable', async () => {
+    const digest = 'b'.repeat(64);
+    vi.stubEnv('TEACHER_RESTORE_BINDINGS_JSON', JSON.stringify({ version: 'teacher-restore/1', bindings: [{ sourceTeacherId: 'source', targetTeacherId: 'owner', bundleDigest: digest, active: true }] }));
+    const registryPrisma = { teacherRegistry: { findUnique: vi.fn().mockRejectedValue(new Error('teacher_db_private C:/private/key')) } };
+    const module = { inspectImport: vi.fn().mockResolvedValue({ digest, summary: {}, entries: new Map() }), targetImportState: vi.fn().mockResolvedValue('empty'),
+      restoreImport: vi.fn(async (...args: unknown[]) => {
+        const options = args[4] as { authorizeRestore: (input: { sourceTeacherId: string; targetTeacherId: string; bundleDigest: string; representation: string }) => Promise<boolean> };
+        await options.authorizeRestore({ sourceTeacherId: 'source', targetTeacherId: 'owner', bundleDigest: digest, representation: 'stored_encoding' }); return {};
+      }) };
+    const authService = { validateToken: async () => ({ ok: true, value: { teacherId: 'owner' } }) };
+    const app = express().use(express.json()).use(createPrivacyImportRouter({ authService, registryPrisma } as unknown as PrivacyRouterOptions, module as never));
+    const preview = await request(app).post('/privacy/import/preview').set('Cookie', 'sessionToken=owner').set('Content-Type', 'application/octet-stream').send(Buffer.from('zip'));
+    const result = await request(app).post('/privacy/import/confirm').set('Cookie', 'sessionToken=owner').send({ token: preview.body.data.token, confirm: 'IMPORT' });
+    expect(result.status).toBe(503); expect(JSON.stringify(result.body)).not.toMatch(/teacher_db_private|private\/key|未写入/);
   });
 
 });
