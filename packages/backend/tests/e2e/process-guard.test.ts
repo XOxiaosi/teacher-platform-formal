@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { observeProcessGuardChild, processGuardDiagnostics, waitForProcessGuardHealth as waitForHealth, waitForProcessGuardExit as waitForExit, waitForProcessGuardClose, type ProcessGuardChild } from '../helpers/process-guard-child.js';
 import { allocateTestLoopbackPort } from '../../../../scripts/test-loopback-port.mjs';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -17,37 +18,32 @@ const ENTRY = 'src/index.ts';
 const TEST_ACTION_TOKEN_SECRET = 'process-guard-test-secret-0123456789abcdef'; // ≥32 bytes
 const HEALTH_PATH = '/api/v1/health/live';
 
-interface SpawnedServer {
-  child: ChildProcess;
-  port: number;
-  stdout: string;
-  stderr: string;
-}
-
-const running: SpawnedServer[] = [];
+const running: ProcessGuardChild[] = [];
 
 function freePort(): Promise<number> {
   return allocateTestLoopbackPort();
 }
 
-async function spawnServer(extraEnv: Record<string, string>): Promise<SpawnedServer> {
+async function spawnServer(extraEnv: Record<string, string>): Promise<ProcessGuardChild> {
   const port = await freePort();
+  const environment = {
+    ...process.env,
+    PORT: String(port),
+    LISTEN_HOST: '127.0.0.1',
+    ACTION_TOKEN_SECRET: TEST_ACTION_TOKEN_SECRET,
+    SHUTDOWN_TIMEOUT_MS: '2000',
+    ...extraEnv,
+  };
+  const redactValues = Object.entries(environment)
+    .filter(([key]) => /(?:PASSWORD|SECRET|TOKEN|KEY|DATABASE_URL)$/i.test(key))
+    .map(([, value]) => value).filter((value): value is string => typeof value === 'string');
   const child = spawn(process.execPath, ['--import', 'tsx', ENTRY], {
     cwd: BACKEND_ROOT,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      LISTEN_HOST: '127.0.0.1',
-      ACTION_TOKEN_SECRET: TEST_ACTION_TOKEN_SECRET,
-      SHUTDOWN_TIMEOUT_MS: '2000',
-      ...extraEnv,
-    },
+    env: environment,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
-  const handle: SpawnedServer = { child, port, stdout: '', stderr: '' };
-  child.stdout?.on('data', (chunk: Buffer) => { handle.stdout += chunk.toString(); });
-  child.stderr?.on('data', (chunk: Buffer) => { handle.stderr += chunk.toString(); });
+  const handle = observeProcessGuardChild(child, port, redactValues);
   running.push(handle);
   return handle;
 }
@@ -56,46 +52,24 @@ function healthUrl(port: number): string {
   return `http://127.0.0.1:${port}${HEALTH_PATH}`;
 }
 
-async function waitForHealth(handle: SpawnedServer, timeoutMs = 10_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (handle.child.exitCode !== null) {
-      throw new Error(`server exited early (code ${handle.child.exitCode}): ${handle.stderr}`);
-    }
-    try {
-      const response = await fetch(healthUrl(handle.port), { signal: AbortSignal.timeout(500) });
-      if (response.ok) return;
-    } catch {
-      // 尚未就绪，重试
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`health probe timeout: ${handle.stderr}`);
-}
-
-function waitForExit(
-  handle: SpawnedServer,
-  timeoutMs = 10_000,
-): Promise<{ code: number | null; signal: string | null }> {
-  return new Promise((resolveExit, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`child did not exit in time: ${handle.stderr}`)),
-      timeoutMs,
-    );
-    handle.child.once('exit', (code, signal) => {
-      clearTimeout(timer);
-      resolveExit({ code, signal });
-    });
-  });
-}
-
-afterEach(() => {
+afterEach(async () => {
+  let cleanupFailure: unknown;
   for (const handle of running) {
-    if (handle.child.exitCode === null && handle.child.signalCode === null) {
-      handle.child.kill(); // Windows: 无条件终止兜底
-    }
+    try {
+      if (handle.child.exitCode === null && handle.child.signalCode === null) {
+        handle.cleanupRequestedAt = new Date().toISOString();
+        handle.child.kill(); // Windows: 无条件终止兜底
+      }
+      try { await waitForProcessGuardClose(handle); }
+      catch {
+        if (handle.child.exitCode === null && handle.child.signalCode === null) handle.child.kill('SIGKILL');
+        await waitForProcessGuardClose(handle);
+      }
+    } catch (error) { cleanupFailure ??= error; }
+    finally { process.stdout.write(`[process-guard lifecycle] ${processGuardDiagnostics(handle)}\n`); }
   }
   running.length = 0;
+  if (cleanupFailure) throw cleanupFailure;
 });
 
 describe('process guard: graceful shutdown (G3)', () => {
