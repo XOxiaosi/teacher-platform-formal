@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { getDailyWorkspace, saveDailyNote, saveLinkedMemo, type DailyWorkspace as DailyWorkspaceData } from '../api/daily-workspace';
 import type { MemoData } from '../api/types';
 import type { DemoData, Schedule } from '../preview/data';
-import { schedulesInRange } from '../preview/recurrence';
+import { groupObjectLabel, schedulesInRange } from '../preview/recurrence';
 import { formatDateTime } from '../shared/date-format';
 import { Button } from '@/components/ui/button';
 import { isTeacherMemo, MemoText } from '../shared/memo-display';
@@ -52,7 +52,7 @@ function ScopedDailyWorkspace({ teacherId, data, onChanged }: { teacherId: strin
     </>}
   </section>;
 }
-function audience(schedule: Schedule, data: DemoData) { return schedule.format === '小班' ? `小班 ${schedule.participants.length} 人` : data.students.find(student => student.id === schedule.participants[0])?.name ?? '对象待补充'; }
+function audience(schedule: Schedule, data: DemoData) { return schedule.format === '小班' ? groupObjectLabel(data, schedule.participants) : data.students.find(student => student.id === schedule.participants[0])?.name ?? '对象待补充'; }
 
 function DailyNoteForm({ teacherId, date, note, onSaved }: { teacherId: string; date: string; note: DailyWorkspaceData['note']; onSaved: () => Promise<void> }) {
   const [reflection, setReflection] = useState(note?.reflection ?? ''); const [nextAction, setNextAction] = useState(note?.nextAction ?? ''); const [followUpAt, setFollowUpAt] = useState(localTime(note?.followUpAt ?? null));

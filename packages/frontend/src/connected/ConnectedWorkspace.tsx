@@ -90,6 +90,7 @@ export function ConnectedWorkspace() {
   const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false); const busyRef = useRef(false);
+  const [quietBusy, setQuietBusy] = useState(false);
   const [ui, setUi] = useState<Record<string, unknown>>({});
   const [route, setRoute] = useState(routeParts);
   const [dialog, setDialog] = useState<{ title: string; body: ReactNode } | null>(null);
@@ -147,10 +148,10 @@ export function ConnectedWorkspace() {
     return () => removeEventListener('hashchange', onRoute);
   }, []);
   const requestKey = (intent: string) => { if (!keys.current.has(intent)) keys.current.set(intent, crypto.randomUUID()); return keys.current.get(intent)!; };
-  async function transaction(work: () => Promise<unknown>, refresh = true, allowStale = false) {
+  async function transaction(work: () => Promise<unknown>, refresh = true, allowStale = false, quiet = false) {
     if (busyRef.current) throw new Error('正在保存，请勿重复提交。');
     if (!allowStale && needsRefresh.current) throw new Error('请先点击“刷新资料”核对已保存的操作，再继续修改。');
-    busyRef.current = true; setBusy(true); setNotice(null);
+    busyRef.current = true; setQuietBusy(quiet); setBusy(true); setNotice(null);
     try {
       const value = await work();
       if (refresh) {
@@ -160,14 +161,14 @@ export function ConnectedWorkspace() {
       return value;
     } finally { busyRef.current = false; if (alive.current) setBusy(false); }
   }
-  async function command(operation: string, body: Record<string, unknown>, scheduling = false) {
+  async function command(operation: string, body: Record<string, unknown>, scheduling = false, quiet = false) {
     const intent = JSON.stringify({ operation, body });
     await transaction(async () => {
       const payload = { ...body, clientRequestId: requestKey(intent) };
       const result = await (scheduling ? schedulingCommand({ ...payload, kind: operation }) : workspaceCommand(operation, payload));
       keys.current.delete(intent);
       return result;
-    });
+    }, true, false, quiet);
   }
   const retry = () => { if (!busyRef.current) void transaction(reload, false, true).catch((e: unknown) => setError(e instanceof Error ? e.message : '资料加载失败')); };
   async function refreshFeedbacks() {
@@ -186,7 +187,7 @@ export function ConnectedWorkspace() {
     setData: () => { throw new Error('该操作尚未连接，请勿重复提交。'); },
     saveStudent: async (name, grade, id, unitPriceCents) => {
       if (id) await transaction(() => updateStudentProfile(auth.teacherId!, id, { expectedUpdatedAt: snapshotRef.current!.studentVersions[id], changes: { name, grade, ...(unitPriceCents !== undefined ? { unitPriceCents } : {}) } }));
-      else await command('students', { name, grade, ...(unitPriceCents !== undefined ? { unitPriceCents } : {}) });
+      else await command('students', { name, grade, ...(unitPriceCents !== undefined ? { unitPriceCents } : {}) }, false, true);
     },
     saveStudentPrice: (id, unitPriceCents) => transaction(() => updateStudentProfile(auth.teacherId!, id, { expectedUpdatedAt: snapshotRef.current!.studentVersions[id], changes: { unitPriceCents } })).then(() => undefined),
     saveMemo: (text) => command('memos', { text }),
@@ -286,5 +287,5 @@ export function ConnectedWorkspace() {
     const expectedUpdatedAt = completionSchedule.version ?? completionSchedule.updatedAt;
     if (!expectedUpdatedAt) throw new Error('课程版本缺失，请刷新排课后重试。');
     await command('complete', { before: completionSchedule, expectedUpdatedAt, attendance }, true);
-  }} />}{busy && <div className="connected-busy" role="status">正在处理，请稍候…</div>}{notice && <div className={`preview-toast ${notice.kind}`} role="status"><span>{notice.text}</span><button aria-label="关闭消息" onClick={() => setNotice(null)}>×</button></div>}</>;
+  }} />}{busy && <div className={quietBusy ? 'connected-busy connected-busy-quiet' : 'connected-busy'} role="status">正在处理，请稍候…</div>}{notice && <div className={`preview-toast ${notice.kind}`} role="status"><span>{notice.text}</span><button aria-label="关闭消息" onClick={() => setNotice(null)}>×</button></div>}</>;
 }

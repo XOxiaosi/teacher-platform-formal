@@ -3,7 +3,7 @@ import type { DemoData, RecurrenceRule, Schedule } from './data';
 import { today as fallbackToday } from './data';
 import { commitAction } from './action-result';
 import { Confirm, type PreviewActions } from './PreviewApp';
-import { changeSummary, isoWeekday, movedOccurrenceWeekdays, recurrenceConflict, scheduleConflict, schedulesInRange } from './recurrence';
+import { changeSummary, isoWeekday, movedOccurrenceWeekdays, recurrenceConflict, scheduleConflict, scheduleObjectLabel, schedulesInRange } from './recurrence';
 import { replaceRuleFrom as replaceRuleFromMutation } from './schedule-mutations';
 import { formatDate } from '../shared/date-format';
 import { completionAttendance, HistoricalAttendance, isHistoricalSchedule, membershipStartDate, type CompletionChoice } from './schedule-entry';
@@ -21,20 +21,26 @@ export function initialRuleEnd(repeatDraft?: { end: string }, sourceEnd?: string
   return repeatDraft?.end ?? sourceEnd ?? '';
 }
 
-/** The state already holds stored rows only; recurrence projections are never added here. */
-export function persistedScheduleSources(data: Pick<DemoData, 'schedules' | 'students'>, query = ''): Schedule[] {
+/** Stored schedules and saved recurrence rules are sources; projected occurrences are not. */
+export function persistedScheduleSources(data: Pick<DemoData, 'schedules' | 'students' | 'recurrenceRules'>, query = ''): Schedule[] {
   const normalized = query.trim().toLocaleLowerCase();
-  return data.schedules.filter((schedule) => {
+  const rules: Schedule[] = data.recurrenceRules.map(rule => ({
+    id: `rule-source:${rule.id}`, day: rule.startDate, start: rule.start, end: rule.end,
+    location: rule.location, participants: rule.participants, format: rule.format, note: rule.note, status: '已排期',
+  }));
+  return [...data.schedules, ...rules].filter((schedule) => {
     if (!normalized) return true;
     const people = schedule.participants.map((id) => data.students.find((student) => student.id === id)?.name || '').join(' ');
-    return [schedule.day, schedule.start, schedule.end, schedule.location, schedule.format, people].join(' ').toLocaleLowerCase().includes(normalized);
+    const grades = schedule.participants.map((id) => data.students.find((student) => student.id === id)?.grade || '').join(' ');
+    return [schedule.day, schedule.start, schedule.end, schedule.location, schedule.format, scheduleObjectLabel(data, schedule), people, grades].join(' ').toLocaleLowerCase().includes(normalized);
   });
 }
 
 export function scheduleSourceLabel(data: Pick<DemoData, 'students'>, schedule: Schedule) {
   const people = schedule.participants.map((id) => data.students.find((student) => student.id === id)?.name || '待补充').join('、') || '待补充参与人';
-  const status = schedule.status === '已排期' ? '待上课' : schedule.status;
-  return `${formatDate(schedule.day)} ${schedule.start}–${schedule.end} · ${people} · ${schedule.location || '待补充地点'} · ${schedule.format} · ${status}`;
+  const status = schedule.id.startsWith('rule-source:') ? '重复课程' : schedule.status === '已排期' ? '待上课' : schedule.status;
+  const group = schedule.format === '小班' ? `${scheduleObjectLabel(data, schedule)} · ` : '';
+  return `${formatDate(schedule.day)} ${schedule.start}–${schedule.end} · ${group}${people} · ${schedule.location || '待补充地点'} · ${schedule.format} · ${status}`;
 }
 
 /** Copy editable lesson fields only; identity, target day, lifecycle and ledgers stay with the fresh draft. */
@@ -196,7 +202,9 @@ export function NewScheduleForm({ actions, initialStudentId, initialDay, initial
   const historical = isHistoricalSchedule(actions.data, form, today);
   const set = <K extends keyof Schedule>(key: K, value: Schedule[K]) => setForm((old) => ({ ...old, [key]: value }));
   useEffect(() => { if (sourceMode === 'new') setFreshDraft(form); }, [form, sourceMode]);
-  const sources = persistedScheduleSources(actions.data, sourceQuery);
+  const matches = persistedScheduleSources(actions.data, sourceQuery);
+  const selected = selectedSourceId ? persistedScheduleSources(actions.data).find((item) => item.id === selectedSourceId) : undefined;
+  const sources = selected && !matches.some((item) => item.id === selected.id) ? [selected, ...matches] : matches;
   const changeSourceMode = (next: 'new' | 'existing') => {
     setSourceMode(next);
     setSelectedSourceId('');

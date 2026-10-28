@@ -1,7 +1,7 @@
 import { FormEvent, ReactNode, useMemo, useState } from 'react';
 import { PreviewActions, studentName } from './PreviewApp';
 import { Schedule, Student, today as fallbackToday } from './data';
-import { dateAdd, schedulesInRange } from './recurrence';
+import { dateAdd, groupObjectLabel, schedulesInRange } from './recurrence';
 import { openScheduleDetails } from './ScheduleDetails';
 import { NewScheduleForm } from './ScheduleForm';
 import { StudentRecurrenceRules } from './RecurrenceRules';
@@ -58,7 +58,7 @@ function StudentDetail({ actions, student, recordPanel, timelinePanel, ledgerPan
 }
 
 function ScheduleSummary({ item, actions, student }: { item: Schedule; actions: PreviewActions; student: Student }) {
-  const audience = item.format === '小班' ? `小班 · ${item.participants.length} 人` : student.name;
+  const audience = item.format === '小班' ? groupObjectLabel(actions.data, item.participants) : student.name;
   const location = item.location.trim();
   const showLocation = item.status !== '已完成' || (location && !['地点待补充', '待补充地点', '待补充'].includes(location));
   return <article className="compact-schedule schedule-summary"><div className="schedule-tags"><Badge variant="outline">时间：{formatDate(item.day)} {item.start}–{item.end}</Badge><Badge variant="outline">对象：{audience}</Badge>{showLocation && <Badge variant="outline">地点：{item.location}</Badge>}</div><Button variant="link" size="sm" className="text-button" onClick={() => openScheduleDetails(actions, item)}>查看详情</Button></article>;

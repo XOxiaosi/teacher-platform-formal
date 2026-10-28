@@ -3,10 +3,10 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createDemoData, today, type DemoData, type Schedule } from './data';
 import type { PreviewActions } from './PreviewApp';
-import { dateAdd, scheduleConflict } from './recurrence';
+import { dateAdd, groupObjectLabel, scheduleConflict } from './recurrence';
 import { dateRangeLabel, scheduleDropProposal, SchedulesPage } from './SchedulePage';
 import { openScheduleRescheduleProposal, ScheduleDetails } from './ScheduleDetails';
-import { EditScheduleForm, NewScheduleForm } from './ScheduleForm';
+import { EditScheduleForm, NewScheduleForm, persistedScheduleSources } from './ScheduleForm';
 import { StudentRecurrenceRules } from './RecurrenceRules';
 
 function setup(data: DemoData = createDemoData()) {
@@ -31,6 +31,25 @@ function dispatchDrag(node: Element, type: 'dragstart' | 'dragover' | 'drop' | '
 }
 
 describe('日程交互修复', () => {
+  it('同一年级的高中小班显示年级，混合或不明年级保留小班名称', () => {
+    const data = createDemoData();
+    data.students[0].grade = '高二'; data.students[1].grade = '高二';
+    expect(groupObjectLabel(data, ['s1', 's2'])).toBe('高二小班 · 2 人');
+    data.students[1].grade = '高 2 年级';
+    expect(groupObjectLabel(data, ['s1', 's2'])).toBe('高二小班 · 2 人');
+    data.students[1].grade = '高三';
+    expect(groupObjectLabel(data, ['s1', 's2'])).toBe('小班 · 2 人');
+    expect(groupObjectLabel(data, ['s1', 'missing'])).toBe('小班 · 2 人');
+  });
+  it('已有课程包含保存的重复规则，但不复制规则身份或生成的课次', () => {
+    const data = createDemoData();
+    const sources = persistedScheduleSources(data);
+    const source = sources.find(item => item.id === `rule-source:${data.recurrenceRules[0].id}`);
+    expect(source).toMatchObject({
+      day: data.recurrenceRules[0].startDate, participants: data.recurrenceRules[0].participants,
+    });
+    expect(source?.recurrenceRuleId).toBeUndefined();
+  });
   it.each([
     [0, '08:00', '09:30'],
     [8.5, '08:15', '09:45'],
@@ -195,6 +214,19 @@ describe('日程交互修复', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存排期' }));
     expect(screen.getByRole('alert')).toHaveTextContent('请先选择要预填的已有课程。');
     expect(actions.saveSchedule).not.toHaveBeenCalled();
+  });
+
+  it('更改搜索词时保留并显示已选择的课程', () => {
+    const data = createDemoData();
+    const source = { ...data.schedules[0], id: 'source', location: '来源地点', participants: ['s2'] };
+    const { actions } = setup({ ...data, schedules: [source], recurrenceRules: [] });
+    render(<NewScheduleForm actions={actions} initialDay="2026-09-28" />);
+    fireEvent.click(screen.getByLabelText('选用已有课程'));
+    fireEvent.change(screen.getByLabelText('已有课程'), { target: { value: source.id } });
+    fireEvent.change(screen.getByLabelText('查找已有课程'), { target: { value: '不匹配的搜索词' } });
+    expect(screen.getByLabelText('已有课程')).toHaveValue('source');
+    expect(screen.getByRole('option', { name: /来源地点/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('地点')).toHaveValue('来源地点');
   });
 
   it('历史补录显示北京时间与默认扣课量，一次保存交给原子完课入口', () => {

@@ -1,7 +1,7 @@
 import type { RecurrenceRule } from './data';
 import { today as fallbackToday } from './data';
 import type { PreviewActions } from './PreviewApp';
-import { recurrenceConflict } from './recurrence';
+import { groupObjectLabel, recurrenceConflict } from './recurrence';
 import { RuleEditor } from './ScheduleForm';
 import { commitAction } from './action-result';
 import { formatDate } from '../shared/date-format';
@@ -10,7 +10,7 @@ import { Card } from '@/components/ui/card';
 import './schedule.css';
 
 function ruleObject(actions: PreviewActions, rule: RecurrenceRule) {
-  if (rule.format === '小班') return `小班 · ${rule.participants.length} 人`;
+  if (rule.format === '小班') return groupObjectLabel(actions.data, rule.participants);
   return actions.data.students.find((student) => student.id === rule.participants[0])?.name || '待补充参与人';
 }
 

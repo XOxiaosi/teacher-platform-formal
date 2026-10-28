@@ -270,6 +270,7 @@ describe('connected workspace server-backed writes', () => {
     expect(screen.getByRole('button', { name: '关闭' })).toBeDisabled();
     expect(screen.queryByText('学生已添加')).not.toBeInTheDocument();
     expect(screen.getByText('正在处理，请稍候…')).toBeInTheDocument();
+    expect(screen.getByText('正在处理，请稍候…')).toHaveClass('connected-busy-quiet');
     expect(mock.command).toHaveBeenCalledWith('students', expect.objectContaining({ name: '服务器学生', grade: '初一', clientRequestId: expect.any(String) }));
     const next = snapshot(); next.data.students.push({ id: 'server-id', name: '服务器学生', grade: '初一', balance: 0, notes: [] }); mock.load.mockResolvedValue(next);
     await act(async () => resolveWrite());

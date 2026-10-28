@@ -108,8 +108,19 @@ export function ruleFor(data: DemoData, schedule: Schedule) {
   return schedule.recurrenceRuleId ? data.recurrenceRules.find((rule) => rule.id === schedule.recurrenceRuleId) : undefined;
 }
 
-export function scheduleObjectLabel(data: DemoData, item: Schedule) {
-  if (item.format === '小班') return `小班 · ${item.participants.length} 人`;
+export function groupObjectLabel(data: Pick<DemoData, 'students'>, participants: string[]) {
+  const grades = participants.map(id => {
+    const grade = data.students.find(student => student.id === id)?.grade.replace(/\s+/g, '');
+    const match = grade?.match(/^高([一二三123])(?:年级)?$/);
+    return match ? `高${({ '1': '一', '2': '二', '3': '三' } as Record<string, string>)[match[1]] || match[1]}` : undefined;
+  });
+  const grade = grades[0];
+  const prefix = grade && grades.every(value => value === grade) ? `${grade}小班` : '小班';
+  return `${prefix} · ${participants.length} 人`;
+}
+
+export function scheduleObjectLabel(data: Pick<DemoData, 'students'>, item: Schedule) {
+  if (item.format === '小班') return groupObjectLabel(data, item.participants);
   const name = data.students.find((student) => student.id === item.participants[0])?.name || '待补充参与人';
   return name;
 }
