@@ -45,9 +45,11 @@ export function deferredDefinition(definition: ToolDefinition): ToolDefinition {
   };
   const parameters = relax(definition.parameters) as Record<string, unknown>;
   return { ...definition,
-    parameters: { ...parameters, properties: { ...(object(parameters.properties) ? parameters.properties : {}),
-      intent: { type: 'string', description: '用简洁中文复述本次将执行的用户意图，不宣称已保存。实际参数会完整显示供教师确认。' },
-      replaceIntentId: { type: 'string', description: '修订已有意图卡时，填写该卡返回的 pendingActionId；新增独立事项省略。' } } } };
+    parameters: { ...parameters, required: ['intentResolution'], properties: { ...(object(parameters.properties) ? parameters.properties : {}),
+      intentResolution: { type: 'string', enum: ['clear', 'needs_clarification'] },
+      clarificationQuestion: { type: 'string', description: '待澄清问题' },
+      intent: { type: 'string', description: '本次操作意图' },
+      replaceIntentId: { type: 'string', description: '修订待确认项的pendingActionId' } } } };
 }
 
 const TITLES: Record<string, string> = {

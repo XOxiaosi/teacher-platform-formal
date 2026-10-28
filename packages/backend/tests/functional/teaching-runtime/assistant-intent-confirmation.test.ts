@@ -112,7 +112,7 @@ describe('AI write intents defer business execution until an authenticated confi
     await s.send('删除已完成课程并退课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id });
     const card = await s.card();
     const current = card.parameters as Record<string, unknown>;
-    const { completedVoid: _impact, planHash: _hash, ...body } = current;
+    const body = Object.fromEntries(Object.entries(current).filter(([key]) => !['completedVoid', 'planHash'].includes(key)));
     await prisma.pendingAction.update({ where: { id: card.row.id }, data: { parameters: encryptJsonFieldValue(cipher, { ...body, planHash: intentHash(body) }) } });
     expect((await s.confirm().confirm(card.input)).ok).toBe(false);
     expect((await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('completed');

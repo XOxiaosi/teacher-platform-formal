@@ -4,8 +4,8 @@ import type { ToolDefinition, ToolRegistry } from '../../shared/tool-registry/ty
 import { isAdmittedTeachingCapability, isTeachingDirectCapability } from './teaching-capabilities.js';
 
 // The teaching runtime exposes audited reads, explicit student creation, and
-// proposal-only writes whose business effects require authenticated HTTP
-// confirmation. An upstream plugin or legacy registration cannot expand it.
+// guarded request writes. Ambiguous requests retain authenticated confirmation;
+// clear requests execute through the same owned transaction. Plugins cannot expand it.
 
 export interface TeachingQueryTools {
   definitions: readonly ToolDefinition[];

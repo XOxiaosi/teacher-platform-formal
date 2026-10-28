@@ -1,0 +1,256 @@
+import { randomUUID } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { err, internalError, ok } from '@teacher-platform/contracts';
+import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
+import { createTeachingTaskService } from '../../../src/features/teaching-tasks/index.js';
+import { createActionTokenSigner } from '../../../src/features/pending-action/index.js';
+import { createFieldCipher, decryptFieldValue, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
+import { createToolRegistry } from '../../../src/shared/tool-registry/index.js';
+import { deferredIntentRegistry } from '../../../src/app/teaching-runtime/deferred-intent.js';
+import { registerTeachingProposals } from '../../../src/app/teaching-runtime/teaching-proposals.js';
+import { createTeachingTaskRuntimeRunner } from '../../../src/app/teaching-runtime/task-runtime-runner.js';
+import { createLessonLedgerService } from '../../../src/features/payments/index.js';
+import { toAgentTurnDtos } from '../../../src/app/routes/conversation-response.js';
+import { createChangelogService, withChangelog } from '../../../src/shared/changelog/index.js';
+
+let database: IsolatedPostgres;
+let prisma: PrismaClient;
+const cipher = createFieldCipher(loadEncryptionKey().key);
+const signer = createActionTokenSigner({ secret: 'synthetic-direct-intent-at-least-32-characters' });
+beforeAll(async () => { database = await createIsolatedPostgres(); prisma = database.prisma; });
+afterAll(async () => { await database?.cleanup(); });
+
+async function setup() {
+  const teacherId = `direct-${randomUUID()}`;
+  const tasks = createTeachingTaskService({ prisma, cipher, runtimeAvailability: 'test_only' });
+  const created = await tasks.createConversation({ teacherId });
+  if (!created.ok) throw new Error('conversation');
+  const conversationId = created.value.id;
+  const receive = (message: string) => tasks.receiveMessage({ teacherId, conversationId, clientRequestId: randomUUID(), message });
+  async function source(message = '新增备忘：下周检查作业') {
+    const received = await receive(message); if (!received.ok) throw new Error('receive');
+    const claimed = await tasks.claim({ teacherId, taskId: received.value.task.id });
+    if (!claimed.ok || !('lease' in claimed.value)) throw new Error('claim');
+    const registry = createToolRegistry();
+    const options = { ...claimed.value.lease, getClient: async () => prisma, conversationId, cipher, signer,
+      executionId: received.value.receipt.executionId, sourceTurnId: received.value.receipt.userTurnId };
+    registerTeachingProposals(deferredIntentRegistry(registry, options), { ...options, deferIntent: true });
+    return { options, registry, run: (name: string, args: unknown, actor = teacherId) => registry.execute(name, args, { teacherId: actor }) };
+  }
+  return { teacherId, conversationId, tasks, source, receive };
+}
+const clear = { intentResolution: 'clear' };
+
+describe('clear current instructions execute directly; ambiguous instructions wait', () => {
+  it.each([
+    { kind: 'memo', failReceipt: false }, { kind: 'memo', failReceipt: true },
+    { kind: 'intake', failReceipt: false }, { kind: 'intake', failReceipt: true },
+  ])('keeps extended-client audits atomic and restores normal audit scope: $kind / failure=$failReceipt', async ({ kind, failReceipt }) => {
+    const s = await setup(); const source = await s.source('保存本轮明确的合成安排');
+    const outsideAudit = createChangelogService(prisma, cipher);
+    const automaticAudit = vi.spyOn(outsideAudit, 'recordChange');
+    const audited = withChangelog(prisma, outsideAudit) as unknown as PrismaClient;
+    const client = (failReceipt ? audited.$extends({ query: { conversationTurn: { async create({ args, query }) {
+      if (args.data.eventKind === 'agent_auto_save_receipt') throw new Error('synthetic extended-client receipt failure');
+      return query(args);
+    } } } }) : audited) as unknown as PrismaClient;
+    const registry = createToolRegistry();
+    const options = { ...source.options, getClient: async () => client };
+    registerTeachingProposals(deferredIntentRegistry(registry, options), { ...options, deferIntent: true });
+    const result = await registry.execute(kind === 'memo' ? 'memos.prepare' : 'students.intake.prepare', kind === 'memo'
+      ? { ...clear, title: '审计合成备忘', content: '仅用于隔离测试' }
+      : { ...clear, students: [{ key: 'a', name: '审计合成生', grade: '高一',
+        payment: { amount: 1000, units: 10, paidAt: '2020-09-01T10:00:00+08:00' } }] }, { teacherId: s.teacherId });
+    expect(automaticAudit).not.toHaveBeenCalled();
+    if (failReceipt) {
+      expect(result).toMatchObject({ ok: false });
+      for (const count of await Promise.all([prisma.memo.count({ where: { teacherId: s.teacherId } }),
+        prisma.student.count({ where: { teacherId: s.teacherId } }), prisma.payment.count({ where: { teacherId: s.teacherId } }),
+        prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId } }), prisma.changeLog.count({ where: { teacherId: s.teacherId } })])) expect(count).toBe(0);
+    } else {
+      expect(result, JSON.stringify(result)).toMatchObject({ ok: true, value: { saved: true } });
+      expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId, source: 'agent-autosave' } })).toBeGreaterThan(0);
+      expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId, source: 'agent-confirmed' } })).toBe(0);
+      if (kind === 'intake') {
+        expect(await prisma.payment.count({ where: { teacherId: s.teacherId, amount: 1000, lessonCount: 10 } })).toBe(1);
+        expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'purchase', lessonDelta: 10 } })).toBe(1);
+        expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId, targetType: 'Payment', source: 'agent-autosave' } })).toBe(1);
+      }
+    }
+    const normal = await audited.student.create({ data: { teacherId: s.teacherId, name: '后续普通审计合成生', grade: '高一' } });
+    expect(automaticAudit).toHaveBeenCalledOnce();
+    expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId, targetId: normal.id, source: 'system' } })).toBe(1);
+  });
+  it('saves a clear instruction once under concurrent repeats with a real receipt and honest audit', async () => {
+    const s = await setup(); const source = await s.source();
+    const args = { ...clear, title: '检查作业', content: '下周检查作业' };
+    const results = await Promise.all([source.run('memos.prepare', args), source.run('memos.prepare', args)]);
+    expect(results).toEqual([expect.objectContaining({ ok: true, value: expect.objectContaining({ saved: true, executionSource: 'agent-autosave' }) }),
+      expect.objectContaining({ ok: true, value: expect.objectContaining({ saved: true }) })]);
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, status: 'pending' } })).toBe(0);
+    expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId, source: 'agent-confirmed' } })).toBe(0);
+    expect(await prisma.conversationTurn.count({ where: { teacherId: s.teacherId, eventKind: 'agent_auto_save_receipt' } })).toBe(1);
+  });
+  it('keeps ambiguous and legacy calls inert and executes only the clarified revision', async () => {
+    const s = await setup(); const source = await s.source('记一下那个学生的事情');
+    const pending = await source.run('memos.prepare', { intentResolution: 'needs_clarification', clarificationQuestion: '是否保存为教师备忘？', title: '课堂跟进', content: '跟进学习' });
+    expect(pending).toMatchObject({ ok: true, value: { saved: false, status: 'pending_confirmation' } });
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    const legacy = await source.run('memos.prepare', { title: '旧检查点', content: '保持原确认' });
+    expect(legacy).toMatchObject({ ok: true, value: { saved: false } });
+    if (!pending.ok) throw new Error('pending');
+    const id = (pending.value as { pendingActionId: string }).pendingActionId;
+    expect(await source.run('memos.prepare', { ...clear, replaceIntentId: id, title: '课堂跟进', content: '跟进学习' }))
+      .toMatchObject({ ok: true, value: { saved: true } });
+    expect((await prisma.pendingAction.findUniqueOrThrow({ where: { id } })).status).toBe('cancelled');
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(1);
+  });
+  it('rejects missing business fields, foreign actors and foreign objects without any committed write', async () => {
+    const s = await setup(); const source = await s.source('新增学生');
+    expect(await source.run('students.create.prepare', { ...clear, name: '合成甲' })).toMatchObject({ ok: false });
+    expect(await source.run('memos.prepare', { ...clear, title: '越权', content: '越权' }, 'another-teacher')).toMatchObject({ ok: false });
+    const foreign = await prisma.student.create({ data: { teacherId: 'foreign-direct', name: '外部学生', grade: '高二' } });
+    expect(await source.run('students.records.capture.prepare', { ...clear, studentId: foreign.id, summary: '不应写入' })).toMatchObject({ ok: false });
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.studentRecord.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
+  });
+  it('refuses a superseded worker and an expired lease', async () => {
+    const s = await setup(); const source = await s.source();
+    expect(await s.receive('取消上条要求，只查询课表')).toMatchObject({ ok: true });
+    expect(await source.run('memos.prepare', { ...clear, title: '旧要求', content: '不应保存' })).toMatchObject({ ok: false });
+    const t = await setup(); const expired = await t.source();
+    await prisma.taskRuntime.update({ where: { id: expired.options.taskId }, data: { leaseExpiresAtTs: new Date(0) } });
+    expect(await expired.run('memos.prepare', { ...clear, title: '过期', content: '不应保存' })).toMatchObject({ ok: false });
+    expect(await prisma.memo.count({ where: { teacherId: { in: [s.teacherId, t.teacherId] } } })).toBe(0);
+  });
+  it('rolls back business writes and internal actions when durable receipt persistence fails', async () => {
+    const s = await setup(); const source = await s.source();
+    const failing = prisma.$extends({ query: { conversationTurn: { async create({ args, query }) {
+      if (args.data.eventKind === 'agent_auto_save_receipt') throw new Error('synthetic receipt failure');
+      return query(args);
+    } } } }) as unknown as PrismaClient;
+    const registry = createToolRegistry();
+    registerTeachingProposals(deferredIntentRegistry(registry, { ...source.options, getClient: async () => failing }), { ...source.options, deferIntent: true });
+    expect(await registry.execute('memos.prepare', { ...clear, title: '回滚', content: '不能只保存一半' }, { teacherId: s.teacherId })).toMatchObject({ ok: false });
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId } })).toBe(0);
+  });
+  it('records composite student/payment/schedule directly without charging future attendance', async () => {
+    const s = await setup(); const source = await s.source('新增合成学生、登记缴费并安排周课');
+    const result = await source.run('students.intake.prepare', { ...clear,
+      students: [{ key: 'a', name: '合成新生', grade: '高二', unitPriceCents: 10000, payment: { amount: 500, units: 5, paidAt: '2020-09-01T10:00:00+08:00' } }],
+      weeklySchedule: { weekdays: [6], start: '10:00', end: '12:00', startDate: '2032-10-30', endDate: '2032-11-27', participants: ['a'], format: '一对一' } });
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true, value: { saved: true } });
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.payment.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.recurrenceRule.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.lesson.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId, source: 'agent-confirmed' } })).toBe(0);
+  });
+  it('preserves the full two-student history receipt and cumulative balances without duplicate deduction', async () => {
+    const s = await setup(); const source = await s.source('补录两人小班课，默认出勤');
+    const students = await Promise.all(['合成学生甲', '合成学生乙'].map(name => prisma.student.create({ data: { teacherId: s.teacherId, name, grade: '高二' } })));
+    const args = { ...clear, sessions: ['2020-09-05', '2020-09-12'].map(day => ({ day, start: '10:00', end: '12:00',
+      attendances: students.map(student => ({ studentId: student.id, status: 'attended', deductionUnits: 1 })) })) };
+    const result = await source.run('lessons.backfillGroupComplete.prepare', args);
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true, value: { saved: true,
+      summary: expect.stringMatching(/^已保存 2 堂历史小班课及逐人出勤；.*。已存在的相同完课未重复扣课。$/u) } });
+    if (!result.ok) throw new Error('history');
+    for (const name of ['合成学生甲', '合成学生乙']) expect((result.value as { summary: string }).summary).toContain(`${name}已扣 2 次，剩余 -2 次`);
+    expect(await source.run('lessons.backfillGroupComplete.prepare', args)).toEqual(result);
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_deduction' } })).toBe(4);
+    const ledger = createLessonLedgerService({ getClient: async () => prisma, cipher });
+    for (const student of students) expect(await ledger.calculateBalance({ teacherId: s.teacherId, studentId: student.id })).toMatchObject({ ok: true, value: { attended: 2, remaining: -2 } });
+  });
+  it('returns the real saved summary through the runtime and refresh projection instead of a confirmation card', async () => {
+    const s = await setup(); const received = await s.receive('新增备忘，周六备课');
+    if (!received.ok) throw new Error('receive');
+    const summary = '已保存备忘：' + '周六备课并检查两位学生的课堂记录。'.repeat(8);
+    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, actionTokenSigner: signer,
+      driver: { availability: 'test', runtimeVersion: 'dsh-v1', run: vi.fn(async input => {
+        const result = await input.tools.execute('memos.prepare', { ...clear, title: '周六备课', content: summary });
+        expect(result).toMatchObject({ ok: true, value: { saved: true } });
+        return ok({ reply: '模型结束', status: 'succeeded' as const, sessionRef: `synthetic:${input.taskId}`, checkpoint: null,
+          cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 1, synthetic: true } });
+      }) } });
+    expect(await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id })).toMatchObject({ ok: true, value: { status: 'succeeded' } });
+    const rows = await prisma.conversationTurn.findMany({ where: { teacherId: s.teacherId }, orderBy: { seq: 'asc' } });
+    const last = rows.filter(row => row.role === 'assistant').at(-1)!;
+    expect(decryptFieldValue(cipher, last.content)).toContain('已保存');
+    expect(decryptFieldValue(cipher, last.content)).not.toMatch(/确认|尚未保存|模型结束/u);
+    const step = rows.find(row => row.eventKind === 'step_result')!;
+    // The public route receives already-decrypted fields from its repository.
+    const { decryptJsonFieldValue } = await import('../../../src/shared/field-encryption/index.js');
+    const projected = toAgentTurnDtos([{ ...step, createdAt: step.createdAtTs, content: summary, toolResults: decryptJsonFieldValue(cipher, step.toolResults) }], []);
+    expect(projected[0]).toMatchObject({ kind: 'tool', eventKind: 'agent_auto_save_result', status: 'success' });
+    expect(projected[0]).toMatchObject({ resultSummary: summary });
+    expect(projected.some(turn => turn.kind === 'confirmation')).toBe(false);
+  });
+  it('replays an already saved operation from a new source without creating a second memo', async () => {
+    const s = await setup(); const first = await s.source();
+    const args = { ...clear, title: '周六备课', content: '核对教材' };
+    const saved = await first.run('memos.prepare', args);
+    expect(saved).toMatchObject({ ok: true, value: { saved: true } });
+    const second = await s.source('请再核对刚才的同一条备忘');
+    expect(await second.run('memos.prepare', args)).toMatchObject({ ok: true, value: { saved: true } });
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(1);
+  });
+  it('reports the committed result when step persistence fails and projects its durable receipt as a fallback', async () => {
+    const s = await setup(); const received = await s.receive('保存备忘：周六备课');
+    if (!received.ok) throw new Error('receive');
+    const tasks = { ...s.tasks, completeStep: vi.fn(async () => err(internalError('synthetic step failure'))) };
+    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks, actionTokenSigner: signer,
+      driver: { availability: 'test', runtimeVersion: 'dsh-v1', run: vi.fn(async input => {
+        const result = await input.tools.execute('memos.prepare', { ...clear, title: '备课', content: '核对教材' });
+        expect(result).toMatchObject({ ok: true, value: { saved: true, stepSyncWarning: expect.any(String) } });
+        return ok({ reply: '已保存', status: 'succeeded' as const, sessionRef: `synthetic:${input.taskId}`, checkpoint: null,
+          cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 1, synthetic: true } });
+      }) } });
+    const outcome = await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id });
+    expect(outcome, JSON.stringify(outcome)).toMatchObject({ ok: true, value: { status: 'partial' } });
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    const row = await prisma.conversationTurn.findFirstOrThrow({ where: { teacherId: s.teacherId, eventKind: 'agent_auto_save_receipt' } });
+    const { decryptJsonFieldValue } = await import('../../../src/shared/field-encryption/index.js');
+    const turns = toAgentTurnDtos([{ ...row, createdAt: row.createdAtTs, content: decryptFieldValue(cipher, row.content), toolResults: decryptJsonFieldValue(cipher, row.toolResults) }]);
+    expect(turns[0]).toMatchObject({ kind: 'tool', eventKind: 'agent_auto_save_result', resultSummary: expect.stringContaining('备忘') });
+    expect(turns.some(turn => turn.kind === 'confirmation')).toBe(false);
+  });
+  it.each(['result', 'throw'] as const)('reports actual saved work as partial when the driver fails after saving: %s', async failure => {
+    const s = await setup(); const received = await s.receive('保存备忘：周六备课');
+    if (!received.ok) throw new Error('receive');
+    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, actionTokenSigner: signer,
+      driver: { availability: 'test', runtimeVersion: 'dsh-v1', run: vi.fn(async input => {
+        expect(await input.tools.execute('memos.prepare', { ...clear, title: '备课', content: '核对教材' })).toMatchObject({ ok: true, value: { saved: true } });
+        if (failure === 'throw') throw new Error('synthetic driver failure');
+        return err({ ...internalError('synthetic driver failure'), retryable: true });
+      }) } });
+    expect(await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id })).toMatchObject({ ok: true, value: { status: 'partial' } });
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    const reply = await prisma.conversationTurn.findFirstOrThrow({ where: { teacherId: s.teacherId, role: 'assistant' } });
+    expect(decryptFieldValue(cipher, reply.content)).toContain('以上内容已保存；后续操作未完成：');
+    expect(decryptFieldValue(cipher, reply.content)).not.toContain('尚未保存');
+  });
+  it('keeps the saved result when subsequent checkpoint persistence fails', async () => {
+    const s = await setup(); const received = await s.receive('保存备忘：周六备课');
+    if (!received.ok) throw new Error('receive');
+    const failing = prisma.$extends({ query: { taskRuntime: { async updateMany({ args, query }) {
+      if (args.data.dshSessionRef) throw new Error('synthetic checkpoint failure');
+      return query(args);
+    } } } }) as unknown as PrismaClient;
+    const runner = createTeachingTaskRuntimeRunner({ prisma, getClient: async () => failing, cipher, tasks: s.tasks, actionTokenSigner: signer,
+      driver: { availability: 'test', runtimeVersion: 'dsh-v1', run: vi.fn(async input => {
+        expect(await input.tools.execute('memos.prepare', { ...clear, title: '备课', content: '核对教材' })).toMatchObject({ ok: true, value: { saved: true } });
+        return ok({ reply: '已保存', status: 'succeeded' as const, sessionRef: `synthetic:${input.taskId}`, checkpoint: null,
+          cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 1, synthetic: true } });
+      }) } });
+    const result = await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id });
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true, value: { status: 'partial' } });
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    const reply = await prisma.conversationTurn.findFirstOrThrow({ where: { teacherId: s.teacherId, role: 'assistant' } });
+    expect(decryptFieldValue(cipher, reply.content)).toContain('以上内容已保存');
+  });
+});

@@ -237,7 +237,7 @@ function toToolTurnDto(
     sideEffect: autoSaved ? (/update|candidates\.(?:edit|defer|reject|archive)/u.test(toolName) ? 'update' : 'create') : presentation.sideEffect,
     status: failed ? 'failed' : 'success',
     inputSummary: summarizeArgs(call?.args ?? {}),
-    resultSummary: failed ? null : truncate(turn.content, PREVIEW_MAX_LENGTH),
+    resultSummary: failed ? null : autoSaved ? turn.content : truncate(turn.content, PREVIEW_MAX_LENGTH),
     references: !failed && autoSaved ? confirmationResultReferences(autoSaved.references) : !failed && savedStudent ? [{ type: 'Student', id: savedStudent.id as string,
       label: `查看学生 ${savedStudent.name}`, route: `students/${encodeURIComponent(savedStudent.id as string)}` }]
       : !failed && savedFeedback ? [{ type: 'ParentFeedback', id: savedFeedback.id as string,
@@ -285,7 +285,17 @@ export function toAgentTurnDtos(
     pendingActions.map((action) => [action.pendingAction.toolCallId, action]),
   );
 
-  return turns.filter(turn => turn.eventKind !== 'agent_auto_save_receipt').map((turn) => {
+  const projectedReceipts = new Set(turns.flatMap(turn => {
+    const data = turn.toolResults;
+    return turn.eventKind === 'step_result' && isRecord(data) && isRecord(data.autoSaved)
+      && typeof data.autoSaved.pendingActionId === 'string' ? [data.autoSaved.pendingActionId] : [];
+  }));
+  return turns.filter(turn => turn.eventKind !== 'agent_auto_save_receipt'
+    || isRecord(turn.toolResults) && turn.toolResults.saved === true
+      && !projectedReceipts.has(String(turn.toolResults.pendingActionId))).map((turn) => {
+    // A committed business receipt remains visible even if later step persistence failed.
+    if (turn.eventKind === 'agent_auto_save_receipt' && isRecord(turn.toolResults))
+      return toToolTurnDto({ ...turn, toolResults: { toolName: turn.toolResults.toolName, autoSaved: turn.toolResults } }, callsById);
     const base = {
       id: turn.id,
       conversationId: turn.conversationId,

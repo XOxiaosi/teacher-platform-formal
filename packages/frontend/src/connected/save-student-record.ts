@@ -55,7 +55,7 @@ export function createStudentRecordSaver(options: {
     }
     let task: TeachingTaskDto;
     if (!request.taskId) {
-      options.onProgress?.('正在整理记录，等待核对后保存…');
+      options.onProgress?.('正在整理记录，内容清楚后直接保存…');
       const received = await api.send(teacherId, request);
       guard(teacherId);
       if (received.receipt?.clientRequestId !== request.clientRequestId || !received.receipt.executionId
@@ -72,7 +72,7 @@ export function createStudentRecordSaver(options: {
     }
     for (let poll = 0; running.has(task.status) && poll < (options.maxPolls ?? 180); poll++) {
       guard(teacherId);
-      options.onProgress?.('正在整理记录，等待核对后保存…');
+      options.onProgress?.('正在整理记录，内容清楚后直接保存…');
       await sleep();
       guard(teacherId);
       task = (await api.getTask(teacherId, request.taskId!)).task;

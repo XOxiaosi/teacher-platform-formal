@@ -194,7 +194,7 @@ export function createPaymentsCreateActionExecutor(
           paidAt: paidAt.toISOString(),
           ...(note !== undefined && { note: '[已加密存储]' }),
         },
-        source: 'agent-confirmed',
+        source: input.executionSource ?? 'agent-confirmed',
       });
       if (!audit.ok) return err(internalError('变更记录写入失败'));
 

@@ -32,14 +32,15 @@ async function assistantReply(
   executionId: string,
 ): Promise<Result<string | null, CommonError>> {
   let afterSeq = 0;
+  let reply: string | null = null;
   for (;;) {
     const page = await tasks.listTaskEvents({ teacherId, taskId, afterSeq, limit: 100 });
     if (!page.ok) return page;
-    const match = page.value.items.find((event: TaskEventDTO) =>
+    const match = page.value.items.filter((event: TaskEventDTO) =>
       event.eventKind === 'assistant_message' && event.executionId === executionId,
-    );
-    if (match) return ok(match.content);
-    if (page.value.nextSeq === null) return ok(null);
+    ).at(-1);
+    if (match) reply = match.content;
+    if (page.value.nextSeq === null) return ok(reply);
     afterSeq = page.value.nextSeq;
   }
 }

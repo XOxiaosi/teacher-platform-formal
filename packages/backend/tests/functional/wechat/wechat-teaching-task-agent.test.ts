@@ -32,6 +32,16 @@ function harness(input: {
 }
 
 describe('wechat teaching-task agent adapter', () => {
+  it('returns the latest matching reply after a partially saved execution is resumed', async () => {
+    const h = harness({ status: 'succeeded', events: [
+      { executionId: 'execution-1', content: '第一部分已保存，后续未完成' },
+      { executionId: 'other-execution', content: '其他任务' },
+      { executionId: 'execution-1', content: '剩余部分也已保存，未重复扣课' },
+    ] });
+    expect(await createWechatTeachingTaskAgent(h).execute({ teacherId: 'teacher-1', conversationId: 'conversation-1', message: '继续', clientRequestId: 'wechat:message-1' }))
+      .toEqual(ok({ reply: '剩余部分也已保存，未重复扣课' }));
+    expect(h.runtimeWorker.runOnce).not.toHaveBeenCalled();
+  });
   it('drives the worker and returns only the matching execution reply', async () => {
     const h = harness({ events: [{ executionId: 'other-execution', content: '不要串台' }] });
     h.runtimeWorker.runOnce.mockImplementationOnce(async () => {

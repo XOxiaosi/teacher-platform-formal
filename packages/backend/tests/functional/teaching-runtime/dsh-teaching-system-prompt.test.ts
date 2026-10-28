@@ -37,7 +37,8 @@ describe('current-turn teaching system prompt', () => {
     const text = buildTeachingSystemPrompt({ message: '删除九月十八日已完成的课程并退课时', tools: [{ name: 'scheduling.cancel.prepare', parameters: { properties: { intent: { type: 'string' } } } }] }, TEACHING_SYSTEM_PROMPT, at);
     expect(text).toContain('删除已完成课程');
     expect(text).toContain('scheduling.cancel.prepare');
-    expect(text).toContain('实际扣课及退回课时');
+    expect(text).toContain('退回实际扣课');
+    expect(text).toContain('intentResolution=clear');
   });
   it('allows requested exercises without conflicting with the cancelled lesson-preparation scope or business confirmations', () => {
     const tools = realQueryTools();
@@ -72,7 +73,7 @@ describe('current-turn teaching system prompt', () => {
       tools: [{ name: 'lessons.backfillComplete.prepare', parameters: { properties: { intent: { type: 'string' } } } }] } as any, at);
     expect(text).toContain('真实完课和补录允许负课时');
     expect(text).toContain('不能要求先充值、降低扣次或虚构购课');
-    expect(text).toContain('教师通过网页或微信确认入口确认后由平台执行');
+    expect(text).toContain('平台直接执行，执行后告知真实结果，不再要求二次确认');
   });
   it('requires the same teacher confirmation for standalone memos in full and scoped prompts', () => {
     for (const text of [TEACHING_SYSTEM_PROMPT, prompt('下周提醒我联系小明家长'), prompt('每周六安排课程并记个备忘')]) {

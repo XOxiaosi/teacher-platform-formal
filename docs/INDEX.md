@@ -17,6 +17,10 @@
 | 教学页面、品牌与动效、注册及激活码预留的交互设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 | 反馈2.0用户原始要求与实施参考 | `平台任务计划2.0.md` | 仅维护其原始要求与引用；当前需求/实际结果仍回PRODUCT/PROJECT_LOG |
 
+## A26 清晰指令直接执行
+
+`deferred-intent-format.ts`提供语义清晰/待澄清的协议；`deferred-intent.ts`绑定当前消息与任务并区分执行方式；`direct-intent-execution.ts`复用原业务执行器，在同事务保存结果和真实来源审计。`deferred-intent-executor.ts`兼容直接执行与确认回执重放；`task-runtime-runner.ts`汇总实际结果，`dsh-intent-confirmation-prompt.ts`指导只在关键歧义时补问。网页`business-outcomes.ts`保留结果导航并合并重复正文，微信沿用同任务最终回复。验收入口为`direct-intent-execution.test.ts`、原意图/确认测试和`DirectExecution.test.tsx`；需求见PRODUCT A26，状态见PROJECT_LOG A26。
+
 ## 独立首页设计交付定位
 
 `teacher-dashboard-redesign.html` 承担可直接打开的本地设计样板；适用范围见 [docs/DESIGN.md](DESIGN.md)。实际浏览器验证、待用户验收及 Figma 权限阻塞只记在 [PROJECT_LOG.md](../PROJECT_LOG.md) 的 `UI-20261021`，不将此样板等同于正式首页实现。

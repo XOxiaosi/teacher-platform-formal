@@ -14,6 +14,7 @@ import { MaterialUpload } from '../captures/MaterialUpload';
 import { isConfirmableActionName } from './confirmation-actions';
 import { conversationTimeLabels } from './conversation-time';
 import { confirmationErrorText } from './confirmation-error';
+import { collapseSavedReceiptText } from './business-outcomes';
 
 interface Props {
   teacherId: string; conversationId: string; transport?: AssistantTransport; messageState?: MessageState;
@@ -99,7 +100,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     setRevisionBusyBatchId(null);
   }, [teacherId, conversationId]);
   const visibleTurns = mergePendingTurn(
-    collapseExecutionErrors(session.turns).filter(turn => !isRuntimeStateMarker(turn) && (turn.kind !== 'tool' || isVisibleBusinessOutcome(turn))),
+    collapseSavedReceiptText(collapseExecutionErrors(session.turns)).filter(turn => !isRuntimeStateMarker(turn) && (turn.kind !== 'tool' || isVisibleBusinessOutcome(turn))),
     messageState?.pendingTurn,
   );
   const latestAssistantEvent = [...session.events].reverse().find(event => event.eventKind === 'assistant_message' && event.content.trim());

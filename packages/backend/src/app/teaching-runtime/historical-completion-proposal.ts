@@ -261,7 +261,7 @@ export function createHistoricalCompletionExecutor(tx: Prisma.TransactionClient,
           clientRequestId: `agent-confirmed:${input.pendingActionId}:${index}`, type: 'lesson', participantIds: [student.id],
           classFormat: candidate.format === '小班' ? 'small_group' : 'one_to_one', location: candidate.location,
           operationalNote: candidate.note || undefined, scheduledStart: new Date(item.scheduledStart), scheduledEnd: new Date(item.scheduledEnd),
-          sourceInput: 'AI 确认补录历史完课' });
+          sourceInput: input.executionSource === 'agent-autosave' ? 'AI 按教师指令补录历史完课' : 'AI 确认补录历史完课' });
         if (!created.ok) return created;
         scheduleId = created.value.schedule.id;
       }

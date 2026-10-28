@@ -27,13 +27,14 @@ function readPlan(value: unknown): DeferredIntentPlan | null {
   return intentHash(body) === planHash ? value as unknown as DeferredIntentPlan : null;
 }
 
-/** Runs exclusively inside the ordinary confirmation transaction. No model call and no automatic-save path. */
+/** Executes a frozen request in the owning direct-execution or confirmation transaction. */
 export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, cipher: FieldCipher | undefined,
   registry: () => ConfirmableActionRegistry, sourceAccess?: TeachingSourceAccess): ConfirmableActionExecutor {
   return { async execute(input) {
     if (!cipher) return err(internalError('意图确认所需加密配置不可用'));
     const plan = readPlan(input.parameters);
     if (!plan || input.target.type !== 'TeacherPreference' || input.target.id !== input.teacherId) return invalid('意图确认内容无效');
+    if (input.executionSource === 'agent-autosave' && plan.intentResolution !== 'clear') return invalid('语义尚未明确，不能直接执行');
     const parent = await tx.pendingAction.findFirst({ where: { id: input.pendingActionId, teacherId: input.teacherId,
       actionName: INTENT_ACTION, status: 'executing' } });
     if (!parent || canonicalIntent(decryptJsonFieldValue(cipher, parent.parameters)) !== canonicalIntent(plan)) return invalid('确认内容与保存的意图不一致');
@@ -82,7 +83,14 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
       if (!receiptOwner) return invalid('相同操作的确认回执不可用，未重复保存');
       const receipt = await tx.conversationTurn.findFirst({ where: { teacherId: input.teacherId, conversationId: parent.conversationId,
         eventKey: `pending-action-result:${receiptOwner.id}`, eventKind: 'pending_action_confirmation_result' } });
-      const payload = receipt ? decryptJsonFieldValue(cipher, receipt.toolResults) : null;
+      let payload = receipt ? decryptJsonFieldValue(cipher, receipt.toolResults) : null;
+      if (!payload) {
+        const direct = await tx.conversationTurn.findFirst({ where: { teacherId: input.teacherId, conversationId: parent.conversationId,
+          eventKey: `agent-autosave:${receiptOwner.id}`, eventKind: 'agent_auto_save_receipt' } });
+        const saved = direct ? decryptJsonFieldValue(cipher, direct.toolResults) : null;
+        if (object(saved) && saved.saved === true && saved.executionSource === 'agent-autosave' && saved.pendingActionId === receiptOwner.id)
+          payload = { pendingActionId: receiptOwner.id, result: { summary: saved.summary, references: saved.references } };
+      }
       if (!object(payload) || payload.pendingActionId !== receiptOwner.id || !object(payload.result) || typeof payload.result.summary !== 'string'
         || !Array.isArray(payload.result.references) || !payload.result.references.every(ref => object(ref) && typeof ref.type === 'string' && typeof ref.id === 'string'))
         return invalid('相同操作已执行，未重复保存；请查询正式结果');
@@ -98,7 +106,7 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
     const executor = registry().get(action.actionName);
     if (!executor.ok) return executor;
     const result = await executor.value.execute({ pendingActionId: child.id, teacherId: input.teacherId,
-      target: { type: action.targetType, id: action.targetId }, parameters: action.parameters });
+      target: { type: action.targetType, id: action.targetId }, parameters: action.parameters, executionSource: input.executionSource });
     if (!result.ok) return result;
     await tx.pendingAction.update({ where: { id: child.id }, data: { status: 'consumed', consumedAtTs: now, updatedAtTs: now } });
     return result;

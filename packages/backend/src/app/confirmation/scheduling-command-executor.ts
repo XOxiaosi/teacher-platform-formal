@@ -74,7 +74,7 @@ export function createSchedulingCommandExecutor(
       const audit = await createChangelogService(tx, cipher).recordChange({ teacherId: input.teacherId,
         module: 'scheduling', action: kind === 'cancel' ? 'cancel' : 'update', targetType: 'Schedule', targetId: row.id,
         before: { scheduledStart: row.scheduledStartTs.toISOString(), scheduledEnd: row.scheduledEndTs.toISOString(), status: row.status },
-        after: { day: saved.day, start: saved.start, end: saved.end, status: saved.status }, source: 'agent-confirmed' });
+        after: { day: saved.day, start: saved.start, end: saved.end, status: saved.status }, source: input.executionSource ?? 'agent-confirmed' });
       if (!audit.ok) return audit;
       return ok({ summary: kind === 'cancel' ? '日程已取消' : '日程已改期', references: [{ type: 'Schedule' as const, id: row.id }] });
     } catch (caught) {

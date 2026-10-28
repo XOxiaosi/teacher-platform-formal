@@ -241,7 +241,7 @@ export function createHistoricalMemberZeroExecutor(tx: Prisma.TransactionClient,
           participantIds: [anchor.id, studentId], classFormat: 'small_group',
           location: c.location, operationalNote: c.note || undefined,
           scheduledStart: new Date(session.scheduledStart), scheduledEnd: new Date(session.scheduledEnd),
-          sourceInput: 'AI 确认补录历史小班，零扣课' });
+          sourceInput: input.executionSource === 'agent-autosave' ? 'AI 按教师指令补录历史小班，零扣课' : 'AI 确认补录历史小班，零扣课' });
         if (!saved.ok) return saved;
         scheduleId = saved.value.schedule.id;
         await tx.schedule.update({ where: { id: scheduleId }, data: { status: 'completed' } });
@@ -271,7 +271,7 @@ export function createHistoricalMemberZeroExecutor(tx: Prisma.TransactionClient,
       module: 'teaching-runtime', action: 'create', targetType: 'Student', targetId: studentId,
       before: null, after: { pendingActionId: input.pendingActionId, studentName: c.studentName, studentGrade: c.studentGrade,
         sessions: references.filter(ref => ref.type === 'Schedule').map(ref => ref.id),
-        deductionPerSession: 0, anchorStudentId: anchor.id }, source: 'agent-confirmed' });
+        deductionPerSession: 0, anchorStudentId: anchor.id }, source: input.executionSource ?? 'agent-confirmed' });
     if (!audited.ok) return audited;
     const readback = await tx.lesson.findMany({ where: { teacherId: input.teacherId, studentId,
       scheduleId: { in: references.filter(ref => ref.type === 'Schedule').map(ref => ref.id) }, status: 'attended' } });
@@ -293,7 +293,7 @@ export async function readHistoricalMemberZeroReceipt(tx: Prisma.TransactionClie
   const studentId = students[0]!.id;
   const audit = await tx.changeLog.findFirst({ where: { teacherId: action.teacherId,
     module: 'teaching-runtime', action: 'create', targetType: 'Student', targetId: studentId,
-    source: 'agent-confirmed' }, orderBy: { createdAtTs: 'desc' } });
+    source: { in: ['agent-confirmed', 'agent-autosave'] } }, orderBy: { createdAtTs: 'desc' } });
   if (!audit || !plain(decryptJsonFieldValue(cipher, audit.after))
     || (decryptJsonFieldValue(cipher, audit.after) as Record<string, unknown>).pendingActionId !== action.id) return null;
   const references: ConfirmableActionExecutionResult['references'] = [{ type: 'Student', id: studentId }];

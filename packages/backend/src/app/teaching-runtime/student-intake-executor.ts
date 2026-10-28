@@ -64,7 +64,7 @@ export function createStudentIntakeExecutor(tx: Prisma.TransactionClient, cipher
         const student = await tx.student.findFirst({ where: { teacherId: input.teacherId, id: ids.get(s.key)! }, select: { updatedAtTs: true } });
         if (!student) return err(notFound('学生不存在'));
         const saved = await profile.updateStudentProfile({ teacherId: input.teacherId, studentId: ids.get(s.key)!, expectedUpdatedAt: student.updatedAtTs.toISOString(),
-          changes: { unitPriceCents: s.unitPriceCents }, source: 'agent-confirmed' });
+          changes: { unitPriceCents: s.unitPriceCents }, source: input.executionSource ?? 'agent-confirmed' });
         if (!saved.ok) return saved;
       }
       for (const s of request.students) {

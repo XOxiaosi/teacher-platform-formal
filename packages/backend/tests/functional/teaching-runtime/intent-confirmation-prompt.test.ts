@@ -22,11 +22,14 @@ describe('AI interpretation followed by immutable confirmation', () => {
     const prompt = buildTeachingSystemPrompt({ message: '新增林安', tools: definitions }, '过期规则：直接保存');
     expect(prompt).not.toContain('过期规则');
     expect(prompt).toContain('纯查询直接调用只读工具并回答');
-    expect(prompt).toContain('正式业务新增、修改、删除先用对应.prepare工具');
-    expect(prompt).toContain('教学成果content.save/update和家长反馈草稿feedback.saveDraft/reviseDraft是明确的自动保存例外');
+    expect(prompt).toContain('intentResolution=clear');
+    expect(prompt).toContain('平台直接执行，执行后告知真实结果，不再要求二次确认');
+    expect(prompt).toContain('intentResolution=needs_clarification');
+    expect(prompt).toContain('旧待确认操作不能自动重放');
+    expect(prompt).toContain('教学成果content.save/update和家长反馈草稿feedback.saveDraft/reviseDraft沿用自动保存');
     expect(prompt).toContain('不代表已核对或已发送');
     expect(prompt).toContain('自主选择保存位置、工具和正文');
-    expect(prompt).toContain('不能代替平台确认');
+    expect(prompt).toContain('不能代替教师当前指令或平台确认');
     expect(prompt).toContain('不能擅自选人');
     expect(prompt).toContain('不编造事实');
     expect(prompt).toContain('Asia/Shanghai');

@@ -30,7 +30,11 @@ describe('deferred intent protocol and execution guidance', () => {
       format: { type: 'string', description: '执行值参考："one_to_one"、"small_group"。' },
       intent: { type: 'string' }, replaceIntentId: { type: 'string' },
     } } });
-    expect(JSON.stringify(result.parameters)).not.toMatch(/"(?:enum|required|minLength|minItems)":/);
+    const protocol = result.parameters as { required: string[]; properties: Record<string, unknown> };
+    expect(protocol.required).toEqual(['intentResolution']);
+    expect(protocol.properties.intentResolution).toMatchObject({ enum: ['clear', 'needs_clarification'] });
+    const business = Object.fromEntries(Object.entries(protocol.properties).filter(([key]) => key !== 'intentResolution'));
+    expect(JSON.stringify(business)).not.toMatch(/"(?:enum|required|minLength|minItems)":/);
     expect(result.description).toContain('保存学生档案内的自由文字记录，不创建课程或扣课流水。');
     expect(result.description).toBe('保存学生档案内的自由文字记录，不创建课程或扣课流水。');
     expect(result.description).not.toContain('不因缺业务字段阻塞出卡');

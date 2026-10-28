@@ -143,7 +143,7 @@ export function WechatConnection({ embedded = false }: { embedded?: boolean }) {
         : <p role="status">{labels[connection.status]}。{connection.bound ? '已有微信关联仍保留，可以重新扫码恢复连接。' : '请使用你自己的微信扫码，并在手机上确认。'}</p>}
       <p className="settings-helper">如果正在手机上查看本页，请先在电脑或另一块屏幕打开本页，再使用手机微信扫码。</p>
       <p className="settings-helper">打开二维码 → 用微信扫一扫并在手机确认 → 在微信机器人私聊中继续。使用期间请保持这台电脑上的教师工作台服务运行。</p>
-      <p className="settings-helper">微信中的重要资料变更仍需你明确确认；网页操作不会自动发微信通知。</p>
+      <p className="settings-helper">表达清楚的指令会直接执行，含糊时再向你确认；网页操作不会自动发微信通知。</p>
       {showQr && <div className="wechat-login-qr"><QRCodeSVG value={attempt.qrContent} size={224} marginSize={4} title="使用手机微信扫描连接二维码" /><p className="settings-helper">二维码剩余 {secondsLeft} 秒，过期后可刷新</p></div>}
       {connection?.status === 'verification_required' && <div><label htmlFor="wechat-verification">手机微信显示的验证码</label><Input id="wechat-verification" inputMode="numeric" value={verificationCode} onChange={event => setVerificationCode(event.target.value.replace(/\D/g, ''))} maxLength={12} /><Button disabled={busy || !/^\d{4,12}$/.test(verificationCode)} onClick={() => void verify()}>提交验证码</Button></div>}
       <div className="button-row">
