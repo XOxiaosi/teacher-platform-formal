@@ -93,7 +93,7 @@ export function createLessonService(
 
     async getLesson(lessonId: string) {
       const { prisma } = await resolve();
-      const lesson = await prisma.lesson.findUnique({ where: { id: lessonId } });
+      const lesson = await prisma.lesson.findFirst({ where: { id: lessonId, status: { not: 'voided' } } });
       if (!lesson) return err(notFound('课次不存在'));
       try {
         return ok(toLessonData(lesson, cipher));
@@ -105,7 +105,7 @@ export function createLessonService(
     async getOwnedLesson(input) {
       const { prisma } = await resolve();
       const lesson = await prisma.lesson.findFirst({
-        where: { id: input.lessonId, teacherId: input.teacherId },
+        where: { id: input.lessonId, teacherId: input.teacherId, status: { not: 'voided' } },
       });
       if (!lesson) return err(notFound('课次不存在'));
       try {
@@ -118,7 +118,7 @@ export function createLessonService(
     async listLessonsForSchedule(input) {
       const { prisma } = await resolve();
       const rows = await prisma.lesson.findMany({
-        where: { teacherId: input.teacherId, scheduleId: input.scheduleId },
+        where: { teacherId: input.teacherId, scheduleId: input.scheduleId, status: { not: 'voided' } },
         orderBy: [{ studentId: 'asc' }, { id: 'asc' }],
       });
       try {
@@ -136,8 +136,8 @@ export function createLessonService(
 
       const where = {
         teacherId: input.teacherId,
+        status: input.status ?? { not: 'voided' },
         ...(input.studentId && { studentId: input.studentId }),
-        ...(input.status && { status: input.status }),
         ...(input.dateFrom && { dateTs: { gte: input.dateFrom } }),
         ...(input.dateTo && { dateTs: { lte: input.dateTo } }),
       };
@@ -162,6 +162,7 @@ export function createLessonService(
       const items = await prisma.lesson.findMany({
         where: {
           teacherId: input.teacherId,
+          status: { not: 'voided' },
           dateTs: {
             gte: input.windowStart,
             lt: input.windowEndExclusive,
@@ -179,7 +180,7 @@ export function createLessonService(
     async updateLesson(input: UpdateLessonInput) {
       const { prisma, trustedClock } = await resolve();
       const existing = await prisma.lesson.findUnique({ where: { id: input.lessonId } });
-      if (!existing) return err(notFound('课次不存在'));
+      if (!existing || existing.status === 'voided') return err(notFound('课次不存在'));
 
       const now = await trustedClock.now();
       if (!now.ok) return now;
@@ -188,8 +189,8 @@ export function createLessonService(
       }
 
       try {
-        const updated = await prisma.lesson.update({
-          where: { id: input.lessonId },
+        const changed = await prisma.lesson.updateMany({
+          where: { id: input.lessonId, status: { not: 'voided' }, updatedAtTs: existing.updatedAtTs },
           data: {
             ...(input.progress !== undefined && { progress: encryptOptionalField(cipher, input.progress) }),
             ...(input.studentState !== undefined && { studentState: encryptOptionalField(cipher, input.studentState) }),
@@ -198,7 +199,9 @@ export function createLessonService(
             updatedAtTs: now.value,
           },
         });
-        return ok(toLessonData(updated, cipher));
+        if (changed.count !== 1) return err(versionConflict());
+        const updated = await prisma.lesson.findUnique({ where: { id: input.lessonId } });
+        return updated ? ok(toLessonData(updated, cipher)) : err(notFound('课次不存在'));
       } catch (e) {
         return err(internalError(`更新课次失败：${e instanceof Error ? e.message : String(e)}`));
       }
@@ -208,7 +211,7 @@ export function createLessonService(
       const { prisma } = await resolve();
       const update = async (tx: LessonPrismaClient) => {
         const existing = await tx.lesson.findUnique({ where: { id: input.lessonId } });
-        if (!existing) return err(notFound('课次不存在'));
+        if (!existing || existing.status === 'voided') return err(notFound('课次不存在'));
 
         const transition = validateLessonTransition(
           existing.status as LessonStatus,

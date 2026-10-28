@@ -12,6 +12,7 @@ import { registerTeachingProposals } from './teaching-proposals.js';
 import { canonicalIntent, intentHash, INTENT_ACTION, jsonArguments, object } from './deferred-intent-format.js';
 import { legacyIntentAction, type DeferredIntentPlan } from './deferred-intent.js';
 import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
+import { parseCompletedScheduleVoid, previewCompletedScheduleVoid } from '../confirmation/completed-schedule-void.js';
 
 const invalid = (message: string) => err(validationError(message, 'intentConfirmation'));
 const VERIFIED_COMPLETION_READBACKS = new Set(['lessons.complete.prepare', 'lessons.backfillComplete.prepare',
@@ -47,6 +48,16 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
       return err(notFound('原意图已变化或任务已失效，请重新确认'));
     if (!await memorySourcesCurrent(tx, input.teacherId, plan.executionId, sourceAccess))
       return invalid('历史记忆来源已删除或更改，请发送新消息重新整理意图');
+    if (plan.toolName === 'scheduling.cancel.prepare' && typeof plan.args.scheduleId === 'string') {
+      const row = await tx.schedule.findFirst({ where: { id: plan.args.scheduleId, teacherId: input.teacherId }, select: { status: true } });
+      if (row?.status === 'completed') {
+        const expected = parseCompletedScheduleVoid(plan.completedVoid, plan.args.scheduleId);
+        if (!expected) return invalid('旧确认卡没有退课时明细，请重新发起删除并核对');
+        const current = await previewCompletedScheduleVoid(tx, input.teacherId, plan.args.scheduleId, cipher);
+        if (!current.ok) return current;
+        if (canonicalIntent(current.value) !== canonicalIntent(expected)) return invalid('课程或课时余额已变化，请重新核对删除影响');
+      } else if (plan.completedVoid) return invalid('课程状态已变化，请重新核对删除影响');
+    }
     // The client is the existing transaction, never a new connection. Original
     // prepare handlers can read current versions and create a child snapshot;
     // any returned error rolls both that snapshot and business writes back.

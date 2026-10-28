@@ -189,7 +189,7 @@ export function createStudentTimelineService(
           include: { assessment: true, communicationDetail: true },
         }),
         prisma.lesson.findMany({
-          where: { teacherId: input.teacherId, studentId: input.studentId },
+          where: { teacherId: input.teacherId, studentId: input.studentId, status: { not: 'voided' } },
         }),
         prisma.parentFeedback.findMany({
           where: { teacherId: input.teacherId, studentId: input.studentId, deletedAtTs: null },
@@ -252,7 +252,7 @@ export function createStudentTimelineService(
       }
       if (input.entryType === 'lesson') {
         const lesson = await prisma.lesson.findFirst({
-          where: { id: input.entryId, teacherId: input.teacherId, studentId: input.studentId },
+          where: { id: input.entryId, teacherId: input.teacherId, studentId: input.studentId, status: { not: 'voided' } },
         });
         if (!lesson) return err(notFound('时间线课程不存在'));
         return ok({ type: 'lesson' as const, lesson: toLessonDetail(lesson, cipher) });

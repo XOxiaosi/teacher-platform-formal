@@ -8,6 +8,12 @@ const rule = (overrides: Partial<RecurrenceRule> = {}): RecurrenceRule => ({
 const data = (rules: RecurrenceRule[], schedules: Schedule[] = []): DemoData => ({ students: [], schedules, recurrenceRules: rules, payments: [], memos: [], feedbacks: [], completionRecords: [], studioName: '演示' });
 
 describe('recurrence projection', () => {
+  it('hides a voided occurrence without projecting it again, while preserving later weeks', () => {
+    const existing = rule();
+    const voided: Schedule = { ...scheduleFromRule(existing, '2026-01-05'), status: '已取消', voided: true };
+    const visible = schedulesInRange(data([existing], [voided]), '2026-01-05', '2026-01-12');
+    expect(visible.map(item => item.day)).toEqual(['2026-01-12']);
+  });
   it('释放已改时例外的原时段，但仍检查例外的真实时段', () => {
     const existing = rule({ endDate: '2026-01-05' });
     const moved = { ...scheduleFromRule(existing, '2026-01-05'), start: '12:00', end: '13:00' };

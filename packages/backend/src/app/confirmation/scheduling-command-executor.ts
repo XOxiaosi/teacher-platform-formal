@@ -5,6 +5,7 @@ import { parseRfc3339Instant } from '../../features/feedback/rfc3339-instant.js'
 import { createChangelogService } from '../../shared/changelog/index.js';
 import { createFieldCipherFromEnv, decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ConfirmableActionExecutor } from './types.js';
+import { executeCompletedScheduleVoid, parseCompletedScheduleVoid } from './completed-schedule-void.js';
 
 const invalid = (message: string) => err(validationError(message, 'parameters'));
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -26,6 +27,14 @@ export function createSchedulingCommandExecutor(
     const row = await tx.schedule.findFirst({ where: { id: input.target.id, teacherId: input.teacherId },
       include: { participants: { orderBy: { createdAtTs: 'asc' } } } });
     if (!row) return err(notFound('日程不存在'));
+    if (kind === 'cancel' && Object.hasOwn(args, 'completedVoid')) {
+      if (Object.keys(args).sort().join(',') !== 'completedVoid,scheduleId') return invalid('已完成课程确认内容无效');
+      const expected = parseCompletedScheduleVoid(args.completedVoid, row.id);
+      if (!expected) return invalid('已完成课程确认快照无效，请重新核对');
+      const result = await executeCompletedScheduleVoid(tx, input.teacherId, expected, suppliedCipher ?? createFieldCipherFromEnv());
+      if (!result.ok) return result;
+      return ok({ summary: `已删除课程并退回课时：${expected.rows.map(item => `${item.studentName} ${item.refund} 课时`).join('；')}`, references: [{ type: 'Schedule' as const, id: row.id }] });
+    }
     if (row.classFormat === null) return legacy.execute(input);
     if (row.classFormat !== 'one_to_one' && row.classFormat !== 'small_group') return invalid('课程形式无效，请核对课表');
     const keys = kind === 'cancel' ? ['scheduleId', 'expectedUpdatedAt'] : ['scheduleId', 'expectedUpdatedAt', 'replacement'];

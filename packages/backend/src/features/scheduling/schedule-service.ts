@@ -257,6 +257,7 @@ export function createScheduleService(
 
       const where = {
         teacherId: input.teacherId,
+        lessons: { none: { status: 'voided' } },
         ...(input.studentId && { studentId: input.studentId }),
         ...(input.type && { type: input.type }),
         ...(input.status && { status: input.status }),
@@ -286,6 +287,7 @@ export function createScheduleService(
       const items = await prisma.schedule.findMany({
         where: {
           teacherId: input.teacherId,
+          lessons: { none: { status: 'voided' } },
           scheduledStartTs: {
             gte: input.windowStart,
             lt: input.windowEndExclusive,
@@ -322,6 +324,7 @@ export function createScheduleService(
 
       const where = {
         teacherId: input.teacherId,
+        lessons: { none: { status: 'voided' } },
         type: input.type,
         scheduledStartTs: { lt: input.windowEndExclusive },
         scheduledEndTs: { gt: input.windowStart },
@@ -436,11 +439,11 @@ export function createScheduleService(
         where: { id: input.scheduleId, teacherId: input.teacherId },
       });
       if (!existing) return err(notFound('日程不存在'));
-
       // D49: 恢复仅限 cancelled
       const transition = validateTransition(existing.status as ScheduleStatus, 'planned');
       if (!transition.ok) return transition;
-
+      const voided = await prisma.lesson.findFirst({ where: { scheduleId: input.scheduleId, teacherId: input.teacherId, status: 'voided' }, select: { id: true } });
+      if (voided) return err(validationError('已删除的完课不能恢复为待上课排期', 'scheduleId'));
       // 冲突检查：同教师非 cancelled/missed 日程不得与该日程时间窗重叠
       const conflict = await prisma.schedule.findFirst({
         where: {

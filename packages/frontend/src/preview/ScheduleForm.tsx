@@ -28,7 +28,7 @@ export function persistedScheduleSources(data: Pick<DemoData, 'schedules' | 'stu
     id: `rule-source:${rule.id}`, day: rule.startDate, start: rule.start, end: rule.end,
     location: rule.location, participants: rule.participants, format: rule.format, note: rule.note, status: '已排期',
   }));
-  return [...data.schedules, ...rules].filter((schedule) => {
+  return [...data.schedules.filter(schedule => !schedule.voided), ...rules].filter((schedule) => {
     if (!normalized) return true;
     const people = schedule.participants.map((id) => data.students.find((student) => student.id === id)?.name || '').join(' ');
     const grades = schedule.participants.map((id) => data.students.find((student) => student.id === id)?.grade || '').join(' ');

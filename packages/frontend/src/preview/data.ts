@@ -9,6 +9,7 @@ export type Schedule = {
   participants: string[]; format: '一对一' | '小班'; note: string; status: '已排期' | '已完成' | '已取消';
   /** A stored exception or materialized history for a recurring occurrence. */
   recurrenceRuleId?: string; recurrenceDay?: string;
+  voided?: boolean;
   attendance?: LessonAttendance[];
 };
 export type RecurrenceRule = {

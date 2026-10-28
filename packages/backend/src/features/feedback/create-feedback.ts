@@ -230,7 +230,7 @@ export function createFeedbackWriter(options: CreateFeedbackServiceOptions): Fee
           if (!student) return { kind: 'error' as const, error: notFound('学生不存在') };
           let effectiveLessonId: string | undefined = input.generationTaskId ? undefined : input.lessonId;
           if (effectiveLessonId !== undefined) {
-            const lesson = await tx.lesson.findFirst({ where: { id: effectiveLessonId, teacherId: input.teacherId, studentId: input.studentId }, select: { id: true } });
+            const lesson = await tx.lesson.findFirst({ where: { id: effectiveLessonId, teacherId: input.teacherId, studentId: input.studentId, status: { not: 'voided' } }, select: { id: true } });
             if (!lesson) return { kind: 'error' as const, error: notFound('课次不存在') };
           }
 
@@ -251,7 +251,7 @@ export function createFeedbackWriter(options: CreateFeedbackServiceOptions): Fee
             windowEndDate = payload.windowEnd ? parseRfc3339Instant(payload.windowEnd) ?? null : null;
             effectiveLessonId = payload.lessonIds?.[0];
             if (effectiveLessonId) {
-              const lesson = await tx.lesson.findFirst({ where: { id: effectiveLessonId, teacherId: input.teacherId, studentId: input.studentId }, select: { id: true } });
+              const lesson = await tx.lesson.findFirst({ where: { id: effectiveLessonId, teacherId: input.teacherId, studentId: input.studentId, status: { not: 'voided' } }, select: { id: true } });
               if (!lesson) return { kind: 'error' as const, error: notFound('反馈草稿任务课程不存在') };
             }
             taskToSave = generationTask.id;

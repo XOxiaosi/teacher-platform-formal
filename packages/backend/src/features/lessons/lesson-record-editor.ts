@@ -137,7 +137,7 @@ export function createLessonRecordEditor(
       if (!structure.ok) return structure;
 
       const before = await prisma.lesson.findFirst({
-        where: { id: input.lessonId, teacherId: input.teacherId },
+        where: { id: input.lessonId, teacherId: input.teacherId, status: { not: 'voided' } },
       });
       if (!before) return err(notFound('课次不存在'));
 
@@ -169,6 +169,7 @@ export function createLessonRecordEditor(
         where: {
           id: input.lessonId,
           teacherId: input.teacherId,
+          status: { not: 'voided' },
           updatedAtTs: before.updatedAtTs,
         },
         data: buildUpdateData(input.changes, nextToken, cipher),

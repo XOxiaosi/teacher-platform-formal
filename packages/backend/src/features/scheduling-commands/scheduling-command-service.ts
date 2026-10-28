@@ -16,6 +16,7 @@ export interface ScheduleView {
   participants: string[]; format: ScheduleFormat; note: string; status: ScheduleStatusLabel;
   /** Materialized per-participant lesson status for formal attendance correction. */
   attendance: Array<{ lessonId: string; studentId: string; status: 'attended' | 'absent' | 'pending'; updatedAt: string }>;
+  voided?: boolean;
   recurrenceRuleId?: string; recurrenceDay?: string; createdAt?: string; updatedAt: string; version: string;
 }
 export interface RecurrenceRuleView {
@@ -116,7 +117,7 @@ export function createSchedulingCommandService(options: SchedulingCommandService
       prisma.schedule.findMany({ where: { teacherId, type: 'lesson', classFormat: { not: null } }, include: scheduleInclude, orderBy: [{ scheduledStartTs: 'asc' }, { id: 'asc' }] }),
       prisma.recurrenceRule.findMany({ where: { teacherId }, include: ruleInclude, orderBy: { createdAtTs: 'asc' } }),
       prisma.scheduleRevision.findMany({ where: { teacherId }, orderBy: { createdAtTs: 'asc' } }),
-      prisma.scheduleCompletionSnapshot.findMany({ where: { teacherId }, orderBy: { createdAtTs: 'asc' } }),
+      prisma.scheduleCompletionSnapshot.findMany({ where: { teacherId, lesson: { status: { not: 'voided' } } }, orderBy: { createdAtTs: 'asc' } }),
       createDatabaseTrustedClock(prisma).now(),
     ]);
     if (!now.ok) return err(now.error);
@@ -361,6 +362,7 @@ export function createSchedulingCommandService(options: SchedulingCommandService
         const found = await resolveOccurrence(tx, teacherId, occurrenceId); if (!found.ok || !found.value.row) return found.ok ? err(notFound('已取消排期不存在')) : found;
         if (!matchesVersion(found.value.row, input.expectedUpdatedAt)) return err(versionConflict());
         if (found.value.row.status !== 'cancelled') return err(validationError('该排期不能恢复', 'occurrenceId'));
+        if (found.value.row.lessons.some((lesson: { status: string }) => lesson.status === 'voided')) return err(validationError('已删除的完课不能恢复为待上课排期', 'occurrenceId'));
         const fields = toSchedule(found.value.row, cipher);
         const original = found.value.row.recurrenceRuleId && found.value.row.recurrenceDay
           ? { ruleId: found.value.row.recurrenceRuleId, day: localDay(found.value.row.recurrenceDay) }
@@ -461,7 +463,7 @@ function synthetic(value: string) { const marker = value.lastIndexOf('@'); const
 function matchesVersion(row: { updatedAtTs?: Date } | undefined, expected: string | undefined) { return !!expected && !!row?.updatedAtTs && row.updatedAtTs.toISOString() === expected; }
 function toSchedule(row: any, cipher: FieldCipher | undefined): ScheduleView {
   const updatedAt = row.updatedAtTs.toISOString();
-  return { id: row.id, day: localDay(row.scheduledStartTs), start: localTime(row.scheduledStartTs), end: localTime(row.scheduledEndTs), location: row.locationCiphertext ? decryptFieldValue(cipher, row.locationCiphertext) : '', participants: (row.participants ?? []).map((p: any) => p.studentId), attendance: (row.lessons ?? []).map((lesson: any) => ({ lessonId: lesson.id, studentId: lesson.studentId, status: attendanceStatusWeb(lesson.status), updatedAt: lesson.updatedAtTs.toISOString() })), format: formatWeb(row.classFormat), note: row.operationalNoteCiphertext ? decryptFieldValue(cipher, row.operationalNoteCiphertext) : '', status: statusWeb(row.status), ...(row.recurrenceRuleId ? { recurrenceRuleId: row.recurrenceRuleId } : {}), ...(row.recurrenceDay ? { recurrenceDay: localDay(row.recurrenceDay) } : {}), ...(row.createdAtTs ? { createdAt: row.createdAtTs.toISOString() } : {}), updatedAt, version: updatedAt };
+  return { id: row.id, day: localDay(row.scheduledStartTs), start: localTime(row.scheduledStartTs), end: localTime(row.scheduledEndTs), location: row.locationCiphertext ? decryptFieldValue(cipher, row.locationCiphertext) : '', participants: (row.participants ?? []).map((p: any) => p.studentId), attendance: (row.lessons ?? []).filter((lesson: any) => lesson.status !== 'voided').map((lesson: any) => ({ lessonId: lesson.id, studentId: lesson.studentId, status: attendanceStatusWeb(lesson.status), updatedAt: lesson.updatedAtTs.toISOString() })), ...(row.lessons?.some((lesson: any) => lesson.status === 'voided') ? { voided: true } : {}), format: formatWeb(row.classFormat), note: row.operationalNoteCiphertext ? decryptFieldValue(cipher, row.operationalNoteCiphertext) : '', status: statusWeb(row.status), ...(row.recurrenceRuleId ? { recurrenceRuleId: row.recurrenceRuleId } : {}), ...(row.recurrenceDay ? { recurrenceDay: localDay(row.recurrenceDay) } : {}), ...(row.createdAtTs ? { createdAt: row.createdAtTs.toISOString() } : {}), updatedAt, version: updatedAt };
 }
 function toRule(row: any, cipher: FieldCipher | undefined): RecurrenceRuleView { const updatedAt = row.updatedAtTs.toISOString(); return { id: row.id, startDate: localDay(row.startDate), weekdays: Array.isArray(row.weekdays) ? row.weekdays as number[] : [], ...(row.endDate ? { endDate: localDay(row.endDate) } : {}), enabled: row.enabled, start: row.startTime, end: row.endTime, location: decryptFieldValue(cipher, row.locationCiphertext), participants: (row.participants ?? []).map((p: any) => p.studentId), format: formatWeb(row.classFormat), note: row.operationalNoteCiphertext ? decryptFieldValue(cipher, row.operationalNoteCiphertext) : '', updatedAt, version: updatedAt }; }
 function ruleFields(rule: any, cipher: FieldCipher | undefined, day: string): ScheduleFields { const dto = toRule(rule, cipher); return { day, start: dto.start, end: dto.end, location: dto.location, participants: dto.participants, format: dto.format, note: dto.note }; }

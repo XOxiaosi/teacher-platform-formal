@@ -17,6 +17,7 @@ import type { StudentData } from '../../features/students/index.js';
 import type { ScheduleData } from '../../features/scheduling/index.js';
 import type { LessonData } from '../../features/lessons/index.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
+import type { CompletedScheduleVoidPreview } from './completed-schedule-void.js';
 
 export interface ConfirmationObjectReference {
   // 创建型确认结果可引用新建记录、来源记录或重复规则。PendingAction 自身
@@ -162,6 +163,7 @@ export interface EditConfirmationOwnerPorts {
 export interface CreateConfirmationGatewayOptions {
   pendingActions: Pick<PendingActionService, 'createPendingAction'>;
   schedules: Pick<ScheduleService, 'getSchedule'>;
+  completedScheduleVoid?: (teacherId: string, scheduleId: string) => Promise<Result<CompletedScheduleVoidPreview, CommonError>>;
   /** 保留旧装配兼容；P3-15 起状态更正不再通过该网关执行。 */
   lessons?: Pick<LessonService, 'getLesson'>;
   students: Pick<StudentService, 'getStudent'>;

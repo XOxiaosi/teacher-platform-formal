@@ -51,7 +51,7 @@ export function scheduleFromRule(rule: RecurrenceRule, day: string): Schedule {
  * week limit: a far-future weekly rule remains visible when that week is opened.
  */
 export function schedulesInRange(data: DemoData, from: string, to: string): Schedule[] {
-  const direct = data.schedules.filter((item) => item.day >= from && item.day <= to);
+  const direct = data.schedules.filter((item) => !item.voided && item.day >= from && item.day <= to);
   const projected: Schedule[] = [];
   for (const rule of data.recurrenceRules) {
     const start = rule.startDate > from ? rule.startDate : from;

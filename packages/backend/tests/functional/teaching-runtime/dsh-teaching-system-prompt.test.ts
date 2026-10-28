@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TEACHING_SYSTEM_PROMPT, teachingSystemPrompt } from '../../../../../scripts/dsh-teaching-host.js';
-import { projectTeachingModelToolDefinitions } from '../../../../../scripts/dsh-teaching-system-prompt.js';
+import { buildTeachingSystemPrompt, projectTeachingModelToolDefinitions } from '../../../../../scripts/dsh-teaching-system-prompt.js';
 import { createTeachingRegistry } from '../../../src/app/teaching-runtime/create-teaching-registry.js';
 import type { TeacherServiceQueryDependencies } from '../../../src/app/teaching-runtime/teacher-service-query-tools.js';
 import { createTeachingQueryTools } from '../../../src/app/teaching-runtime/teaching-query-tools.js';
@@ -33,6 +33,12 @@ function realQueryTools() {
 }
 
 describe('current-turn teaching system prompt', () => {
+  it('in the intent-confirmation branch requires per-student refund review for completed courses', () => {
+    const text = buildTeachingSystemPrompt({ message: '删除九月十八日已完成的课程并退课时', tools: [{ name: 'scheduling.cancel.prepare', parameters: { properties: { intent: { type: 'string' } } } }] }, TEACHING_SYSTEM_PROMPT, at);
+    expect(text).toContain('删除已完成课程');
+    expect(text).toContain('scheduling.cancel.prepare');
+    expect(text).toContain('实际扣课及退回课时');
+  });
   it('allows requested exercises without conflicting with the cancelled lesson-preparation scope or business confirmations', () => {
     const tools = realQueryTools();
     const message = '根据资料给学生出一份每日练习并保存';

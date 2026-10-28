@@ -124,6 +124,20 @@ async function scheduleIntent(
   const existing = await options.schedules.getSchedule(scheduleId.value);
   if (!existing.ok) return existing;
   if (existing.value.teacherId !== input.teacherId) return err(notFound('日程不存在'));
+  if (targetStatus === 'cancelled' && existing.value.status === 'completed') {
+    if (!options.completedScheduleVoid) return err(validationError('已完成课程删除暂不可用，请重新打开后核对', 'scheduleId'));
+    const preview = await options.completedScheduleVoid(input.teacherId, scheduleId.value);
+    if (!preview.ok) return preview;
+    const details = preview.value.rows.map(row => `${row.studentName}：退回 ${row.refund} 课时，余额 ${row.balance} → ${row.balance + row.refund}`).join('；');
+    const time = (value: string) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
+    return createOutput(options, {
+      teacherId: input.teacherId, conversationId: input.conversationId, toolCallId: input.toolCallId,
+      actionName: 'scheduling.cancel', target: { type: 'Schedule', id: scheduleId.value },
+      parameters: { scheduleId: scheduleId.value, completedVoid: preview.value },
+      beforeSummary: '课程已完成，已有出勤及课时记录',
+      afterSummary: `删除 ${time(preview.value.scheduledStart)} 至 ${time(preview.value.scheduledEnd)}（北京时间）的已完成课程并撤销其出勤（不记缺勤）；${details}。保留账本与审计记录。`,
+    });
+  }
   const transition = validateTransition(existing.value.status as ScheduleStatus, targetStatus);
   if (!transition.ok) return transition;
   return createOutput(options, {

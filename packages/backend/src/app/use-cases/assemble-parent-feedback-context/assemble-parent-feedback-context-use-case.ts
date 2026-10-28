@@ -37,7 +37,7 @@ export function createAssembleParentFeedbackContextUseCase(
       if (input.lessonIds !== undefined) {
         if (!Array.isArray(input.lessonIds) || input.lessonIds.length === 0 || input.lessonIds.some(id => typeof id !== 'string' || !id.trim())
           || new Set(input.lessonIds).size !== input.lessonIds.length) return err(validationError('lessonIds 必须是非空且不重复的课次列表', 'lessonIds'));
-        const lessons = await prisma.lesson.findMany({ where: { id: { in: input.lessonIds }, teacherId, studentId }, select: { id: true, scheduleId: true } });
+        const lessons = await prisma.lesson.findMany({ where: { id: { in: input.lessonIds }, teacherId, studentId, status: { not: 'voided' } }, select: { id: true, scheduleId: true } });
         if (lessons.length !== input.lessonIds.length) return err(notFound('课程记录不存在'));
         lessonIds = input.lessonIds;
         selectedLessons = new Map(lessons.map(lesson => [lesson.id, lesson.scheduleId]));
@@ -67,7 +67,7 @@ export function createAssembleParentFeedbackContextUseCase(
           const data = decryptJsonFieldValue(cipher, record.structuredData) as { lessonId?: string } | null;
           return data?.lessonId ? [data.lessonId] : [];
         });
-        const linked = linkedIds.length ? await prisma.lesson.findMany({ where: { id: { in: linkedIds }, teacherId, studentId }, select: { id: true } }) : [];
+        const linked = linkedIds.length ? await prisma.lesson.findMany({ where: { id: { in: linkedIds }, teacherId, studentId, status: { not: 'voided' } }, select: { id: true } }) : [];
         lessonIds = linked.map(lesson => lesson.id);
       }
       const resolved = await resolveFeedbackEvidence({ client: prisma, teacherId, studentId, cipher,

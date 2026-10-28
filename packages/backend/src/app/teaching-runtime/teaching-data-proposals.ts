@@ -11,6 +11,7 @@ import { createFeedbackService } from '../../features/feedback/index.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { createConfirmationGateway } from '../confirmation/confirmation-gateway.js';
+import { previewCompletedScheduleVoid } from '../confirmation/completed-schedule-void.js';
 import { createAssembleParentFeedbackContextUseCase } from '../use-cases/assemble-parent-feedback-context/index.js';
 import type { AssembleParentFeedbackContextResult } from '../use-cases/assemble-parent-feedback-context/types.js';
 import { buildFeedbackDraftConfirmationArgs, parseFeedbackDraftProposalArgs } from './feedback-draft-proposal-arguments.js';
@@ -34,7 +35,7 @@ const proposals = [
     parameters: object({ studentId: string, changes: object({ name: string, grade: string, stageGoal: { type: ['string', 'null'] } }, []) }, ['studentId', 'changes']) },
   { tool: 'scheduling.reschedule.prepare', action: 'scheduling.reschedule', description: '准备已有课程改期确认卡；不影响课时或原完课流水',
     parameters: object({ scheduleId: string, replacement: object({ scheduledStart: timestamp, scheduledEnd: timestamp }, ['scheduledStart', 'scheduledEnd']) }, ['scheduleId', 'replacement']) },
-  { tool: 'scheduling.cancel.prepare', action: 'scheduling.cancel', description: '准备取消一条未完成日程的确认卡；已完成课程不能通过取消抹去出勤和课时',
+  { tool: 'scheduling.cancel.prepare', action: 'scheduling.cancel', description: '准备删除或取消一条课程的确认卡；已完成课程先核对每位学生原扣课及退款，确认后撤销出勤并退回实际扣课',
     parameters: object({ scheduleId: string }, ['scheduleId']) },
   { tool: 'students.updateStatus.prepare', action: 'students.updateStatus', description: '准备暂停、恢复或结束已有学生状态的确认卡；不删除档案和账本',
     parameters: object({ studentId: string, status: { type: 'string', enum: ['active', 'paused', 'finished'] } }, ['studentId', 'status']) },
@@ -106,7 +107,7 @@ export function registerTeachingDataProposals(registry: ToolRegistry, options: O
               || row.status === 'pending' && row.expiresAtTs > now[0]!.now);
             return pending.createPendingAction({ ...intent, toolCallId: reusable?.toolCallId ?? `${prefix}:${previous.length}` });
           } },
-          schedules, students,
+          schedules, students, completedScheduleVoid: (teacherId, scheduleId) => previewCompletedScheduleVoid(db, teacherId, scheduleId, options.cipher),
           editOwners: {
             studentProfiles: { async getOwnedStudentProfile(input) {
               const result = await students.getStudent(input.studentId);

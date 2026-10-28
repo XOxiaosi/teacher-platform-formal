@@ -9,6 +9,7 @@ import { memorySourcesCurrent } from '../../features/teaching-tasks/teaching-tas
 import { deferredDefinition, intentHash, intentSummary, INTENT_ACTION, jsonArguments, MAX_INTENT_SUMMARY, object } from './deferred-intent-format.js';
 import { intentStudentNames } from './deferred-intent-student-names.js';
 import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
+import { previewCompletedScheduleVoid, type CompletedScheduleVoidPreview } from '../confirmation/completed-schedule-void.js';
 
 export interface DeferredIntentOptions {
   getClient: () => Promise<PrismaClient>; cipher: FieldCipher; signer: ActionTokenSigner;
@@ -21,6 +22,7 @@ export interface DeferredIntentPlan {
   version: 1; toolName: string; args: Record<string, unknown>; intent: string;
   taskId: string; executionId: string; sourceTurnId: string; sourceHash: string;
   sourceSeq: number; referenceTime: string; contextEpoch: number; planHash: string;
+  completedVoid?: CompletedScheduleVoidPreview;
 }
 class IntentRollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('intent proposal rollback'); } }
 export const legacyIntentAction = (toolName: string) => ({
@@ -73,7 +75,18 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             if (args.sourceText === undefined) args.sourceText = decryptFieldValue(options.cipher, source.content);
             if (args.summary === undefined && typeof args.sourceText === 'string') args.summary = args.sourceText;
           }
-          const summary = intentSummary(definition.name, args, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args));
+          let completedVoid: CompletedScheduleVoidPreview | undefined;
+          if (definition.name === 'scheduling.cancel.prepare' && typeof args.scheduleId === 'string') {
+            const target = await tx.schedule.findFirst({ where: { id: args.scheduleId, teacherId: options.teacherId }, select: { status: true } });
+            if (target?.status === 'completed') {
+              const preview = await previewCompletedScheduleVoid(tx, options.teacherId, args.scheduleId, options.cipher);
+              if (!preview.ok) return preview;
+              completedVoid = preview.value;
+            }
+          }
+          const time = (value: string) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
+          const impact = completedVoid ? `\n\n已完成课程：${time(completedVoid.scheduledStart)} 至 ${time(completedVoid.scheduledEnd)}（北京时间）。删除后撤销出勤，不记缺勤；${completedVoid.rows.map(row => `${row.studentName}退回 ${row.refund} 课时，余额 ${row.balance} → ${row.balance + row.refund}`).join('；')}。保留原流水和审计记录。` : '';
+          const summary = intentSummary(definition.name, args, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args)) + impact;
           if (summary.length > MAX_INTENT_SUMMARY) return err(validationError('确认内容过长，请分次整理', 'arguments'));
           const toolCallId = `intent:${intentHash([options.executionId, options.sourceTurnId, definition.name, args])}`;
           const existing = await tx.pendingAction.findUnique({ where: { teacherId_toolCallId: { teacherId: options.teacherId, toolCallId } } });
@@ -85,7 +98,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           }
           const body = { version: 1 as const, toolName: definition.name, args, intent, taskId: options.taskId, executionId: options.executionId,
             sourceTurnId: source.id, sourceSeq: source.seq, sourceHash: intentHash(decryptFieldValue(options.cipher, source.content)),
-            referenceTime: now.toISOString(), contextEpoch: task.contextEpoch };
+            referenceTime: now.toISOString(), contextEpoch: task.contextEpoch, ...(completedVoid && { completedVoid }) };
           const parameters = { ...body, planHash: intentHash(body) };
           const previous = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
             status: 'pending', batchParentId: null, actionName: { in: [INTENT_ACTION, legacyIntentAction(definition.name)] } } });

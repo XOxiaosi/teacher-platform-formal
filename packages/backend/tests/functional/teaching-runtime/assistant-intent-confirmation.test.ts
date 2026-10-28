@@ -10,13 +10,15 @@ import { createWechatOutboundSender } from '../../../src/features/wechat/outboun
 import { createChannelMessageService } from '../../../src/features/wechat/channel-message-service.js';
 import { createWechatConfirmationPresentation } from '../../../src/features/wechat/wechat-confirmation-presentation.js';
 import { createWechatConfirmationCommands } from '../../../src/app/teaching-runtime/wechat-confirmation-commands.js';
-import { createFieldCipher, decryptFieldValue, decryptJsonFieldValue, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
+import { createFieldCipher, decryptFieldValue, decryptJsonFieldValue, encryptFieldValue, encryptJsonFieldValue, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
 import { createTeachingTaskRuntimeRunner } from '../../../src/app/teaching-runtime/task-runtime-runner.js';
 import type { TeachingRuntimeDriver } from '../../../src/app/teaching-runtime/runtime-driver.js';
 import { createConfirmationTransactionPort } from '../../../src/app/confirmation/confirmation-transaction-port.js';
 import { createConfirmPendingActionUseCase } from '../../../src/app/use-cases/confirm-pending-action/index.js';
 import { createCancelPendingActionUseCase } from '../../../src/app/use-cases/cancel-pending-action/index.js';
 import { createLessonLedgerService } from '../../../src/features/payments/index.js';
+import { intentHash } from '../../../src/app/teaching-runtime/deferred-intent-format.js';
+import { createLessonCompletionUseCase } from '../../../src/app/use-cases/lesson-completion/index.js';
 
 let database: IsolatedPostgres;
 let prisma: PrismaClient;
@@ -71,6 +73,52 @@ async function setup() {
 }
 
 describe('AI write intents defer business execution until an authenticated confirmation', () => {
+  it('shows the actual refund for each student and voids a completed course only after confirmation', async () => {
+    const s = await setup();
+    const students = await Promise.all(['测试甲', '测试乙'].map(name => prisma.student.create({ data: { teacherId: s.teacherId, name: encryptFieldValue(cipher, name), grade: '高二' } })));
+    const schedule = await prisma.schedule.create({ data: { teacherId: s.teacherId, studentId: students[0]!.id, type: 'lesson', title: '测试小班', classFormat: 'small_group', scheduledStartTs: new Date('2032-09-18T02:00:00Z'), scheduledEndTs: new Date('2032-09-18T04:00:00Z'), status: 'planned', participants: { create: students.map(student => ({ teacherId: s.teacherId, studentId: student.id })) } } });
+    const completed = await createLessonCompletionUseCase({ getClient: async () => prisma, cipher }).completeLesson({ teacherId: s.teacherId, scheduleId: schedule.id, attendance: students.map((student, index) => ({ studentId: student.id, status: 'attended' as const, deductionUnits: index + 1, expectedBalance: 0 })) });
+    expect(completed.ok).toBe(true);
+    const sent = await s.send('删除已完成的课程并退回扣掉的课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id });
+    expect(sent.results[0]).toMatchObject({ ok: true });
+    const card = await s.card();
+    expect(card.summary).toContain('测试甲退回 1 课时');
+    expect(card.summary).toContain('测试乙退回 2 课时');
+    expect((await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('completed');
+    const saved = await s.confirm().confirm(card.input);
+    expect(saved, JSON.stringify(saved)).toMatchObject({ ok: true });
+    expect((await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('cancelled');
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_reversal' } })).toBe(2);
+    expect(await s.confirm().confirm(card.input)).toEqual(saved);
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_reversal' } })).toBe(2);
+  });
+  it('rejects a completed-course intent when a balance changes after its refund preview', async () => {
+    const s = await setup();
+    const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: '合成学生', grade: '高二' } });
+    const schedule = await prisma.schedule.create({ data: { teacherId: s.teacherId, studentId: student.id, type: 'lesson', title: '测试课程', classFormat: 'one_to_one', scheduledStartTs: new Date('2032-09-18T02:00:00Z'), scheduledEndTs: new Date('2032-09-18T04:00:00Z'), status: 'planned', participants: { create: [{ teacherId: s.teacherId, studentId: student.id }] } } });
+    expect((await createLessonCompletionUseCase({ getClient: async () => prisma, cipher }).completeLesson({ teacherId: s.teacherId, scheduleId: schedule.id, attendance: [{ studentId: student.id, status: 'attended', deductionUnits: 2, expectedBalance: 0 }] })).ok).toBe(true);
+    await s.send('删除已完成课程并退课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id });
+    const card = await s.card();
+    await prisma.payment.create({ data: { teacherId: s.teacherId, studentId: student.id, amount: 100, lessonCount: 1, paidAtTs: new Date() } });
+    expect((await s.confirm().confirm(card.input)).ok).toBe(false);
+    expect((await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('completed');
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_reversal' } })).toBe(0);
+  });
+  it('rejects an older confirmed-intent card that contains no refund preview', async () => {
+    const s = await setup();
+    const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: '历史卡测试', grade: '高二' } });
+    const schedule = await prisma.schedule.create({ data: { teacherId: s.teacherId, studentId: student.id, type: 'lesson', title: '测试课程', classFormat: 'one_to_one', scheduledStartTs: new Date('2032-09-18T02:00:00Z'), scheduledEndTs: new Date('2032-09-18T04:00:00Z'), status: 'planned', participants: { create: [{ teacherId: s.teacherId, studentId: student.id }] } } });
+    expect((await createLessonCompletionUseCase({ getClient: async () => prisma, cipher }).completeLesson({ teacherId: s.teacherId, scheduleId: schedule.id, attendance: [{ studentId: student.id, status: 'attended', deductionUnits: 2, expectedBalance: 0 }] })).ok).toBe(true);
+    await s.send('删除已完成课程并退课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id });
+    const card = await s.card();
+    const current = card.parameters as Record<string, unknown>;
+    const { completedVoid: _impact, planHash: _hash, ...body } = current;
+    await prisma.pendingAction.update({ where: { id: card.row.id }, data: { parameters: encryptJsonFieldValue(cipher, { ...body, planHash: intentHash(body) }) } });
+    expect((await s.confirm().confirm(card.input)).ok).toBe(false);
+    expect((await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('completed');
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_reversal' } })).toBe(0);
+  });
+
   it('saves a genuinely delivered draft through bare WeChat confirmation and replays safely across web and WeChat', async () => {
     const s = await setup();
     await prisma.teacherRegistry.create({ data: { id: s.teacherId, email: `${randomUUID()}@example.test`, passwordHash: 'synthetic', displayName: '合成教师' } });

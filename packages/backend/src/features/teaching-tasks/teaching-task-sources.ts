@@ -128,7 +128,7 @@ async function currentVersion(db: Db, teacherId: string, ref: SourceRef, walk: M
     }
     case 'Student': row = await db.student.findFirst({ where, select: { updatedAtTs: true } }); break;
     case 'Schedule': row = await db.schedule.findFirst({ where, select: { updatedAtTs: true } }); break;
-    case 'Lesson': row = await db.lesson.findFirst({ where, select: { updatedAtTs: true } }); break;
+    case 'Lesson': row = await db.lesson.findFirst({ where: { ...where, status: { not: 'voided' } }, select: { updatedAtTs: true } }); break;
     case 'Payment': row = await db.payment.findFirst({ where, select: { updatedAtTs: true } }); break;
     case 'ParentFeedback': row = await db.parentFeedback.findFirst({ where: { ...where, deletedAtTs: null }, select: { updatedAtTs: true } }); break;
     case 'Memo': row = await db.memo.findFirst({ where, select: { updatedAtTs: true } }); break;
