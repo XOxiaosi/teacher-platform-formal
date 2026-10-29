@@ -80,7 +80,7 @@ export function createCoreRouter(prisma: PrismaClient, options?: CoreRouterOptio
   }));
   router.use(createStudentRecordSourceRouter(dependencies.studentRecords));
   router.use(createScheduleRouter(dependencies.schedules));
-  router.use(createSchedulingWebRouter(dependencies.schedulingWeb.schedulingWeb));
+  router.use(createSchedulingWebRouter(dependencies.schedulingWeb.schedulingWeb, dependencies.schedulingWeb.deleteCompletedSchedule));
   if (dependencies.workspaceWeb) router.use(dependencies.workspaceWeb);
   if (dependencies.teachingPreferences) router.use(createTeacherPreferencesRouter(dependencies.teachingPreferences));
   router.use(createPaymentRouter(dependencies.payments));

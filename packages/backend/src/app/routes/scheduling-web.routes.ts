@@ -2,13 +2,14 @@ import { Router } from 'express';
 import { validationError } from '@teacher-platform/contracts';
 import { getTeacherId, sendResult, sendTeacherError } from './api-helpers.js';
 import type { SchedulingWebService, WebFields, WebRuleInput } from '../../features/scheduling-web/scheduling-web-service.js';
+import type { createDeleteCompletedSchedule } from '../use-cases/delete-completed-schedule.js';
 
 /**
  * The preview adapter owns no storage: every command returns a newly read
  * teacher-scoped state document.  `kind` is deliberately closed so a frontend
  * cannot reach old schedule routes with a mismatched payload.
  */
-export function createSchedulingWebRouter(service: SchedulingWebService): Router {
+export function createSchedulingWebRouter(service: SchedulingWebService, deleteCompletedSchedule?: ReturnType<typeof createDeleteCompletedSchedule>): Router {
   const router = Router();
   router.get('/scheduling-web/state', async (req, res) => {
     const teacher = getTeacherId(req); if (!teacher.ok) return sendTeacherError(res, teacher.error);
@@ -22,6 +23,12 @@ export function createSchedulingWebRouter(service: SchedulingWebService): Router
     const kind = body.kind;
     let result;
     switch (kind) {
+      case 'delete-completed': {
+        const scheduleId = idOf(body.before);
+        const version = expected(body, body.before);
+        if (!scheduleId || !version || !deleteCompletedSchedule) return sendTeacherError(res, validationError('删除课程需要有效课程及版本', 'before'));
+        return sendResult(res, await deleteCompletedSchedule(teacher.value, { scheduleId, expectedUpdatedAt: version, clientRequestId }));
+      }
       case 'save-completed-schedule': {
         const schedule = fields(body.schedule); const attendance = completionAttendance(body.attendance);
         if (!schedule || !attendance) return sendTeacherError(res, validationError('补录完课必须包含课程、逐人出勤和余额快照', 'attendance'));

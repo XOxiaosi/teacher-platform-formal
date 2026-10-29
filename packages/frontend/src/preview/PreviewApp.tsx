@@ -74,7 +74,8 @@ export type PreviewActions = {
   data: DemoData; setData: React.Dispatch<React.SetStateAction<DemoData>>; open: (title: string, body: ReactNode) => void; toast: (text: string, kind?: 'warn' | 'ok') => void;
   close: () => void; complete: (id: string, planned?: Schedule) => void | Promise<void>; saveSchedule: (schedule: Schedule) => void | Promise<void>; cancelSchedule: (id: string, planned?: Schedule) => void | Promise<void>;
   editCompletedSchedule?: (before: Schedule, after: Schedule) => void | Promise<void>;
-  saveRule: (rule: RecurrenceRule) => void | Promise<void>; replaceRuleFrom: (ruleId: string, from: string, rule: RecurrenceRule) => void | Promise<void>; endRuleBefore?: (ruleId: string, from: string) => void | Promise<void>; setRuleEnabled: (id: string, enabled: boolean) => void | Promise<void>;
+  deleteCompletedSchedule?: (schedule: Schedule) => Promise<string>;
+  saveRule: (rule: RecurrenceRule) => void | Promise<void>; replaceRuleFrom: (ruleId: string, from: string, rule: RecurrenceRule) => void | Promise<void>; endRuleBefore?: (ruleId: string, from: string, expectedUpdatedAt?: string) => void | Promise<void>; setRuleEnabled: (id: string, enabled: boolean) => void | Promise<void>;
   addPayment: (payment: Payment) => void | Promise<void>;
   pendingPayment?: Payment;
   prepareLessonStatusCorrection?: (request: LessonStatusCorrectionPrepareRequest) => Promise<LessonStatusCorrectionPrepareResult>;

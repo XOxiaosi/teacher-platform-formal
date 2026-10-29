@@ -270,10 +270,21 @@ export function ConnectedWorkspace() {
       setCompletionSchedule(target);
     },
     cancelSchedule: (id, planned) => command('cancel', { before: planned || snapshotRef.current!.data.schedules.find((item) => item.id === id) }, true),
+    deleteCompletedSchedule: async (schedule) => {
+      const expectedUpdatedAt = schedule.version ?? schedule.updatedAt;
+      if (!expectedUpdatedAt) throw new Error('课程版本缺失，请刷新课程后重试。');
+      const intent = `delete-completed:${schedule.id}:${expectedUpdatedAt}`;
+      return await transaction(async () => {
+        const result = await schedulingCommand({ kind: 'delete-completed', before: { id: schedule.id, version: expectedUpdatedAt }, clientRequestId: requestKey(intent) }) as { summary?: unknown };
+        if (typeof result.summary !== 'string') throw new Error('删除回执无法读取，请使用同一请求重试。');
+        keys.current.delete(intent);
+        return result.summary;
+      }) as string;
+    },
     editCompletedSchedule: (before, after) => command('edit-completed', { before, schedule: after }, true),
     saveRule: (rule) => command('save-rule', { rule }, true),
     replaceRuleFrom: (ruleId, from, rule) => command('replace-rule', { ruleId, from, rule, expectedUpdatedAt: snapshotRef.current!.data.recurrenceRules.find((item) => item.id === ruleId)?.updatedAt }, true),
-    endRuleBefore: (ruleId, from) => command('end-rule', { ruleId, from, expectedUpdatedAt: snapshotRef.current!.data.recurrenceRules.find((item) => item.id === ruleId)?.updatedAt }, true),
+    endRuleBefore: (ruleId, from, expectedUpdatedAt) => command('end-rule', { ruleId, from, expectedUpdatedAt: expectedUpdatedAt ?? snapshotRef.current!.data.recurrenceRules.find((item) => item.id === ruleId)?.updatedAt }, true),
     setRuleEnabled: (ruleId, enabled) => command('set-rule-enabled', { ruleId, enabled, expectedUpdatedAt: snapshotRef.current!.data.recurrenceRules.find((item) => item.id === ruleId)?.updatedAt }, true),
   };
   const page = route[0] || 'today';

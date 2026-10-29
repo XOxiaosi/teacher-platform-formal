@@ -111,6 +111,7 @@ export interface ScheduleRouteDependencies {
 
 export interface SchedulingWebRouteDependencies {
   schedulingWeb: SchedulingWebService;
+  deleteCompletedSchedule?: ReturnType<typeof import('../use-cases/delete-completed-schedule.js').createDeleteCompletedSchedule>;
 }
 
 export interface PaymentRouteDependencies {

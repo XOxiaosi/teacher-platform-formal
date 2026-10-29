@@ -334,6 +334,9 @@ export function createSchedulingCommandService(options: SchedulingCommandService
         if (!matchesVersion(rule, input.expectedUpdatedAt)) return err(versionConflict());
         const cutoff = addDays(input.fromDate, -1); const oldEnd = rule.endDate ? localDay(rule.endDate) : undefined;
         await tx.recurrenceRule.update({ where: { id: rule.id }, data: { endDate: dateOnly(oldEnd && oldEnd < cutoff ? oldEnd : cutoff) } });
+        // Materialized pending exceptions must stop alongside virtual slots.
+        // Completed history and its ledger remain untouched.
+        await tx.schedule.updateMany({ where: { teacherId, recurrenceRuleId: rule.id, recurrenceDay: { gte: dateOnly(input.fromDate) }, status: { in: ['planned', 'extra'] } }, data: { status: 'cancelled' } });
         return buildState(tx, teacherId);
       });
     },

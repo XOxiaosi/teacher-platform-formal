@@ -5,6 +5,7 @@ import { createAssessmentService } from '../../features/assessments/index.js';
 import { createStudentTimelineService } from '../../features/student-timeline/index.js';
 import { createScheduleService } from '../../features/scheduling/index.js';
 import { createSchedulingWebService } from '../../features/scheduling-web/index.js';
+import { createDeleteCompletedSchedule } from '../use-cases/delete-completed-schedule.js';
 import { createWorkspaceWebRouter } from '../routes/workspace-web.routes.js';
 import { createLessonLedgerService, createPaymentService } from '../../features/payments/index.js';
 import { createAiNoteService } from '../../features/ai-notes/index.js';
@@ -466,7 +467,7 @@ export function createCoreRouteDependencies(
       ...(captureCommunicationFromText ? { captureCommunicationFromText } : {}),
     },
     schedules: { schedules, plannedSchedules, scheduleComplete },
-    schedulingWeb: { schedulingWeb },
+    schedulingWeb: { schedulingWeb, deleteCompletedSchedule: createDeleteCompletedSchedule({ getClient: clientProvider.getClient, cipher: fieldCipher }) },
     workspaceWeb,
     teachingPreferences: createTeacherPreferencesService({ getClient: clientProvider.getClient, cipher: fieldCipher }),
     payments: { payments, ledger: lessonLedger, lessonStatusCorrections },
