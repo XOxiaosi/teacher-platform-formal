@@ -10,8 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 
-export function FinancePage({ actions }: { actions: PreviewActions }) {
-  const [studentId, setStudentId] = usePreviewState(actions, 'finance.studentId', '');
+export function openPaymentRegistration(actions: PreviewActions, studentId = '') {
   const pendingDraft = actions.pendingPayment ? {
     studentId: actions.pendingPayment.studentId,
     amount: String(actions.pendingPayment.amount),
@@ -19,7 +18,12 @@ export function FinancePage({ actions }: { actions: PreviewActions }) {
     date: actions.pendingPayment.date,
     operationId: actions.pendingPayment.id,
   } : undefined;
-  const register = () => actions.open('登记缴费', <PaymentForm actions={actions} initialStudentId={studentId} initialDraft={pendingDraft} pendingRetry={!!pendingDraft} />);
+  actions.open('登记缴费', <PaymentForm actions={actions} initialStudentId={studentId} initialDraft={pendingDraft} pendingRetry={!!pendingDraft} />);
+}
+
+export function FinancePage({ actions }: { actions: PreviewActions }) {
+  const [studentId, setStudentId] = usePreviewState(actions, 'finance.studentId', '');
+  const register = () => openPaymentRegistration(actions, studentId);
   const students = actions.data.students.filter((student) => !studentId || student.id === studentId);
   const records = actions.data.payments.filter((payment) => !studentId || payment.studentId === studentId);
   return <section className="page preview-page finance-page">

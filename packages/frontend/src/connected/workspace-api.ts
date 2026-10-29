@@ -44,7 +44,7 @@ export async function loadWorkspace(expectedTeacherId: string): Promise<Workspac
     adapted.push(...await Promise.all(students.slice(offset, offset + 5).map(async (student) => {
       const path = `/students/${encodeURIComponent(student.id)}`;
       const [balance, records] = await Promise.all([apiRequest<LessonBalance>(`${path}/balance`, {}), listAll<StudentRecordItem>(`${path}/records`)]);
-      return { id: student.id, name: student.name, grade: student.grade, unitPriceCents: student.unitPriceCents ?? null, balance: balance.remaining, notes: records.filter((record) => record.reviewStatus === 'confirmed').map((record) => record.summary || '').filter(Boolean) };
+      return { id: student.id, name: student.name, grade: student.grade, unitPriceCents: student.unitPriceCents ?? null, currentStatus: student.currentStatus, source: student.source, stageGoal: student.stageGoal, createdAt: student.createdAt, balance: balance.remaining, notes: records.filter((record) => record.reviewStatus === 'confirmed').map((record) => record.summary || '').filter(Boolean) };
     })));
   }
   await assertIdentity();

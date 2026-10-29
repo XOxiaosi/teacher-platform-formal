@@ -17,6 +17,10 @@
 | 教学页面、品牌与动效、注册及激活码预留的交互设计 | `docs/DESIGN.md` | 入口流程、状态或交互决定改变时 |
 | 反馈2.0用户原始要求与实施参考 | `平台任务计划2.0.md` | 仅维护其原始要求与引用；当前需求/实际结果仍回PRODUCT/PROJECT_LOG |
 
+## A28/A29 拖动反馈与学生管理
+
+`SchedulePage.tsx`统一半小时步长、抓取位置及候选时间预览，`schedule.css`展示半小时网格与冲突预览；`schedule-interaction`与`schedule-entry`覆盖候选/实际落点一致及空白新增槽。`StudentDirectory.tsx`与`student-directory.css`承担响应式名单、真实余额筛选及操作；`Students.tsx`分区复用原档案组件，`Finance.tsx`共用已有缴费入口，`workspace-api.ts`保留正式学生字段。验证在`StudentDirectory.test.tsx`、`workspace-student-fields.test.ts`与既有学生/支付/记录回归；业务范围见PRODUCT A28/A29，实际状态见PROJECT_LOG。
+
 ## A27 课程详情删除
 
 课程详情`ScheduleDetails.tsx`接入`DeleteCourseAction.tsx`，支持单次直接删除及重复范围选择；`ConnectedWorkspace.tsx`携带原版本和稳定请求编号。`scheduling-web.routes.ts`的`delete-completed`命令经`delete-completed-schedule.ts`复用原`completed-schedule-void.ts`，在同事务保存实际退款、审计和幂等回执；`scheduling-command-service.ts`停止后续时同步取消已落地待上例外。验证入口为`course-deletion.test.ts`、`DeleteCourseAction.test.tsx`及既有日程/完课/A26回归；需求见PRODUCT A27，状态见PROJECT_LOG A27。

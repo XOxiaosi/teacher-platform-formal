@@ -32,8 +32,8 @@ describe('V006 前端完整操作', () => {
       fireEvent.click(within(details).getByRole('button', { name: '关闭' }));
     }
     fireEvent.click(screen.getByRole('link', { name: '我的学生' }));
-    expect(await screen.findByRole('link', { name: /李雨桐.*6 课时/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /王浩然.*2 课时/ })).toBeInTheDocument();
+    expect(within(await screen.findByRole('row', { name: /李雨桐/ })).getByText('6')).toHaveTextContent('6课时');
+    expect(within(screen.getByRole('row', { name: /王浩然/ })).getByText('2')).toHaveTextContent('2课时');
   }, 15_000);
 
   it.each(['today', 'students', 'schedules', 'finance', 'feedback', 'agent', 'settings/models', 'settings/wechat', 'settings/studio'])('正式业务页面 %s 没有开发说明', path => {

@@ -12,6 +12,16 @@ function actions(): PreviewActions {
   };
 }
 describe('student detail record panel slot', () => {
+  it('opens a different student at the top without resetting scroll on a same-student refresh', () => {
+    const controls = actions();
+    const view = render(<main><StudentPages actions={controls} studentId="s1" /></main>);
+    const main = view.container.querySelector('main')!;
+    main.scrollTop = 120;
+    view.rerender(<main><StudentPages actions={{ ...controls }} studentId="s1" /></main>);
+    expect(main.scrollTop).toBe(120);
+    view.rerender(<main><StudentPages actions={controls} studentId="s2" /></main>);
+    expect(main.scrollTop).toBe(0);
+  });
   it('links teaching work to the current student without submitting any writes', () => {
     const controls = { ...actions(), connected: true };
     const view = render(<StudentPages actions={controls} studentId="s1" />);

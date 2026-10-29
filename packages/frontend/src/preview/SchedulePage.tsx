@@ -16,6 +16,7 @@ type StatusFilter = '全部' | Schedule['status'];
 type ScheduleView = 'week' | 'list';
 
 export const SCHEDULE_HOUR_HEIGHT = 34;
+export const SCHEDULE_SNAP_MINUTES = 30;
 
 function mondayFor(value: string, offset: number) {
   return dateAdd(value, -((new Date(`${value}T12:00:00Z`).getUTCDay() + 6) % 7) + offset * 7);
@@ -34,11 +35,11 @@ function minutesClock(value: number) {
   return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 }
 
-/** Snap a calendar-column pointer to the product's 15-minute scheduling grid. */
-export function scheduleDropProposal(item: Schedule, day: string, pointerY: number, columnTop: number, baseStart: number): Schedule | null {
+/** Keep the grabbed point under the pointer while snapping the course start. */
+export function scheduleDropProposal(item: Schedule, day: string, pointerY: number, columnTop: number, baseStart: number, grabOffset = 0): Schedule | null {
   const duration = clockMinutes(item.end) - clockMinutes(item.start);
-  if (!Number.isFinite(pointerY) || !Number.isFinite(columnTop) || !Number.isFinite(duration)) return null;
-  const snapped = Math.round(((pointerY - columnTop) * 60 / SCHEDULE_HOUR_HEIGHT) / 15) * 15 + baseStart * 60;
+  if (![pointerY, columnTop, baseStart, grabOffset, duration].every(Number.isFinite) || duration <= 0 || grabOffset < 0) return null;
+  const snapped = Math.round(((pointerY - columnTop - grabOffset) * 60 / SCHEDULE_HOUR_HEIGHT) / SCHEDULE_SNAP_MINUTES) * SCHEDULE_SNAP_MINUTES + baseStart * 60;
   if (snapped < 0 || snapped + duration > 24 * 60) return null;
   return { ...item, day, start: minutesClock(snapped), end: minutesClock(snapped + duration) };
 }
@@ -92,17 +93,20 @@ function WeekCalendar({ actions, days, schedules, allSchedules }: { actions: Pre
   const today = actions.data.businessDate || fallbackToday;
   const range = weekTimeRange(schedules);
   const [dragged, setDragged] = useState<Schedule | null>(null);
-  const [dropTarget, setDropTarget] = useState<{ day: string; valid: boolean } | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ day: string; valid: boolean; proposal: Schedule | null } | null>(null);
+  const grabOffset = useRef(0);
   const suppressClickAfterDrop = useRef(false);
   const proposalAt = (item: Schedule, day: string, event: DragEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    return scheduleDropProposal(item, day, event.clientY, rect.top, range.firstHour);
+    return scheduleDropProposal(item, day, event.clientY, rect.top, range.firstHour, grabOffset.current);
   };
   const isValid = (proposal: Schedule | null) => Boolean(proposal && !scheduleConflict(allSchedules, proposal));
   const startDrag = (event: DragEvent<HTMLButtonElement>, item: Schedule) => {
     if (item.status === '已取消') return;
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', item.id);
+    const rect = event.currentTarget.getBoundingClientRect();
+    grabOffset.current = rect.height > 0 && Number.isFinite(event.clientY) ? Math.max(0, Math.min(rect.height, event.clientY - rect.top)) : 0;
     setDragged(item);
   };
   const endDrag = () => { setDragged(null); setDropTarget(null); };
@@ -110,7 +114,8 @@ function WeekCalendar({ actions, days, schedules, allSchedules }: { actions: Pre
     if (!dragged) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    setDropTarget({ day, valid: isValid(proposalAt(dragged, day, event)) });
+    const proposal = proposalAt(dragged, day, event);
+    setDropTarget({ day, valid: isValid(proposal), proposal });
   };
   const drop = (day: string, event: DragEvent<HTMLDivElement>) => {
     if (!dragged) return;
@@ -128,11 +133,11 @@ function WeekCalendar({ actions, days, schedules, allSchedules }: { actions: Pre
     if (suppressClickAfterDrop.current) { suppressClickAfterDrop.current = false; return; }
     openScheduleDetails(actions, item);
   };
-  const newSlot = (day: string, hour: number) => {
+  const newSlot = (day: string, minute: number) => {
     if (suppressClickAfterDrop.current || dragged) return;
-    actions.open('新增排期', <NewScheduleForm actions={actions} initialDay={day} initialStart={minutesClock(hour * 60)} initialEnd={minutesClock(Math.min((hour + 2) * 60, 23 * 60 + 59))} />);
+    actions.open('新增排期', <NewScheduleForm actions={actions} initialDay={day} initialStart={minutesClock(minute)} initialEnd={minutesClock(Math.min(minute + 120, 23 * 60 + 59))} />);
   };
-  return <><p id="schedule-drag-help" className="schedule-drag-help">点击空白时段，从该小时起点新增排期；拖动课程时按 15 分钟对齐，原时长保持不变。也可打开详情，用日期和时间输入框调整。</p><div className="week-scroll"><div className="week-frame" style={{ '--schedule-hour-height': `${SCHEDULE_HOUR_HEIGHT}px` } as CSSProperties}><div className="week-head"><div className="week-corner">时间</div>{days.map((day) => <div className={day === today ? 'week-day is-today' : 'week-day'} key={day}>{weekday(day)}<strong>{Number(day.slice(8))}</strong>{day === today && <small>今天</small>}</div>)}</div><div className="week-body"><div className="week-times" style={{ height: range.height }}>{Array.from({ length: range.lastHour - range.firstHour + 1 }, (_, index) => <span key={index} style={{ top: `${index * SCHEDULE_HOUR_HEIGHT}px` }}>{String(range.firstHour + index).padStart(2, '0')}:00</span>)}</div>{days.map((day) => <div className={`${day === today ? 'week-column is-today' : 'week-column'}${dropTarget?.day === day ? dropTarget.valid ? ' is-drop-target' : ' is-drop-forbidden' : ''}`} style={{ height: range.height }} key={day} onDragOver={(event) => dragOver(day, event)} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current?.day === day ? null : current); }} onDrop={(event) => drop(day, event)}>{Array.from({ length: range.lastHour - range.firstHour }, (_, index) => { const hour = range.firstHour + index; return <button key={hour} type="button" className="week-new-slot" style={{ top: index * SCHEDULE_HOUR_HEIGHT, height: SCHEDULE_HOUR_HEIGHT }} aria-label={`在 ${day} ${minutesClock(hour * 60)} 至 ${minutesClock((hour + 1) * 60)} 新增排期`} onClick={() => newSlot(day, hour)} />; })}{schedules.filter((item) => item.day === day).map((item) => <WeekItem key={item.id} item={item} actions={actions} baseStart={range.firstHour} onDragStart={startDrag} onDragEnd={endDrag} onItemClick={itemClick} />)}</div>)}</div></div></div></>;
+  return <><p id="schedule-drag-help" className="schedule-drag-help">拖动课程时按半小时对齐，预览会显示调整后的起止时间，原时长保持不变。点击半小时格可新增排期；也可在详情中精确调整时间。</p><div className="week-scroll"><div className="week-frame" style={{ '--schedule-hour-height': `${SCHEDULE_HOUR_HEIGHT}px` } as CSSProperties}><div className="week-head"><div className="week-corner">时间</div>{days.map((day) => <div className={day === today ? 'week-day is-today' : 'week-day'} key={day}>{weekday(day)}<strong>{Number(day.slice(8))}</strong>{day === today && <small>今天</small>}</div>)}</div><div className="week-body"><div className="week-times" style={{ height: range.height }}>{Array.from({ length: range.lastHour - range.firstHour + 1 }, (_, index) => <span key={index} style={{ top: `${index * SCHEDULE_HOUR_HEIGHT}px` }}>{String(range.firstHour + index).padStart(2, '0')}:00</span>)}</div>{days.map((day) => <div className={`${day === today ? 'week-column is-today' : 'week-column'}${dropTarget?.day === day ? dropTarget.valid ? ' is-drop-target' : ' is-drop-forbidden' : ''}`} style={{ height: range.height }} key={day} onDragOver={(event) => dragOver(day, event)} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current?.day === day ? null : current); }} onDrop={(event) => drop(day, event)}>{Array.from({ length: (range.lastHour - range.firstHour) * 2 }, (_, index) => { const minute = range.firstHour * 60 + index * SCHEDULE_SNAP_MINUTES; return <button key={minute} type="button" className="week-new-slot" style={{ top: index * SCHEDULE_HOUR_HEIGHT / 2, height: SCHEDULE_HOUR_HEIGHT / 2 }} aria-label={`在 ${day} ${minutesClock(minute)} 至 ${minutesClock(minute + SCHEDULE_SNAP_MINUTES)} 新增排期`} onClick={() => newSlot(day, minute)} />; })}{dropTarget?.day === day && dropTarget.proposal && <div className={`week-drop-preview${dropTarget.valid ? '' : ' is-conflicting'}`} style={{ top: scheduleGeometry(dropTarget.proposal.start, dropTarget.proposal.end, range.firstHour).top, height: Math.max(30, scheduleGeometry(dropTarget.proposal.start, dropTarget.proposal.end, range.firstHour).height) }} role="status" aria-label="拖动时间预览"><strong>{dropTarget.proposal.start}–{dropTarget.proposal.end}</strong><span>{dropTarget.valid ? '松开后核对调整' : '时段冲突，无法移动'}</span></div>}{schedules.filter((item) => item.day === day).map((item) => <WeekItem key={item.id} item={item} actions={actions} baseStart={range.firstHour} onDragStart={startDrag} onDragEnd={endDrag} onItemClick={itemClick} />)}</div>)}</div></div></div></>;
 }
 
 function ShortScheduleList({ actions, schedules }: { actions: PreviewActions; schedules: Schedule[] }) {

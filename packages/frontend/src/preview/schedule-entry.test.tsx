@@ -41,8 +41,8 @@ describe('schedule entry business flows', () => {
 
   it.each([0, 1, 17, 33])('clicking anywhere in the hour cell (offset %s) keeps its start time without saving', (offset) => {
     const { actions, dialog } = setup(); render(<SchedulesPage actions={actions} />);
-    const slot = screen.getByRole('button', { name: '在 2026-10-02 10:00 至 11:00 新增排期' });
-    expect(slot).toHaveStyle({ top: '68px', height: '34px' });
+    const slot = screen.getByRole('button', { name: '在 2026-10-02 10:00 至 10:30 新增排期' });
+    expect(slot).toHaveStyle({ top: '68px', height: '17px' });
     expect(slot.closest('.week-frame')?.getAttribute('style')).toContain('--schedule-hour-height: 34px');
     vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect);
     fireEvent.click(slot, { clientY: 100 + offset, detail: 1 }); dialog();
@@ -54,7 +54,7 @@ describe('schedule entry business flows', () => {
 
   it('activating the eight oclock cell with the keyboard uses eight oclock', () => {
     const { actions, dialog } = setup(); render(<SchedulesPage actions={actions} />);
-    const slot = screen.getByRole('button', { name: '在 2026-10-02 08:00 至 09:00 新增排期' });
+    const slot = screen.getByRole('button', { name: '在 2026-10-02 08:00 至 08:30 新增排期' });
     slot.focus();
     expect(slot).toHaveFocus();
     fireEvent.click(slot, { detail: 0 }); dialog();

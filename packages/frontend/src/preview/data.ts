@@ -1,7 +1,7 @@
 import type { WechatFeedback } from './wechat-feedback';
 import { createDemoWechatFeedbacks } from './wechat-feedback';
 
-export type Student = { id: string; name: string; grade: string; unitPriceCents?: number | null; balance: number; notes: string[] };
+export type Student = { id: string; name: string; grade: string; unitPriceCents?: number | null; balance: number; notes: string[]; currentStatus?: string; source?: string | null; stageGoal?: string | null; createdAt?: string };
 export type LessonAttendance = { lessonId: string; studentId: string; status: 'pending' | 'attended' | 'absent'; updatedAt: string };
 export type Schedule = {
   createdAt?: string; updatedAt?: string; version?: string;

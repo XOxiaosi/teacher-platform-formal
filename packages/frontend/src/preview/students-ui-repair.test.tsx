@@ -7,12 +7,12 @@ function route(path: string) { window.history.replaceState(null, '', path); wind
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('学生页面交互修复', () => {
-  it('列表并列展示基本资料，缺少学校时明确提示并保留原入口', () => {
+  it('名单表格展示真实课时并保留编辑入口，不显示虚构学校字段', () => {
     route('#/students'); render(<PreviewApp />);
-    const student = screen.getByRole('link', { name: /王浩然/ });
+    const student = screen.getByRole('link', { name: '王浩然' });
     expect(student).toHaveAttribute('href', '#/students/s2');
-    expect(within(student).getByText('学校：待补充')).toBeInTheDocument();
-    expect(within(student).getByText('2 课时')).toBeInTheDocument();
+    expect(screen.queryByText('学校：待补充')).not.toBeInTheDocument();
+    expect(within(student.closest('tr')!).getByText('2')).toHaveTextContent('2课时');
     fireEvent.click(screen.getByRole('button', { name: '编辑王浩然' }));
     expect(screen.getByRole('dialog', { name: '编辑学生 · 王浩然' })).toBeInTheDocument();
     expect(screen.getByLabelText('姓名')).toHaveValue('王浩然');

@@ -52,12 +52,13 @@ describe('日程交互修复', () => {
   });
   it.each([
     [0, '08:00', '09:30'],
-    [8.5, '08:15', '09:45'],
+    [8.4, '08:00', '09:30'],
+    [8.5, '08:30', '10:00'],
     [17, '08:30', '10:00'],
-    [25.5, '08:45', '10:15'],
+    [25.5, '09:00', '10:30'],
     [34, '09:00', '10:30'],
-    [76.5, '10:15', '11:45'],
-  ])('紧凑周历的偏移 %s 像素按 15 分钟对齐，并排除列的屏幕偏移', (offset, start, end) => {
+    [76.5, '10:30', '12:00'],
+  ])('紧凑周历的偏移 %s 像素按半小时对齐，并排除列的屏幕偏移', (offset, start, end) => {
     const item = { ...createDemoData().schedules[1], start: '14:00', end: '15:30' };
     expect(scheduleDropProposal(item, '2026-09-25', 120 + offset, 120, 8)).toEqual(expect.objectContaining({
       day: '2026-09-25', start, end,
@@ -65,11 +66,11 @@ describe('日程交互修复', () => {
     expect(item).toMatchObject({ start: '14:00', end: '15:30' });
   });
 
-  it('周历拖动按 15 分钟生成跨日提案并保持原时长，禁止跨午夜', () => {
+  it('周历拖动按半小时生成跨日提案并保持原时长，禁止跨午夜', () => {
     const data = createDemoData();
     const item = { ...data.schedules[1], start: '09:00', end: '10:30' };
     expect(scheduleDropProposal(item, '2026-09-25', 76.5, 0, 8)).toEqual(expect.objectContaining({
-      day: '2026-09-25', start: '10:15', end: '11:45',
+      day: '2026-09-25', start: '10:30', end: '12:00',
     }));
     expect(scheduleDropProposal({ ...item, start: '23:00', end: '24:00' }, '2026-09-25', 527, 0, 8)).toBeNull();
   });
@@ -88,6 +89,7 @@ describe('日程交互修复', () => {
     dispatchDrag(source, 'dragstart', transfer);
     dispatchDrag(target, 'dragover', transfer, 76.5);
     expect(target).toHaveClass('is-drop-target');
+    expect(screen.getByRole('status', { name: '拖动时间预览' })).toHaveTextContent('10:30–12:00');
     dispatchDrag(target, 'drop', transfer, 76.5);
     dispatchDrag(source, 'dragend', transfer);
     expect(actions.open).toHaveBeenCalledTimes(1);
@@ -96,6 +98,27 @@ describe('日程交互修复', () => {
     expect(actions.data.schedules).toEqual(original);
     fireEvent.click(source);
     expect(actions.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the grabbed point stable and previews the same time that is proposed on drop', () => {
+    const data = createDemoData();
+    const item = { ...data.schedules[1], day: '2026-09-22', start: '14:00', end: '15:30' };
+    const { actions, dialog } = setup({ ...data, businessDate: '2026-09-22', schedules: [item], recurrenceRules: [] });
+    actions.ui = { 'schedule.view': 'week' };
+    const { container } = render(<SchedulesPage actions={actions} />);
+    const source = screen.getByRole('button', { name: /查看 14:00 至 15:30/ });
+    Object.defineProperty(source, 'getBoundingClientRect', { value: () => ({ top: 200, height: 48 }) });
+    const target = container.querySelectorAll<HTMLElement>('.week-column')[2];
+    Object.defineProperty(target, 'getBoundingClientRect', { value: () => ({ top: 100 }) });
+    const transfer = dragTransfer();
+    dispatchDrag(source, 'dragstart', transfer, 217);
+    dispatchDrag(target, 'dragover', transfer, 151);
+    expect(screen.getByRole('status', { name: '拖动时间预览' })).toHaveTextContent('09:00–10:30');
+    dispatchDrag(target, 'drop', transfer, 151);
+    dialog();
+    expect(screen.getByLabelText('开始时间')).toHaveValue('09:00');
+    expect(screen.getByLabelText('结束时间')).toHaveValue('10:30');
+    expect(actions.saveSchedule).not.toHaveBeenCalled();
   });
 
   it('真实周历拖放遇到冲突或拖回原位时零写入且保留原安排', () => {
