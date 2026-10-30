@@ -10,6 +10,7 @@
 
 ## 成品与启动入口
 
+- 本轮设计稿（未开发）：先读 [Windows工作台整体设计](docs/DESIGN.md#a30桌面工作台整体设计稿)，功能规则见 [PRODUCT A30](PRODUCT.md)，旧排课站全功能与迁移对应见 [PAIKE_INTEGRATION](docs/PAIKE_INTEGRATION.md)。首版Windows，服务器DSH使用教师自己的DeepSeek Key，手机/微信后续接入；以下现有运行入口未被替换。
 - 本机合成测试：双击 [启动Docker测试工作台.cmd](启动Docker测试工作台.cmd)，用下方测试账号体验；持久卷和密钥要求见“Docker本机测试工作台（当前入口）”。
 - 正式网站：[教师工作台](https://teachercoding.work/)；使用原账号，公网部署与真实渠道的实际验收状态见 [唯一账本](PROJECT_LOG.md)。
 - 独立首页设计样板：直接打开 [teacher-dashboard-redesign.html](teacher-dashboard-redesign.html)。它使用示例资料和独立本地存储，尚未接入正式业务；设计审阅与 Figma 部分的限制见账本 `UI-20261021`。

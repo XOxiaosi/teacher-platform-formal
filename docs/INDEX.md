@@ -2,6 +2,18 @@
 
 本索引只回答“需求由哪些模块、文件、接口和验证承担”。现行需求在 [PRODUCT.md](../PRODUCT.md)，动态状态、问题和交接在 [PROJECT_LOG.md](../PROJECT_LOG.md)，协作边界在 [AGENTS.md](../AGENTS.md)。历史材料不能覆盖这三个入口。
 
+## A30 当前设计入口：Windows桌面与排课站整合
+
+2026-10-30本轮仅整理文档。已确认Windows首版、服务器保存同步数据、教师自带DeepSeek Key、服务器DSH；教师手机/微信以后再接。未修改代码、发布或迁移真实资料。
+
+| 阅读目的 | 唯一职责入口 |
+|---|---|
+| 产品工作方式、模块操作结果、AI与数据规则、确认/待审阅边界 | [PRODUCT A30](../PRODUCT.md) |
+| 页面导航、教师一天的操作、编辑与同步交互、参考图视觉提取 | [DESIGN A30](DESIGN.md#a30桌面工作台整体设计稿) |
+| paike全部功能覆盖、27字段与嵌套历史、本机笔记/附件、迁移和对账契约 | [PAIKE_INTEGRATION](PAIKE_INTEGRATION.md) |
+
+复用事实：现平台页面可直接调用业务服务；`provider-config-service.ts`有教师配置/密钥处理基础，`real-dsh-config.ts`正式DSH仍注入平台配置，BYOK接入尚待实现；当前桌面入口为PWA，不是已完成Windows原生软件。旧排课站`frontend/index.html`的`DB.save()`、`students.archive`和`openNoteEditor`分别承担云端字段、历史学期及本机笔记；不能只迁服务器顶层学生名单。
+
 ## 唯一文档入口
 
 当前维护入口为 `D:/xiaosi/teacher-platform-formal` 的 `main`。本机测试常驻服务使用 `启动Docker测试工作台.cmd` → `scripts/start-docker-preview.ps1` → `deploy/compose.preview.yaml`。历史 `启动教师工作台.cmd` / `start-local-desktop.ps1` 保留暂停前本机真实环境入口，不作为当前测试服务器。`teacher-platform-support-paths.ps1` 保留既有配套目录定位，历史目录整理分支不再作为独立运行版本。
