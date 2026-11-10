@@ -157,19 +157,25 @@ describe('AI write intents defer business execution until an authenticated confi
     expect(await commands.confirm({ teacherId: `foreign-${randomUUID()}`, conversationId: s.conversationId, pendingActionId: card.row.id })).toMatchObject({ ok: false });
     expect(model).not.toHaveBeenCalled();
   });
-  it('shows an incomplete student draft before field validation and fails truthfully only when confirmed', async () => {
+  it('requests missing student fields before preparing a card and saves the completed mobile reply only after confirmation', async () => {
     const s = await setup();
-    const result = await s.send('新增一个学生，林安', 'students.create.prepare', { name: '林安' });
-    expect(result.results[0]).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+    const result = await s.send('输入新学生，学生甲', 'students.create.prepare', { name: '学生甲' });
+    expect(result.results[0]).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', field: 'grade',
+      message: expect.stringContaining('当前对话直接回复') } });
+    expect(await s.counts()).toEqual(Array(10).fill(0));
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    const completed = await s.send('新增学生，姓名：学生甲，年级：高一', 'students.create.prepare', { name: '学生甲', grade: '高一' });
+    expect(completed.results[0]).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
     const card = await s.card();
-    expect(card.summary).toContain('林安');
     expect(await s.counts()).toEqual(Array(10).fill(0));
-    expect(await s.confirm().confirm(card.input)).toMatchObject({ ok: false,
-      error: { code: 'VALIDATION_ERROR', field: 'grade', message: '请补充学生年级（1 至 40 字）' } });
-    expect(await s.counts()).toEqual(Array(10).fill(0));
-    expect(await prisma.pendingAction.findUnique({ where: { id: card.row.id } })).toMatchObject({ status: 'pending' });
-    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(1);
-    expect(result.model).toHaveBeenCalledTimes(1);
+    const pendingActions = createPendingActionService({ prisma, cipher, actionTokenSigner: signer,
+      conversationOwner: { getOwnedConversation: async () => ok({ id: s.conversationId, status: 'active' }) } });
+    const commands = createWechatConfirmationCommands({ pendingActions, confirmPendingAction: s.confirm(), clock: { now: async () => ok(new Date()) } });
+    const input = { teacherId: s.teacherId, conversationId: s.conversationId, pendingActionId: card.row.id };
+    expect(await commands.confirm(input)).toMatchObject({ ok: true });
+    expect(await commands.confirm(input)).toMatchObject({ ok: true });
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.pendingAction.findUnique({ where: { id: card.row.id } })).toMatchObject({ status: 'consumed' });
   });
 
   it('freezes the displayed memo parameters and rejects cross-account confirmation, then saves exactly once', async () => {

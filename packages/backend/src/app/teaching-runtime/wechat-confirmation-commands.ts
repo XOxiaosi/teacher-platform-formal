@@ -3,6 +3,8 @@ import type { PendingActionService } from '../../features/pending-action/index.j
 import type { ConfirmPendingActionUseCase } from '../use-cases/confirm-pending-action/types.js';
 import type { TrustedClock } from '../../shared/trusted-clock/index.js';
 import type { WechatConfirmationCommandPort } from '../../features/wechat/types.js';
+import { STUDENT_CREATE_REPLY_HINT } from '../confirmation/teaching-create-actions.js';
+import { object } from './deferred-intent-format.js';
 
 export function createWechatConfirmationCommands(options: {
   pendingActions: Pick<PendingActionService, 'getPendingAction' | 'listPendingForConversation'>;
@@ -26,7 +28,13 @@ export function createWechatConfirmationCommands(options: {
     }
     const confirmed = await options.confirmPendingAction.confirm({ teacherId: input.teacherId,
       pendingActionId: input.pendingActionId, actionToken: action.value.actionToken, source: 'wechat' });
-    if (!confirmed.ok) return confirmed;
+    if (!confirmed.ok) {
+      const pending = action.value.pendingAction;
+      if (pending.actionName === 'assistant.intent' && object(pending.parameters) && pending.parameters.toolName === 'students.create.prepare'
+        && confirmed.error.code === 'VALIDATION_ERROR' && ['name', 'grade'].includes(confirmed.error.field ?? ''))
+        return err({ ...confirmed.error, message: `${confirmed.error.message}。${STUDENT_CREATE_REPLY_HINT}` });
+      return confirmed;
+    }
     return ok({ summary: confirmed.value.result.summary, references: confirmed.value.result.references });
   }
 

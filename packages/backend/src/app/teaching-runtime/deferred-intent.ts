@@ -11,6 +11,7 @@ import { intentStudentNames } from './deferred-intent-student-names.js';
 import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 import { previewCompletedScheduleVoid, type CompletedScheduleVoidPreview } from '../confirmation/completed-schedule-void.js';
 import { executeDirectIntent, readDirectIntentReceipt } from './direct-intent-execution.js';
+import { parseCreateCandidate, STUDENT_CREATE_REPLY_HINT } from '../confirmation/teaching-create-actions.js';
 
 export interface DeferredIntentOptions {
   getClient: () => Promise<PrismaClient>; cipher: FieldCipher; signer: ActionTokenSigner;
@@ -49,6 +50,10 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
         return err(validationError('意图内容不是有效的 JSON 或超过长度限制', 'arguments'));
       const { intent: intentValue, replaceIntentId, intentResolution, clarificationQuestion, ...args } = supplied;
       const intent = typeof intentValue === 'string' ? intentValue.trim() : '';
+      if (definition.name === 'students.create.prepare') {
+        const candidate = parseCreateCandidate('students.create', args);
+        if (!candidate.ok) return err({ ...candidate.error, message: `${candidate.error.message}。${STUDENT_CREATE_REPLY_HINT}` });
+      }
       if (options.recordIntent) {
         if (definition.name !== 'students.records.capture.prepare') return err(validationError('本次只处理所选学生的教学记录', 'authorization'));
         args.studentId = options.recordIntent.studentId;

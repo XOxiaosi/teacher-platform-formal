@@ -7,6 +7,7 @@ import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ConfirmableActionExecutor, ConfirmationObjectReference } from './types.js';
 
 export type CreateAction = 'students.create' | 'scheduling.create' | 'memos.create';
+export const STUDENT_CREATE_REPLY_HINT = '尚未保存。请在当前对话直接回复完整建档信息，例如“新增学生，姓名：学生甲，年级：高一”（请替换为实际姓名和年级，并保留其他需要保存的资料），收到新确认卡后再回复“确认”。';
 export type Candidate = (ScheduleFields & { kind: 'schedule' } & ({ recurrence: 'once' } | { recurrence: 'weekly'; weekdays: number[]; endDate?: string }))
   | { kind: 'memo'; title: string; content: string; dueAt?: string }
   | { kind: 'student'; name: string; grade: string; source?: string; stageGoal?: string };
