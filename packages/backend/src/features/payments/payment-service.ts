@@ -70,7 +70,6 @@ export async function inferPaymentLessons(prisma: PrismaClient, teacherId: strin
   if (student.unitPriceCents && student.unitPriceCents > 0) {
     const count = wholeLessons(student.unitPriceCents / 100, 1);
     if (count !== undefined) return ok({ lessonCount: count, explanation: `按单价${student.unitPriceCents / 100}元/节算出${count}节` });
-    return err(validationError('缴费金额按当前单价无法换算整数节数，请问老师购买多少节；尚未写入', 'lessonCount'));
   }
   const previous = await prisma.payment.findFirst({ where: { teacherId, studentId, status: 'normal' },
     orderBy: [{ paidAtTs: 'desc' }, { createdAtTs: 'desc' }, { id: 'desc' }], select: { amountCents: true, lessonCount: true } });

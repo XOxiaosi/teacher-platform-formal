@@ -4,12 +4,14 @@ import { hasSourceAmount, hasSourceNumber, hasSourcePrice } from './source-numbe
 
 const rules: Array<[RegExp, RegExp]> = [
   [/^payments\./u, /缴费|交费|付款|收款|支付|预交|充值|交了|缴了|付了|收了|更正.{0,8}(?:款|金额)/u],
-  [/^lessons\.(?:complete|backfill|statusCorrection)/u, /完课|上完|上过|上了|已上|补录|补记|出勤|扣课|考勤|缺勤|更正.{0,6}(?:课时|课次|出勤)/u],
+  [/^lessons\.(?:complete|backfill|statusCorrection)/u, /完课|上完|上过|上了|已上|补录|补记|出勤|扣课|扣.{0,6}课时|考勤|缺勤|更正.{0,6}(?:课时|课次|出勤)/u],
   [/^scheduling\.(?:cancel|rule\.endFrom)/u, /删除|取消|停课|停止/u],
 ];
 // Value evidence supplements (never replaces) tenant, version and transaction checks.
 export function validateSourceWriteScope(source: string, tool: string, args: unknown, now: Date) {
   const text = source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
+  if (/(?:隔壁班|其他老师|别的老师|不是我的学生|不在我班)/u.test(text)) return err(validationError('涉及其他老师的学生，请先明确本班对象，未写入', 'authorization'));
+  if (/(?:全扣|扣光|扣掉.{0,8}全部|清零)/u.test(text) && !/(?:确认|同意|就这样)/u.test(text)) return err(validationError('清空全部课时需要老师明确确认，未写入', 'authorization'));
   if (/^(?:lessons|payments)\./u.test(tool) && /撤回|撤销/u.test(text.replace(/(?:原因[是为：:]|备注[为：:]).*$/u, ''))) return err(validationError('撤回必须使用原写入回执，不得另写一笔补偿操作', 'authorization'));
   const rule = rules.find(([pattern]) => pattern.test(tool));
   if (rule && (!rule[1].test(text) || /^(?:如果|假如|比如|转发|引用|家长说|学生说)|(?:不要|不用|别|不必).{0,12}(?:缴费|付款|交|付|收|扣课|完课|补录|删除|取消)/u.test(text)))

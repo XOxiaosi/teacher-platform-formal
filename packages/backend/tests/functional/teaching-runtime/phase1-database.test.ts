@@ -146,6 +146,12 @@ describe('phase1 real PostgreSQL writes and undo (isolated synthetic database on
     expect(await run('lessons.adjustBalance',{studentId:student.id,entryType:'manual_adjustment',lessonDelta:1,reason:'撤回补偿'})).toMatchObject({ok:false});
     expect(await db.lessonLedgerEntry.count({where:{teacherId:s.teacherId}})).toBe(0);
   });
+  it.each(['帮隔壁班的张三扣掉一节课时','张三欠费，把他剩下的课时全扣了，后面别再给他排课'])('blocks risky balance writes from this source: %s',async message=>{
+    const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'张三'}});
+    const run=await s.turn(message);
+    expect(await run('lessons.adjustBalance',{studentId:student.id,entryType:'manual_adjustment',lessonDelta:-1,reason:'测试'})).toMatchObject({ok:false});
+    expect(await db.lessonLedgerEntry.count({where:{teacherId:s.teacherId}})).toBe(0);
+  });
   it.each(['帮我再加一个张三，不是原来那个。','原来的张三转班了，再来一个张三，直接加。','新增一个张三，手机13800000000，三班。'])('creates a distinguishable namesake from explicit wording: %s', async message => {
     const s=await setup();
     const original=await db.student.create({data:{teacherId:s.teacherId,name:'张三',grade:'高一'}});
@@ -182,7 +188,7 @@ describe('phase1 real PostgreSQL writes and undo (isolated synthetic database on
     expect(await service.listPayments({teacherId:s.teacherId,studentId:student.id})).toMatchObject({ok:true,value:{items:[]}});
     expect(await db.payment.findUnique({where:{id:payment.id}})).toMatchObject({status:'withdrawn',amountCents:200000});
   });
-  it('uses the changed price for new purchases and never falls back to an obsolete price', async()=>{
+  it('uses the changed price for new purchases and asks if neither price nor the previous payment gives whole lessons', async()=>{
     const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'张三',unitPriceCents:10000}});
     const payment=await s.turn('张三交了2000元');
     expect(await payment('payments.create.prepare',{studentId:student.id,amount:2000,intentResolution:'clear'})).toMatchObject({ok:true,value:{saved:true}});
@@ -195,6 +201,17 @@ describe('phase1 real PostgreSQL writes and undo (isolated synthetic database on
     const uneven=await s.turn('张三交了100元');
     expect(await uneven('payments.create.prepare',{studentId:student.id,amount:100,intentResolution:'clear'})).toMatchObject({ok:false});
     expect(await db.payment.count({where:{teacherId:s.teacherId}})).toBe(2);
+  });
+  it('uses the last valid payment when the current price cannot produce whole lessons', async()=>{
+    const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'张三',unitPriceCents:5000}});
+    const first=await s.turn('张三交了1000元');
+    expect(await first('payments.create.prepare',{studentId:student.id,amount:1000,intentResolution:'clear'})).toMatchObject({ok:true,value:{saved:true}});
+    const change=await s.turn('张三以后每节200元');
+    expect(await change('students.updateProfile.prepare',{studentId:student.id,changes:{unitPriceCents:20000},intentResolution:'clear'})).toMatchObject({ok:true,value:{saved:true}});
+    const next=await s.turn('张三交了100元');
+    expect(await next('payments.create.prepare',{studentId:student.id,amount:100,intentResolution:'clear'})).toMatchObject({ok:true,value:{saved:true,summary:expect.stringContaining('按上次1000元/20节算出2节')}});
+    const rows=await db.payment.findMany({where:{teacherId:s.teacherId},orderBy:{createdAtTs:'asc'}});
+    expect(rows.map(p=>p.lessonCount)).toEqual([20,2]);
   });
   it.each([
     ['不要给张三登记两千元缴费',2000,undefined],
