@@ -73,6 +73,7 @@ export interface PaymentData {
 
 export type LessonLedgerEntryType =
   | 'purchase'
+  | 'debt'
   | 'attendance_deduction'
   | 'attendance_reversal'
   | 'refund'
@@ -86,6 +87,8 @@ export interface LessonLedgerEntryData {
   entryType: LessonLedgerEntryType;
   lessonDelta: number;
   amount: number | null;
+  amountCents?: number | null;
+  occurredAt?: Date | null;
   reason: string | null;
   paymentId: string | null;
   lessonId: string | null;
@@ -186,6 +189,7 @@ export interface RecordPurchaseLedgerInput {
 }
 
 export interface LessonLedgerService {
+  recordDebt(input: { teacherId: string; studentId: string; amountCents: number; occurredAt?: Date; note?: string }): Promise<Result<LessonLedgerEntryData, CommonError>>;
   listEntries(input: { teacherId: string; studentId?: string; from?: Date; to?: Date }): Promise<Result<LessonLedgerEntryData[], CommonError>>;
   recordPurchase(input: RecordPurchaseLedgerInput): Promise<Result<LessonLedgerEntryData, CommonError>>;
   recordAttendanceDeduction(input: RecordAttendanceDeductionInput): Promise<Result<LessonLedgerEntryData | null, CommonError>>;

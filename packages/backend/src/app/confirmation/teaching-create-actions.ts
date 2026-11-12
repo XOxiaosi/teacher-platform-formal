@@ -7,10 +7,10 @@ import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ConfirmableActionExecutor, ConfirmationObjectReference } from './types.js';
 
 export type CreateAction = 'students.create' | 'scheduling.create' | 'memos.create';
-export const STUDENT_CREATE_REPLY_HINT = '尚未保存。请在当前对话直接回复完整建档信息，例如“新增学生，姓名：学生甲，年级：高一”（请替换为实际姓名和年级，并保留其他需要保存的资料），收到新确认卡后再回复“确认”。';
+export const STUDENT_CREATE_REPLY_HINT = '尚未保存，请补充学生姓名；年级可稍后补充。';
 export type Candidate = (ScheduleFields & { kind: 'schedule' } & ({ recurrence: 'once' } | { recurrence: 'weekly'; weekdays: number[]; endDate?: string }))
   | { kind: 'memo'; title: string; content: string; dueAt?: string }
-  | { kind: 'student'; name: string; grade: string; source?: string; stageGoal?: string };
+  | { kind: 'student'; name: string; grade: string; source?: string; stageGoal?: string; namesakeDecision?: 'new' };
 const invalid = (message: string) => err(validationError(message, 'parameters'));
 const text = (v: unknown, max = 2000): v is string => typeof v === 'string' && !!v.trim() && v.length <= max;
 const validDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(v)
@@ -23,7 +23,7 @@ function nextWeeklyDay(days: number[], start: string, now?: Date): string | unde
   const date = new Date(now.getTime() + 8 * 60 * 60 * 1000);
   for (let offset = 0; offset <= 7; offset++) {
     const day = date.toISOString().slice(0, 10);
-    if (days.includes(weekday(day)) && Date.parse(`${day}T${start}:00+08:00`) > now.getTime()) return day;
+    if (days.includes(weekday(day)) && Date.parse(`${day}T${start}:00+08:00`) >= now.getTime()) return day;
     date.setUTCDate(date.getUTCDate() + 1);
   }
   return undefined;
@@ -33,12 +33,14 @@ export function parseCreateCandidate(action: CreateAction, raw: unknown, now?: D
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('请补全待确认内容');
   const a = raw as Record<string, unknown>;
   if (action === 'students.create') {
-    if (Object.keys(a).some(key => !['name', 'grade', 'source', 'stageGoal'].includes(key))) return invalid('学生资料包含不支持的字段');
+    if (Object.keys(a).some(key => !['name', 'grade', 'source', 'stageGoal', 'namesakeDecision'].includes(key))) return invalid('学生资料包含不支持的字段');
     if (!text(a.name, 80)) return err(validationError('请补充学生姓名（1 至 80 字）', 'name'));
-    if (!text(a.grade, 40)) return err(validationError('请补充学生年级（1 至 40 字）', 'grade'));
+    if (a.grade !== undefined && (typeof a.grade !== 'string' || a.grade.length > 40)) return err(validationError('年级须为不超过 40 字的文字', 'grade'));
+    if (a.namesakeDecision !== undefined && a.namesakeDecision !== 'new') return invalid('同名选择无效');
     if (a.source !== undefined && (typeof a.source !== 'string' || a.source.length > 200)) return err(validationError('学生来源须为不超过 200 字的文字', 'source'));
     if (a.stageGoal !== undefined && (typeof a.stageGoal !== 'string' || a.stageGoal.length > 2000)) return err(validationError('阶段目标须为不超过 2000 字的文字', 'stageGoal'));
-    return ok({ kind: 'student', name: a.name.trim(), grade: a.grade.trim(),
+    return ok({ kind: 'student', name: a.name.trim(), grade: typeof a.grade === 'string' ? a.grade.trim() : '',
+      ...(a.namesakeDecision === 'new' ? { namesakeDecision: 'new' as const } : {}),
       ...(typeof a.source === 'string' && a.source.trim() ? { source: a.source.trim() } : {}),
       ...(typeof a.stageGoal === 'string' && a.stageGoal.trim() ? { stageGoal: a.stageGoal.trim() } : {}) });
   }
@@ -60,22 +62,22 @@ export function parseCreateCandidate(action: CreateAction, raw: unknown, now?: D
   let days: number[] = [];
   if (a.recurrence === 'weekly') {
     const supplied = a.weekdays ?? (validDay(a.day) ? [weekday(a.day)] : []);
-    if (!Array.isArray(supplied) || !supplied.length || !supplied.every(day => Number.isInteger(day) && day >= 1 && day <= 7)
-      || new Set(supplied).size !== supplied.length) return invalid('请明确每周上课的星期（周一为1，周日为7）');
-    days = [...supplied].sort((a, b) => a - b);
+    if (!Array.isArray(supplied) || !supplied.length || !supplied.every(day => Number.isInteger(day) && day >= 1 && day <= 7)) return invalid('请明确每周上课的星期（周一为1，周日为7）');
+    days = [...new Set<number>(supplied)].sort((a, b) => a - b);
   } else if (a.weekdays !== undefined || a.endDate !== undefined) return invalid('仅一次课程不能带重复规则');
   const day = a.day ?? (a.recurrence === 'weekly' ? nextWeeklyDay(days, a.start, now) : undefined);
   if (!validDay(day)) return invalid('请提供具体日期，或每周星期以准备最近一次上课的确认卡');
   if (a.endDate !== undefined && (!validDay(a.endDate) || a.endDate < day)) return invalid('重复结束日期不得早于开始日期');
   if (a.location !== undefined && (typeof a.location !== 'string' || a.location.length > 200)) return invalid('地点格式无效或过长');
   if (!Array.isArray(a.participants) || !a.participants.every(id => text(id, 128))
-      || !a.participants.length || new Set(a.participants).size !== a.participants.length) return invalid('请明确不重复的参与学生名单');
-  const format = a.format ?? (a.participants.length === 1 ? '一对一' : '小班');
+      || !a.participants.length) return invalid('请明确参与学生名单');
+  const participants = [...new Set<string>(a.participants)].sort();
+  const format = a.format ?? (participants.length === 1 ? '一对一' : '小班');
   if (format !== '一对一' && format !== '小班') return invalid('课程形式必须为一对一或小班');
-  if (format === '一对一' && a.participants.length !== 1) return invalid('参与名单与课程形式不一致');
+  if (format === '一对一' && participants.length !== 1) return invalid('参与名单与课程形式不一致');
   if (a.note !== undefined && (typeof a.note !== 'string' || a.note.length > 1000)) return invalid('备注过长或格式无效');
   const base: ScheduleFields & { kind: 'schedule' } = { kind: 'schedule', day, start: a.start, end: a.end, location: typeof a.location === 'string' && a.location.trim() ? a.location.trim() : '待补充',
-    participants: [...a.participants].sort(), format, note: typeof a.note === 'string' ? a.note.trim() : '' };
+    participants, format, note: typeof a.note === 'string' ? a.note.trim() : '' };
   return a.recurrence === 'weekly'
     ? ok({ ...base, recurrence: 'weekly', weekdays: days, ...(typeof a.endDate === 'string' ? { endDate: a.endDate } : {}) })
     : ok({ ...base, recurrence: 'once' });
@@ -114,8 +116,8 @@ export function createTeachingCreateExecutors(tx: Prisma.TransactionClient, ciph
         if (!saved.ok) return saved;
         id = saved.value.id;
       } else {
-        const duplicate = await tx.student.findFirst({ where: { teacherId: input.teacherId, name: value.name, grade: value.grade }, select: { id: true } });
-        if (duplicate) return invalid('已有同名同年级学生，请先核对现有档案');
+        const duplicate = await tx.student.findFirst({ where: { teacherId: input.teacherId, name: value.name }, select: { id: true } });
+        if (duplicate && value.namesakeDecision !== 'new') return invalid('已有同名学生：是同一个人、新学生，还是取消？');
         const saved = await tx.student.create({ data: { teacherId: input.teacherId, name: value.name, grade: value.grade,
           source: value.source ?? 'agent', ...(value.stageGoal ? { stageGoal: value.stageGoal } : {}) }, select: { id: true } });
         id = saved.id;

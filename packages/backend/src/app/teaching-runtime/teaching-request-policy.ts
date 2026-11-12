@@ -63,11 +63,10 @@ export function extractExplicitStudentCreateDetails(message: string): ExplicitSt
   const rest = command.slice(intent[0].length).trimStart();
   if (!rest || rest.length > 128) return null;
   const grade = STUDENT_GRADE.exec(rest);
-  if (!grade) return null;
-  const trailing = rest.slice(grade.index + grade[0].length).trim();
+  const trailing = grade ? rest.slice(grade.index + grade[0].length).trim() : '';
   if (trailing && !/^[，,、。；;\s]+$/u.test(trailing)) return null;
   if (/(?:吗|么|是否|是不是|能否|可否|要不要|不要|不许|不准|别保存|不保存|不要保存|取消|停止|不是|并非|不为|不属于)/u.test(rest)) return null;
-  const beforeGrade = rest.slice(0, grade.index);
+  const beforeGrade = grade ? rest.slice(0, grade.index) : rest;
   if (UNCERTAIN_STUDENT_NAME.test(beforeGrade)) return null;
   if (/(?:并|同时|然后|随后|再|还要|以及|并且).{0,16}(?:(?:加|补).{0,8}课|排课|课程|小班|补录|加入|出勤|记录|扣课|缴费|建档|修改)/u.test(beforeGrade)) return null;
   const nameText = beforeGrade.trim()
@@ -76,7 +75,7 @@ export function extractExplicitStudentCreateDetails(message: string): ExplicitSt
     .trim();
   const rawName = /^(?:(?:学生|同学|新生)\s*)?(?:(?:姓名|名字)\s*(?:是|叫|为)?\s*[:：]?\s*|叫\s*[:：]?\s*)?([\p{Script=Han}·]{2,8})$/u.exec(nameText)?.[1];
   if (!rawName || PLACEHOLDER_STUDENT_NAMES.has(rawName)) return null;
-  return { name: rawName, grade: grade[0] };
+  return { name: rawName, grade: grade?.[0] ?? '' };
 }
 
 /** Ordinary wording selects a relevant catalogue, not a hard-coded verb/field

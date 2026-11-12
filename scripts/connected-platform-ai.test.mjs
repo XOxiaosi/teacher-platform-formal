@@ -30,5 +30,16 @@ test('platform AI opts in without changing the persistent database or reading th
       save({ runtimeRoot: runtime, apiKeyFile: embedded });
       assert.throws(() => connectedPlatformAI(data, project));
     }
+    save({runtimeRoot:runtime,apiKeyFile:key,model:'deepseek-flash',baseUrl:'https://api.deepseek.com/v1',errorReportUrl:'https://example.test/report'});
+    const configured = connectedPlatformAI(data, project);
+    assert.equal(configured.AI_MODEL_NAME, 'deepseek-flash');
+    assert.equal(configured.AI_MODEL_BASE_URL, 'https://api.deepseek.com/v1');
+    assert.equal(configured.AI_ANOMALY_WEBHOOK_URL, 'https://example.test/report');
+    save({runtimeRoot:runtime,apiKeyFile:key,model:' ',baseUrl:'',errorReportUrl:''});
+    assert.equal(connectedPlatformAI(data, project).AI_MODEL_NAME, undefined);
+    for (const invalid of [{model:4},{baseUrl:'file:///secret'},{errorReportUrl:'https://user:pass@example.test'}]) {
+      save({runtimeRoot:runtime,apiKeyFile:key,...invalid});
+      assert.throws(() => connectedPlatformAI(data, project));
+    }
   } finally { rmSync(base, {recursive:true,force:true}); }
 });

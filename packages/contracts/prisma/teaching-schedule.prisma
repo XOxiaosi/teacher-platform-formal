@@ -2,7 +2,7 @@ model Student {
   id            String   @id @default(cuid())
   teacherId     String
   name          String
-  grade         String
+  grade         String   @default("") // Empty means not provided.
   source        String?
   currentStatus String   @default("active") // active | paused | finished
   unitPriceCents Int? // Per lesson, in cents; null means not configured.

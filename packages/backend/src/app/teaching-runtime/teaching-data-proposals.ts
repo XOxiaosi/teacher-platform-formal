@@ -6,6 +6,7 @@ import { createStudentService } from '../../features/students/index.js';
 import { createScheduleService } from '../../features/scheduling/index.js';
 import { createLessonService } from '../../features/lessons/index.js';
 import { createPaymentService } from '../../features/payments/index.js';
+import { inferPaymentLessons } from '../../features/payments/payment-service.js';
 import { createMemoService } from '../../features/memos/index.js';
 import { createFeedbackService } from '../../features/feedback/index.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
@@ -35,14 +36,14 @@ const proposals = [
     parameters: object({ studentId: string, changes: object({ name: string, grade: string, stageGoal: { type: ['string', 'null'] } }, []) }, ['studentId', 'changes']) },
   { tool: 'scheduling.reschedule.prepare', action: 'scheduling.reschedule', description: '准备已有课程改期确认卡；不影响课时或原完课流水',
     parameters: object({ scheduleId: string, replacement: object({ scheduledStart: timestamp, scheduledEnd: timestamp }, ['scheduledStart', 'scheduledEnd']) }, ['scheduleId', 'replacement']) },
-  { tool: 'scheduling.cancel.prepare', action: 'scheduling.cancel', description: '准备删除或取消一条课程的确认卡；已完成课程先核对每位学生原扣课及退款，确认后撤销出勤并退回实际扣课',
+  { tool: 'scheduling.cancel.prepare', action: 'scheduling.cancel', description: '删除或取消当前老师的一条课程；指令明确且课程未完成、无出勤和扣课流水时直接执行并可撤回，对象不清时先询问。已完成课程展示确认卡，确认后按原扣课退回实际课时',
     parameters: object({ scheduleId: string }, ['scheduleId']) },
   { tool: 'students.updateStatus.prepare', action: 'students.updateStatus', description: '准备暂停、恢复或结束已有学生状态的确认卡；不删除档案和账本',
     parameters: object({ studentId: string, status: { type: 'string', enum: ['active', 'paused', 'finished'] } }, ['studentId', 'status']) },
   { tool: 'lessons.updateRecord.prepare', action: 'lessons.updateRecord', description: '准备修订已有课次的教学进度、学生状态、作业或教师备注的确认卡；不改课时',
     parameters: object({ lessonId: string, changes: object({ progress: { type: ['string', 'null'] }, studentState: { type: ['string', 'null'] }, homework: { type: ['string', 'null'] }, teacherNote: { type: ['string', 'null'] } }, []) }, ['lessonId', 'changes']) },
-  { tool: 'payments.create.prepare', action: 'payments.create', description: '准备登记学生缴费与购买课时的确认卡；金额、课时和付款时间必须由教师明确提供',
-    parameters: object({ studentId: string, amount: { type: 'number' }, lessonCount: { type: 'integer' }, paidAt: timestamp, note: string }, ['studentId', 'amount', 'lessonCount', 'paidAt']) },
+  { tool: 'payments.create.prepare', action: 'payments.create', description: '准备登记学生缴费与购买课时的确认卡；金额和付款时间须由教师明确提供；课时可省略，由系统按单价或上次缴费换算，不能换算时询问老师',
+    parameters: object({ studentId: string, amount: { type: 'number' }, lessonCount: { type: 'integer' }, paidAt: timestamp, note: string }, ['studentId', 'amount', 'paidAt']) },
   { tool: 'payments.update.prepare', action: 'payments.update', description: '准备更正已有缴费记录的确认卡；先查缴费 ID，不得编造金额或课时',
     parameters: object({ paymentId: string, changes: object({ amount: { type: 'number' }, lessonCount: { type: 'integer' }, paidAt: timestamp, note: { type: ['string', 'null'] } }, []) }, ['paymentId', 'changes']) },
   { tool: 'students.records.capture.prepare', action: 'students.records.capture', description: '在指定学生档案下保存自由文字的教学内容、观察、个人备忘或跟进说明；可由Agent整理正文并保留教师原话，类别可省略。不需要上课起止时间或其他同班学生姓名，不创建课表、出勤或扣课流水；默认内部可见，教师确认后保存',
@@ -121,6 +122,16 @@ export function registerTeachingDataProposals(registry: ToolRegistry, options: O
           },
         });
         let confirmationArgs = args;
+        if (proposal.action === 'payments.create' && args && typeof args === 'object' && !Array.isArray(args)) {
+          const paymentArgs = args as Record<string, unknown>;
+          if (paymentArgs.lessonCount === undefined && typeof paymentArgs.studentId === 'string' && typeof paymentArgs.amount === 'number') {
+            const inferred = await inferPaymentLessons(db, options.teacherId, paymentArgs.studentId, paymentArgs.amount);
+            if (!inferred.ok) return inferred;
+            if (paymentArgs.note !== undefined && typeof paymentArgs.note !== 'string') return err(validationError('note 必须是字符串', 'note'));
+            confirmationArgs = { ...paymentArgs, lessonCount: inferred.value.lessonCount,
+              note: [paymentArgs.note, inferred.value.explanation].filter(Boolean).join('；') };
+          }
+        }
         if (proposal.action === 'feedback.draft.create') {
           const proposalArgs = feedbackProposalArgs;
           if (!proposalArgs) return err(validationError('家长反馈草稿参数无效', 'args'));

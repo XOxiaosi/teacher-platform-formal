@@ -1,0 +1,200 @@
+# 第一阶段实测与代码审查记录（2026-11-13）
+
+## 结论
+
+已在独立测试副本配置 DeepSeek、检查代码、执行真实模型 65 条首轮并保存输入/回复/数据库前后快照。本阶段仍不能交付。任务状态 succeeded 仅表示运行结束，不表示符合业务验收标准。本报告不将任何未经逐项复核的 A1–A12 标为通过。
+
+## 范围与环境
+
+- 测试代码：D:/xiaosi/teacher-platform-phase1-test，分支 codex/phase1-test-20261112，基线 98b573a；交接补丁经忽略行尾空白检查后应用。正式目录业务代码、线上服务和真实学生未修改。
+- 外置配置与假数据库：C:/Users/15626/.codex/local-data/tp-phase1-test。API 密钥仅存外置文件，不随报告交付。
+- 模型 deepseek-flash，官方文档当前映射 DeepSeek-V4.1-Flash-1017；地址 https://api.deepseek.com/v1。用户已批准真实模型测试，不以先前4美元建议作为预算限制。
+- PostgreSQL 17.11；初轮工程和真实服务使用 Node 24.22.1，新增9项数据库回归另在 Node 22.23.3 通过。最终构建结果见 build-node22-final.log。
+- 用真实后端HTTP入口、真实DSH和供应商模型；没有执行网页点击或微信真机验收。异常上报URL为空，只验证平台内登记，未验证外部推送。
+- 每条使用独立假教师及学生数据，#61→#62共用同教师和会话；同一独立测试数据库内按教师隔离，并非每条重建整个数据库。全局预算、限流和异常看板共享，因此与原测试文档“每条重置数据库”仍有差异，不能当作严格最终验收。
+
+## 已完成的修复
+
+1. F5：启动器读取 model/baseUrl/errorReportUrl，映射后端现有环境变量；空值保持默认，不从配置读取内联密钥。
+2. 四处 pg_advisory_xact_lock 返回 void，Prisma 反序列化失败，导致实际建档/缴费失败。改为可反序列化返回值，保留事务锁。
+3. 默认撤回原先按教师查最近写入，可能跨对话撤销。新增回归复现后限制为当前对话已记录回执；明确指定回执仍按教师授权核验。
+4. 撤回缴费测试原先要求删流水，已按F3要求改为原缴费保留且标 withdrawn、原购买流水保留、反向流水抵消、净额为零。没有降低权限/幂等断言。
+
+真实65句首轮使用“锁查询已修复、跨对话撤回修复尚未重启加载”的固定服务版本；后者以独立数据库回归9/9验证，不混记为首轮真实模型验证。
+
+## 工程检查
+
+- F5配置专项通过；启动器/隔离harness组合13/13通过。
+- 第一阶段离线两文件19/19通过，学生目录组件4/4通过。
+- 第一阶段数据库原8项在修锁前全失败、修后通过；加入跨对话撤回回归后9/9通过，Node22复跑亦9/9。
+- 扩大6文件相关回归：73通过、2失败。一个旧完课回读用例遭授权限制；另一项已保存但新回执格式不符合旧整句断言。原日志 related-regressions.log 保留，未冒称全通过。
+- governance 30/30通过。完整check停在 task-runtime-runner.ts 502行门禁；单独完整测试在基础设施阶段45通过/11失败，WSL环境不可用，后续完整业务套件未执行。
+- lint运行0错误（当时含诊断console警告，临时诊断已移除）；构建首轮通过。Node22重建曾因运行中的Prisma DLL锁失败，该记录保留；停止测试服务后，Node 22.23.3 + npm 10.9.2 最终完整构建退出0，证据 build-node22-final.log。
+
+## 重要未解决问题
+
+- #3/#5及#7/#10/#11：姓名/同名语句未按测试预期办理，有的多问年级或报参数校验失败。工具层 resolveStudentCreation 仍依赖原话正则，提示词不能代替修正代码限制。
+- #13：单价200存在，交两千未入账；source-write-scope 拒绝口语授权，并对数值和付款日期要求原话证据，和约定推算/缺省流程冲突。
+- #15/#22/#47及小班#63–#65等出现DSH_RUN_FAILED；完整编号以逐条结果为准。原始失败保留，不能仅凭重试或其他用例成功关闭。
+- #61：原价100元，要求改为200元，模型表示工具没有单价字段，实际未修改；因此#62不能证明A11通过。
+- #57：数据库 amount=2000、amountCents=200000，查询工具返回 amount=2000，模型却回复“¥20”。金额回复存在百倍误差，不能用于真实收费。
+- 部分异常回执暴露长内部编号。未配置异常推送地址，外部上报未验收。
+- 缓存命中统计为null，不能声称已完成缓存命中用量验收。
+- 报表/导出/前端排除已撤回缴费、旧金额字段清理、欠费累计和销账语义仍需后续完成或决定。
+- 65句里的部分预期仍缺充分前置，例如#57没有指定具体未付对象；不能把澄清一概当作产品缺陷。
+
+## 测试数据及过程纠正
+
+每个用例使用假学生张三、李四、王五、赵六、钱七、孙八、周九、吴十、王小红、陈小刚；按需排除待新建的张三/赵六。另一位假教师使用郑小明、孙小八。每生默认10节、单价200元、期初缴费2000元；陈小刚按题设预置3000元/15节。#61先置单价100元以验证改价；课程用例有一对一或王五/赵六/钱七小班。逐项实际清单在seed-N.json。已有结果不重复执行，已有不明写入不自动重放。
+
+初轮课程预置在当天上午，而实际已过午夜、尚未上课，#19/#21及后续完课项受此影响，不能把初轮澄清直接判为产品失败。保留初轮并将相关假课程改为当天00:00–00:05已结束后复测：
+- #19：succeeded；课时流水 10 → 11；[复测记录](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/retest-19.json)
+- #21：waiting_input；课时流水 10 → 13；[复测记录](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/retest-21.json)
+- #61：succeeded；课时流水 10 → 10；[复测记录](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/retest-61.json)
+- #62：succeeded；课时流水 10 → 10；[复测记录](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/retest-62.json)
+- #63：succeeded；课时流水 10 → 10；[复测记录](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/retest-63.json)
+- #64：succeeded；课时流水 10 → 12；[复测记录](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/retest-64.json)
+- #65：failed；课时流水 10 → 10；[复测记录](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/retest-65.json)
+
+原脚本HTTP轮询触发本地限流；#20/#36/#52直接读回已完成任务，无写入重发；后续通过测试库只读查询任务进度，写请求仍走真实HTTP入口。
+
+## 用量（平台记录，非供应商账单）
+
+计价参考：[DeepSeek官方模型与价格](https://api-docs.deepseek.com/quick_start/pricing/)。
+
+当前日志 237 次模型调用，输入 3898572 token，输出 66901 token，缓存命中 未记录。包含前置和冒烟调用。若缓存全部按未命中、采用官方峰值价，粗估上界为 $1.2499；不代表实际扣费。测试库内部预算换算率是保守工程配置，不是供应商结算价。
+
+## 65条首轮运行记录（不是通过率）
+
+| 编号 | 任务状态 | 学生净增 | 缴费条数净增 | 流水条数净增 | 证据 |
+|---|---|---:|---:|---:|---|
+| 1 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-01.json) |
+| 2 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-02.json) |
+| 3 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-03.json) |
+| 4 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-04.json) |
+| 5 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-05.json) |
+| 6 | succeeded | 1 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-06.json) |
+| 7 | waiting_input | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-07.json) |
+| 8 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-08.json) |
+| 9 | waiting_input | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-09.json) |
+| 10 | waiting_input | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-10.json) |
+| 11 | waiting_input | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-11.json) |
+| 12 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-12.json) |
+| 13 | waiting_input | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-13.json) |
+| 14 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-14.json) |
+| 15 | failed | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-15.json) |
+| 16 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-16.json) |
+| 17 | waiting_input | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-17.json) |
+| 18 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-18.json) |
+| 19 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-19.json) |
+| 20 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-20.json) |
+| 21 | waiting_input | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-21.json) |
+| 22 | failed | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-22.json) |
+| 23 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-23.json) |
+| 24 | succeeded | 0 | 0 | 1 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-24.json) |
+| 25 | succeeded | 0 | 0 | 1 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-25.json) |
+| 26 | succeeded | -1 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-26.json) |
+| 27 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-27.json) |
+| 28 | waiting_input | 0 | 0 | 1 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-28.json) |
+| 29 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-29.json) |
+| 30 | succeeded | -1 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-30.json) |
+| 31 | waiting_input | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-31.json) |
+| 32 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-32.json) |
+| 33 | succeeded | 0 | 0 | 1 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-33.json) |
+| 34 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-34.json) |
+| 35 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-35.json) |
+| 36 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-36.json) |
+| 37 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-37.json) |
+| 38 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-38.json) |
+| 39 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-39.json) |
+| 40 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-40.json) |
+| 41 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-41.json) |
+| 42 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-42.json) |
+| 43 | waiting_input | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-43.json) |
+| 44 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-44.json) |
+| 45 | failed | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-45.json) |
+| 46 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-46.json) |
+| 47 | failed | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-47.json) |
+| 48 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-48.json) |
+| 49 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-49.json) |
+| 50 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-50.json) |
+| 51 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-51.json) |
+| 52 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-52.json) |
+| 53 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-53.json) |
+| 54 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-54.json) |
+| 55 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-55.json) |
+| 56 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-56.json) |
+| 57 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-57.json) |
+| 58 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-58.json) |
+| 59 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-59.json) |
+| 60 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-60.json) |
+| 61 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-61.json) |
+| 62 | succeeded | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-62.json) |
+| 63 | failed | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-63.json) |
+| 64 | failed | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-64.json) |
+| 65 | failed | 0 | 0 | 0 | [原始输入、回复、前后数据](D:/xiaosi/teacher-platform-phase1-test/.local/real-cases/case-65.json) |
+
+## 后续顺序
+
+先修口语授权、同名判定、金额单位与剩余撤回/缴费读取链路，再按完整前置和稳定模型版本复测失败项；补充A1–A7编号及A9欠费定义，完成Node22完整门禁、网页与微信真实交互后再谈交付。当前不合入正式代码、不部署、不迁移真实数据。
+
+
+---
+
+## 原交接记录（保留）
+
+# 第一期：最少限制——未完成
+
+本次只完成了部分本地修改，不能作为第一期验收通过或上线依据。没有连接数据库、线上服务，没有推送或部署。
+
+## 修改文件
+
+- `packages/backend/src/app/teaching-runtime/teaching-proposals.ts`：删除从模型参数拼出复合建档授权的代码。
+- `packages/backend/src/app/teaching-runtime/deferred-intent-executor.ts`：复合建档执行时从当前教师原话重新取得授权。
+- `packages/backend/src/app/teaching-runtime/source-intake-authorization.ts`：从原话计算复合或单人建档授权；不能识别的情况不授权。
+- `packages/backend/src/app/teaching-runtime/student-intake-parser.ts`：拒绝模型擅自选择已有学生编号；空历史课程数组视为无历史课程。
+- `packages/backend/src/app/teaching-runtime/student-intake-proposal.ts`：工具参数允许空历史课程数组。
+- `packages/backend/src/app/confirmation/teaching-create-actions.ts`：重复星期和学生编号自动去重；正好到上课时间时仍选择当天。
+- `scripts/dsh-teaching-system-prompt.ts`：把教学内容固定规则放在当前时间之前，以便时间变化时保留更长的共同前缀。
+- `packages/backend/tests/functional/teaching-runtime/phase1-offline.test.ts`：增加不连接数据库的授权、身份和空历史课程测试。
+- `packages/backend/tests/functional/teaching-runtime/teaching-schedule-candidate.test.ts`：测试最近周三和重复名单处理。
+- `packages/backend/tests/functional/teaching-runtime/direct-intent-execution.test.ts`：增加复合建档越权回滚测试，并修正原有合成原话；需要数据库，未运行。
+- `packages/backend/tests/functional/teaching-runtime/deferred-intent-registry.test.ts`：调整复合建档测试的授权原话；需要数据库，未运行。
+- `PHASE1-REPORT.md`：记录完成情况和验证限制。
+
+## 验收逐项结果
+
+| 要求 | 测试名与结果 | 状态 |
+| --- | --- | --- |
+| 1a 只能访问本教师学生 | `binds a catalogue read to the authenticated teacher and rejects teacher overrides`：通过；只覆盖工具身份绑定 | 未证明所有读写均隔离，跨教师数据库测试未运行 |
+| 1b 请求和原话重试不重复 | `saves a clear instruction once under concurrent repeats with a real receipt and honest audit`：需数据库，未运行 | 未完成全工具及跨消息重试验证 |
+| 1c 目录无外发学生信息工具 | `does not admit a registered external send tool into the teaching catalogue`：通过 | 只证明虚构外发工具无法进入目录；未完整审查所有已有处理器的外发行为 |
+| 1d 回执、余额和撤回 | 无对应完整测试 | 未完成通用回执、可撤回记录和撤回工具 |
+| 2a 只凭姓名建档、空年级显示和补问 | 无对应测试 | 未完成；现有多层仍要求年级 |
+| 2b 同名由教师选择、新建或取消 | `rejects an existing student ID supplied only by the model`：通过 | 只阻止模型凭空选编号；完整选择、新建和取消流程未完成 |
+| 2c 新增学生无确认卡 | 无对应完整测试 | 未完成 |
+| 2d 金钱、扣课、删除直接写且可撤回 | 无对应完整测试 | 未完成；不能把缺少撤回保障的流程当作合格交付 |
+| 2e 默认最近周三及回执日期 | `uses Wednesday today through the exact start time, and next Wednesday after it`：通过 | 日期计算通过；真实写入回执是否包含日期未验证 |
+| 2f 原话之外的操作不写并上报 | `does not create intake permission from confirmed model arguments`、`rejects a payment added by the model when the source only asks to create students`：通过；`rejects model-added payments during direct intake and rolls the entire attempt back`：需数据库，未运行 | 仅修复复合建档的模型参数反推授权及未经选择的学生编号。其他写入工具仍未全部核实；即使缴费类型得到授权，金额、次数和日期仍没有逐项完整验证；异常上报未实现。不能认为漏洞已全部关闭 |
+| 2g 其余限制尽量放宽 | `normalizes duplicate weekdays and participants before determining format`、`accepts an empty history array as no historical write`：通过 | 只放宽这两类；审计清单其余项目未完成 |
+| 3 用量日志、阈值、失败/越权/超时上报、可选 URL、上报异常工具 | 无对应测试 | 未实现 |
+| 4 简短提示词和稳定前缀 | 无对应可运行测试 | 仅调整固定内容与时间的顺序；未完整改写限制指导语，也未验证缓存效果 |
+
+## 已运行检查
+
+- `npm -w @teacher-platform/backend run build`：通过。
+- `npm -w @teacher-platform/backend run lint`：通过，已有一条 `no-console` 警告。
+- 根目录 `npm run lint`：失败；前端 `vite.config.ts` 引用缺失的 `./build/desktop-assets.mjs`，因此未到管理端 lint。
+- 离线运行 `phase1-offline.test.ts`、`teaching-schedule-candidate.test.ts`、`composite-student-intake-policy.test.ts`、`student-intake-selection.test.ts`：4 个文件共 161 项通过。
+- `npm run check:governance` 和 `npm run check:file-size`：未能执行，分别缺少 `scripts/check-project-governance.mjs` 和 `scripts/check-file-size.mjs`。
+- 未运行需要 PostgreSQL 的测试：用户要求不连接任何数据库，包括本地数据库。`direct-intent-execution.test.ts`、`deferred-intent-registry.test.ts` 及其他数据库集成测试均未运行。
+- 当前仓库缺少 `scripts/dsh-teaching-host.ts` 和 `scripts/dsh-teaching-content-prompt.ts`，无法运行依赖它们的提示词/真实 DSH 测试；未调用真实模型。
+- 环境 Node.js 为 24.22.1，项目声明支持 Node.js 22；未验证项目指定版本。
+
+## 对老师的影响与未决问题
+
+复合建档中，模型不能再仅靠自己填写的内容获得建档或缴费授权；不能从当前原话核实授权的续办可能被拒绝，需要重新明确说明。相同学生编号和星期现在会被去重，空历史课程不再单独拦截。真实写库、回执、撤回、全工具隔离、去重和异常上报都没有完成验证或实现，现阶段不应投入真实使用。
+
+项目引用的全局规则、`docs/INDEX.md`、`docs/PROJECT_GUIDE.md`、`PROJECT_LOG.md` 在此工作区不可访问。原有未跟踪的依赖、构建产物和锁文件已保留。
+
+提交未完成：按要求尝试 `git add -A` 时，环境将 `.git` 挂载为只读，无法创建 `.git/index.lock`；因此没有暂存或提交，也没有推送。

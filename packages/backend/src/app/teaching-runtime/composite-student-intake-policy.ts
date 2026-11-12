@@ -267,14 +267,18 @@ function parseStudents(message: string): CompositeStudentIntakePolicy['students'
   const command = COMMAND.exec(text);
   if (!command) {
     const single = parseSingleStudent(message);
-    return single?.grade ? [{ name: single.name, grade: single.grade }] : null;
+    return single ? [{ name: single.name, grade: single.grade ?? '' }] : null;
   }
   const rest = text.slice(command[0].length);
   const count = Number(command[1]) || ({ 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[command[1]!];
   const groups = [...rest.matchAll(GROUP_GRADE)];
   const grade = groups.length ? null : SHARED_GRADE.exec(rest);
   if (!grade) {
-    if (groups.length < 2) return null;
+    if (groups.length < 2) {
+      const names = rest.split(/[，,。；;]/u)[0]!.replace(/(?:一个|一名|一位)\s*/gu, '、').split(/[、\s]+/u).filter(Boolean);
+      return names.length === count && names.every(name => /^[\p{Script=Han}A-Za-z·]{1,24}$/u.test(name) && !UNCERTAIN_NAME.test(name))
+        ? names.map(name => ({ name, grade: '' })) : null;
+    }
     const nameText = rest.slice(0, groups[0]!.index).replace(/^\s*(?:名单\s*[:：]?\s*)?/u, '').replace(/^[，,、\s:：]+|[，,、\s:：]+$/gu, '');
     const names = nameText.split(/[，,、\s]+/u).filter(Boolean);
     if (names.length !== count || new Set(names).size !== count

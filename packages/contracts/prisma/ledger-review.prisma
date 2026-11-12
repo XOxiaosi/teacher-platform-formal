@@ -3,7 +3,9 @@ model Payment {
   teacherId   String
   studentId   String
   amount      Float
+  amountCents Int
   lessonCount Int
+  status      String   @default("normal") // normal | withdrawn
   clientRequestId String?
   paidAtTs    DateTime @db.Timestamptz(3)
   note        String?
@@ -24,9 +26,11 @@ model LessonLedgerEntry {
   id                       String   @id @default(cuid())
   teacherId                String
   studentId                String
-  entryType                String   // purchase | attendance_deduction | attendance_reversal | refund | gift | manual_adjustment
+  entryType                String   // purchase | attendance_deduction | attendance_reversal | refund | gift | manual_adjustment | debt
   lessonDelta              Int
   amount                   Float?
+  amountCents              Int?
+  occurredAtTs             DateTime? @db.Timestamptz(3)
   reasonCiphertext         String?
   paymentId                String?  @unique
   lessonId                 String?

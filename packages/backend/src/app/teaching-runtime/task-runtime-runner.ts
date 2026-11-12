@@ -1,3 +1,5 @@
+import { createAiOperations } from './ai-operations.js';
+import { registerOperationTools } from './operation-tools.js';
 import { deferredIntentRegistry } from './deferred-intent.js';
 import { workspaceWriteGuard } from './workspace-write-guard.js';
 import { registerTeachingProposals } from './teaching-proposals.js';
@@ -142,6 +144,7 @@ function validCheckpoint(
  * Prisma, credentials, arbitrary DSH plugins, or another task's conversation.
  */
 export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunnerOptions): TeachingTaskRuntimeRunner {
+  const operations = createAiOperations(options.prisma);
   const getClient = options.getClient ?? (async () => options.prisma);
   const heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
   const scheduler = options.scheduler ?? { setTimeout, clearTimeout };
@@ -153,6 +156,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
     error: TeachingRuntimeError,
   ): Promise<Result<RunValue, CommonError>> {
     try {
+      await operations.report({ teacherId: claimed.lease.teacherId, requestId: claimed.executionId, kind: /timeout|超时/iu.test(error.message) ? 'timeout' : 'runtime_failed' }).catch(() => undefined);
       const finished = await options.tasks.finish({
         ...claimed.lease,
         executionId: claimed.executionId,
@@ -371,6 +375,10 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         if (options.actionTokenSigner) registerTeachingProposals(executionRegistry, { getClient, teacherId: input.teacherId,
           conversationId: snapshot.conversationId, signer: options.actionTokenSigner, cipher: options.cipher,
           taskId: snapshot.id, executionId: execution.id, deferIntent: true });
+        registerOperationTools(registry, { getClient, cipher: options.cipher, teacherId: input.teacherId,
+          conversationId: snapshot.conversationId, requestId: userTurn.id, report: operations.report,
+          writeGuard: workspaceWriteGuard({ teacherId: input.teacherId, conversationId: snapshot.conversationId,
+            taskId: snapshot.id, executionId: execution.id, leaseToken: claimed.lease.leaseToken, leaseEpoch: claimed.lease.leaseEpoch }, options.sourceAccess) });
         const preferences = await createTeacherPreferencesService({ getClient, cipher: options.cipher }).get(input.teacherId);
         if (!preferences.ok) return failed(runtimeFailure('教学偏好暂时无法读取，请稍后重试', true));
         if (monitor.lost) return failed(runtimeFailure('教学任务租约已丢失，拒绝启动运行器', false));
@@ -382,6 +390,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         let hadToolError = false;
         let savedStepSyncFailed = false;
         const finishSavedPartial = async (error: TeachingRuntimeError): Promise<Result<RunValue, CommonError>> => {
+          await operations.report({ teacherId: input.teacherId, requestId: userTurn.id, kind: /timeout|超时/iu.test(error.message) ? 'timeout' : 'runtime_failed' }).catch(() => undefined);
           if (!directResults.size) return finishFailure(claimed, error);
           const partial = await options.tasks.finish({ ...claimed.lease, executionId: claimed.executionId, status: 'partial',
             reply: [...directResults.values(), `以上内容已保存；后续操作未完成：${error.message}`].join('\n'), error: asTaskError(error) });
@@ -394,6 +403,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           taskId: snapshot.id,
           executionId: execution.id,
           message,
+          requestId: userTurn.id,
           usageChannel,
           functionCategory,
           teacherPreferences: preferences.value,
@@ -405,7 +415,11 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
             async execute(name, args) {
             if (recordIntent && !recordTools.has(name)) return err(validationError('本次只整理所选学生的教学记录', 'tool'));
             const result = await taskTools.execute(name, args);
-            if (!result.ok) hadToolError = true;
+            if (!result.ok) {
+              hadToolError = true;
+              await operations.report({ teacherId: input.teacherId, requestId: userTurn.id,
+                kind: result.error.code === 'NOT_FOUND' || /authorization|teacher|permission/iu.test(result.error.field ?? '') ? 'access_denied' : 'write_failed', toolName: name }).catch(() => undefined);
+            }
             if (result.ok && result.value && typeof result.value === 'object'
               && 'executionSource' in result.value && result.value.executionSource === 'agent-autosave'
               && 'saved' in result.value && result.value.saved === true

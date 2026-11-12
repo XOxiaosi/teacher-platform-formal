@@ -7,7 +7,7 @@ const OS_ENVIRONMENT_KEYS = new Set([
 ]);
 
 export function createDshHostEnvironment(
-  input: { runtimeRoot: string; sessionRoot: string; apiKey: string },
+  input: { runtimeRoot: string; sessionRoot: string; apiKey: string; baseUrl?: string; model?: string },
   ambient: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -22,5 +22,7 @@ export function createDshHostEnvironment(
     DSH_RUNTIME_ROOT: input.runtimeRoot,
     DSH_SESSION_ROOT: input.sessionRoot,
     DEEPSEEK_API_KEY: input.apiKey,
+    ...(input.baseUrl ? { OPENAI_BASE_URL: input.baseUrl, DEEPSEEK_BASE_URL: input.baseUrl } : {}),
+    ...(input.model ? { DEEPSEEK_MODEL: input.model } : {}),
   };
 }

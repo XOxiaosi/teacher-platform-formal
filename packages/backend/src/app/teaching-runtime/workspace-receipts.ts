@@ -1,0 +1,42 @@
+import { createHash } from 'node:crypto';
+import { Prisma, type PrismaClient } from '@prisma/client';
+import { err, internalError, ok, type CommonError, type Result } from '@teacher-platform/contracts';
+import type { ToolRegistry } from '../../shared/tool-registry/types.js';
+import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
+import { captureBusiness, writeReversibleReceipt } from './reversible-write.js';
+import { canonicalIntent } from './deferred-intent-format.js';
+
+class Rollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('workspace rollback'); } }
+export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient: () => Promise<PrismaClient>; cipher: FieldCipher;
+  writeGuard: (tx: Prisma.TransactionClient) => Promise<void>; requestScope?: string; nested: (client: PrismaClient) => ToolRegistry }): ToolRegistry {
+  return { ...base, register(definition, handler) {
+    if (!['content.save', 'content.update', 'feedback.saveDraft', 'feedback.reviseDraft', 'payments.recordDebt', 'lessons.adjustBalance', 'lessons.correctAttendance', 'lessons.complete'].includes(definition.name)) return base.register(definition, handler);
+    return base.register(definition, async (args, context) => {
+      const facts = { ...(args as Record<string, unknown>) }; delete facts.requestId; delete facts.clientRequestId;
+      // The scope is executionId:userTurnId; the user turn survives execution retries.
+      const requestId = input.requestScope?.slice(input.requestScope.indexOf(':') + 1);
+      const requestKey = `workspace:${createHash('sha256').update(canonicalIntent([context.teacherId, definition.name, ...(definition.name.startsWith('lessons.') ? [requestId] : []), facts])).digest('hex')}`;
+      try {
+        return await (await input.getClient()).$transaction(async tx => {
+          await input.writeGuard(tx);
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${context.teacherId}))::text`;
+          const previous = await tx.aiWriteReceipt.findUnique({ where: { teacherId_requestKey: { teacherId: context.teacherId, requestKey } } });
+          if (previous) return previous.undoneAtTs ? err(internalError('该写入已撤回，请发送新的明确要求'))
+            : ok({ saved: true, writeId: previous.id, summary: decryptFieldValue(input.cipher, previous.summary), executionSource: 'agent-autosave' });
+          const before = await captureBusiness(tx, context.teacherId);
+          // All nested feature transactions join this outer transaction; nothing can commit early.
+          const client = new Proxy(tx, { get(target, key) {
+            if (key === '$transaction') return (work: (tx: Prisma.TransactionClient) => Promise<unknown>) => work(tx);
+            return Reflect.get(target, key);
+          } }) as unknown as PrismaClient;
+          const result = await input.nested(client).execute(definition.name, args, context);
+          if (!result.ok) throw new Rollback(result);
+          const value = result.value && typeof result.value === 'object' ? result.value as Record<string, unknown> : {};
+          const receipt = await writeReversibleReceipt(tx, input.cipher, { teacherId: context.teacherId, requestKey, before, now: new Date(),
+            summary: definition.name.startsWith('lessons.') ? String(value.summary) : definition.name === 'payments.recordDebt' ? `欠费 ${(value.entry as { amountCents: number }).amountCents / 100} 元已记录` : value.saved === false ? '草稿已保留，正式反馈尚未保存' : definition.name.startsWith('feedback.') ? '家长反馈草稿已保存' : '教学内容已保存' });
+          return ok({ ...value, ...receipt, executionSource: 'agent-autosave', saved: value.saved !== false });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });
+      } catch (cause) { return cause instanceof Rollback ? cause.result : err(internalError('本次内容未保存，请稍后重试')); }
+    });
+  } };
+}

@@ -111,7 +111,7 @@ export function createCoreRouteDependencies(
   let providerUsageService: ProviderUsageService | undefined;
   const budgetService = createAiBudgetService(options?.rawPrisma ?? prisma);
   const configuredTeachingDriver = options?.teachingRuntimeDriver
-    ?? createConfiguredRealDshDriver(() => providerUsageService, process.env, budgetService);
+    ?? createConfiguredRealDshDriver(() => providerUsageService, process.env, budgetService, options?.rawPrisma ?? prisma);
   const teachingRuntimeAvailability = options?.teachingRuntimeWorker
     ? toTaskRuntimeAvailability(options.teachingRuntimeWorker.availability)
     : configuredTeachingDriver

@@ -47,7 +47,8 @@ describe('clear current instructions execute directly; ambiguous instructions wa
     { kind: 'memo', failReceipt: false }, { kind: 'memo', failReceipt: true },
     { kind: 'intake', failReceipt: false }, { kind: 'intake', failReceipt: true },
   ])('keeps extended-client audits atomic and restores normal audit scope: $kind / failure=$failReceipt', async ({ kind, failReceipt }) => {
-    const s = await setup(); const source = await s.source('保存本轮明确的合成安排');
+    const s = await setup(); const source = await s.source(kind === 'intake'
+      ? '新增学生审计合成生，年级高一，登记缴费1000元购买10次课，付款时间2020年9月1日10:00' : '保存本轮明确的合成安排');
     const outsideAudit = createChangelogService(prisma, cipher);
     const automaticAudit = vi.spyOn(outsideAudit, 'recordChange');
     const audited = withChangelog(prisma, outsideAudit) as unknown as PrismaClient;
@@ -140,16 +141,28 @@ describe('clear current instructions execute directly; ambiguous instructions wa
     expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId } })).toBe(0);
   });
   it('records composite student/payment/schedule directly without charging future attendance', async () => {
-    const s = await setup(); const source = await s.source('新增合成学生、登记缴费并安排周课');
+    const s = await setup(); const source = await s.source('加两个学生一个小a一个小吧，都是高二新生，小a在2020年9月1日缴费500元预交10次，每周六下午2-4上课，2032年10月30日开始至11月27日结束');
     const result = await source.run('students.intake.prepare', { ...clear,
-      students: [{ key: 'a', name: '合成新生', grade: '高二', unitPriceCents: 10000, payment: { amount: 500, units: 5, paidAt: '2020-09-01T10:00:00+08:00' } }],
-      weeklySchedule: { weekdays: [6], start: '10:00', end: '12:00', startDate: '2032-10-30', endDate: '2032-11-27', participants: ['a'], format: '一对一' } });
+      students: [{ key: 'a', name: '小a', grade: '高二', payment: { amount: 500, units: 10, paidAt: '2020-09-01T10:00:00+08:00' } },
+        { key: 'b', name: '小吧', grade: '高二' }],
+      weeklySchedule: { weekdays: [6], start: '14:00', end: '16:00', startDate: '2032-10-30', endDate: '2032-11-27', participants: ['a', 'b'], format: '小班' } });
     expect(result, JSON.stringify(result)).toMatchObject({ ok: true, value: { saved: true } });
-    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(2);
     expect(await prisma.payment.count({ where: { teacherId: s.teacherId } })).toBe(1);
     expect(await prisma.recurrenceRule.count({ where: { teacherId: s.teacherId } })).toBe(1);
     expect(await prisma.lesson.count({ where: { teacherId: s.teacherId } })).toBe(0);
     expect(await prisma.changeLog.count({ where: { teacherId: s.teacherId, source: 'agent-confirmed' } })).toBe(0);
+  });
+  it('rejects model-added payments during direct intake and rolls the entire attempt back', async () => {
+    const s = await setup(); const source = await s.source('加两个学生一个小a一个小吧，都是高二新生');
+    const result = await source.run('students.intake.prepare', { ...clear, students: [
+      { key: 'a', name: '小a', grade: '高二', payment: { amount: 500, units: 10, paidAt: '2020-09-01T10:00:00+08:00' } },
+      { key: 'b', name: '小吧', grade: '高二' },
+    ] });
+    expect(result).toMatchObject({ ok: false });
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.payment.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
   });
   it('preserves the full two-student history receipt and cumulative balances without duplicate deduction', async () => {
     const s = await setup(); const source = await s.source('补录两人小班课，默认出勤');

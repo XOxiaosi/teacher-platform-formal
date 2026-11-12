@@ -13,6 +13,7 @@ import { canonicalIntent, intentHash, INTENT_ACTION, jsonArguments, object } fro
 import { legacyIntentAction, type DeferredIntentPlan } from './deferred-intent.js';
 import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 import { parseCompletedScheduleVoid, previewCompletedScheduleVoid } from '../confirmation/completed-schedule-void.js';
+import { intakeAuthorizationFromSource } from './source-intake-authorization.js';
 
 const invalid = (message: string) => err(validationError(message, 'intentConfirmation'));
 const VERIFIED_COMPLETION_READBACKS = new Set(['lessons.complete.prepare', 'lessons.backfillComplete.prepare',
@@ -50,7 +51,10 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
     if (!await memorySourcesCurrent(tx, input.teacherId, plan.executionId, sourceAccess))
       return invalid('历史记忆来源已删除或更改，请发送新消息重新整理意图');
     if (plan.toolName === 'scheduling.cancel.prepare' && typeof plan.args.scheduleId === 'string') {
-      const row = await tx.schedule.findFirst({ where: { id: plan.args.scheduleId, teacherId: input.teacherId }, select: { status: true } });
+      const row = await tx.schedule.findFirst({ where: { id: plan.args.scheduleId, teacherId: input.teacherId },
+        select: { status: true, lessons: { where: { OR: [{ status: { not: 'pending' } }, { lessonLedgerEntries: { some: {} } }] }, select: { id: true }, take: 1 } } });
+      if (input.executionSource === 'agent-autosave' && (!row || row.status === 'completed' || row.lessons.length > 0))
+        return invalid('课程状态或出勤记录已变化，请重新核对删除影响');
       if (row?.status === 'completed') {
         const expected = parseCompletedScheduleVoid(plan.completedVoid, plan.args.scheduleId);
         if (!expected) return invalid('旧确认卡没有退课时明细，请重新发起删除并核对');
@@ -65,6 +69,8 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
     const proposals = createToolRegistry();
     registerTeachingProposals(proposals, { getClient: async () => tx as unknown as PrismaClient, teacherId: input.teacherId,
       conversationId: parent.conversationId, cipher, signer: createActionTokenSigner({ secret: randomBytes(32) }),
+      intakeAuthorization: plan.toolName === 'students.intake.prepare'
+        ? intakeAuthorizationFromSource(decryptFieldValue(cipher, source.content)) : undefined,
       confirmedIntent: { toolName: plan.toolName, args: plan.args } });
     const prepared = await proposals.execute(plan.toolName, plan.args, { teacherId: input.teacherId });
     if (!prepared.ok) return prepared;

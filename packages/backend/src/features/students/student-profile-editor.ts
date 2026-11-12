@@ -64,8 +64,8 @@ function validateFields(changes: StudentProfileChanges) {
   if (hasOwn(changes, 'name') && (typeof changes.name !== 'string' || changes.name.trim() === '')) {
     return err(validationError('学生姓名不能为空', 'name'));
   }
-  if (hasOwn(changes, 'grade') && (typeof changes.grade !== 'string' || changes.grade.trim() === '')) {
-    return err(validationError('年级不能为空', 'grade'));
+  if (hasOwn(changes, 'grade') && typeof changes.grade !== 'string') {
+    return err(validationError('年级须为文字', 'grade'));
   }
   if (hasOwn(changes, 'source') && typeof changes.source !== 'string' && changes.source !== null) {
     return err(validationError('source 必须是字符串或null', 'source'));

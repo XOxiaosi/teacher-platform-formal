@@ -41,7 +41,7 @@ export async function buildStudentIntakeSnapshot(db: Db, teacherId: string, requ
   for (const s of request.students) {
     const existing = s.studentId ? await db.student.findFirst({ where: { teacherId, id: s.studentId } }) : null;
     if (s.studentId && (!existing || existing.name !== s.name || existing.grade !== s.grade)) return err(notFound('所选学生与老师或姓名年级不符'));
-    if (!s.studentId && await db.student.count({ where: { teacherId, name: s.name, grade: s.grade } })) return invalidIntake(`${s.name}已有同名同年级档案，请明确选择，不能自动猜测或重复建档`);
+    if (!s.studentId && await db.student.count({ where: { teacherId, name: s.name } })) return invalidIntake(`${s.name}已有同名档案，请明确选择，不能自动猜测或重复建档`);
     ids.set(s.key, existing?.id ?? `intake-new:${s.key}`);
     const before = existing ? await ledger.calculateBalance({ teacherId, studentId: existing.id }) : ok(zero()); if (!before.ok) return before;
     let paymentId: string | null = null;

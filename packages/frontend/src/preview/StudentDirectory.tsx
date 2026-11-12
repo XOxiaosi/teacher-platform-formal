@@ -20,7 +20,7 @@ export function StudentDirectory({ actions, onCreate, onEdit, onPayment }: { act
   const [filter, setFilter] = usePreviewState(actions, 'students.filter', 'all');
   const [sort, setSort] = usePreviewState(actions, 'students.sort', 'name');
   const today = actions.data.businessDate || fallbackToday;
-  const grades = [...new Set(students.map(student => student.grade))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  const grades = [...new Set(students.map(student => student.grade || '年级待补全'))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
   const planned = useMemo(() => {
     const next = new Map<string, string>();
     for (const item of schedulesInRange(actions.data, today, dateAdd(today, 90))) {
@@ -31,7 +31,7 @@ export function StudentDirectory({ actions, onCreate, onEdit, onPayment }: { act
   }, [actions.data, today]);
   const filtered = useMemo(() => students.filter(student => {
     const text = `${student.name} ${student.grade} ${student.source ?? ''} ${student.stageGoal ?? ''}`.toLocaleLowerCase('zh-CN');
-    return text.includes(query.trim().toLocaleLowerCase('zh-CN')) && (!grade || student.grade === grade)
+    return text.includes(query.trim().toLocaleLowerCase('zh-CN')) && (!grade || (student.grade || '年级待补全') === grade)
       && (filter === 'all' || (filter === 'renewal' ? needsRenewal(student) : student.currentStatus === filter));
   }).sort((a, b) => (sort === 'balance' ? a.balance - b.balance : 0) || a.name.localeCompare(b.name, 'zh-CN')), [students, query, grade, filter, sort]);
   const activeCount = students.filter(student => !student.currentStatus || student.currentStatus === 'active').length;
@@ -44,7 +44,7 @@ export function StudentDirectory({ actions, onCreate, onEdit, onPayment }: { act
       <div className="student-directory-toolbar"><label className="directory-search"><span className="sr-only">搜索学生</span><Input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索姓名、年级或阶段目标" aria-label="搜索学生" /></label><label>年级<select value={grade} onChange={event => setGrade(event.target.value)}><option value="">全部年级</option>{grades.map(value => <option key={value}>{value}</option>)}</select></label><label>排序<select value={sort} onChange={event => setSort(event.target.value)}><option value="name">按姓名</option><option value="balance">剩余课时从少到多</option></select></label></div>
       <p className="student-directory-count" role="status">显示 {filtered.length} / {students.length} 位学生</p>
       <div className="student-directory-table-wrap"><table className="student-directory-table"><thead><tr><th>学生</th><th>年级</th><th>课程安排</th><th>剩余课时</th><th>课时单价</th><th>状态</th><th>操作</th></tr></thead><tbody>{filtered.map(student => <tr key={student.id}>
-        <td data-label="学生"><a className="directory-student-name" href={`#/students/${encodeURIComponent(student.id)}`}><span className="avatar" aria-hidden="true">{student.name.slice(0, 1)}</span><strong>{student.name}</strong></a></td><td data-label="年级">{student.grade}</td>
+        <td data-label="学生"><a className="directory-student-name" href={`#/students/${encodeURIComponent(student.id)}`}><span className="avatar" aria-hidden="true">{student.name.slice(0, 1)}</span><strong>{student.name}</strong></a></td><td data-label="年级">{student.grade || '年级待补全'}</td>
         <td data-label="课程安排" className="directory-course">{planned.get(student.id) || '暂无近期排期'}</td>
         <td data-label="剩余课时"><span className={`directory-balance${needsRenewal(student) ? ' is-low' : ''}`}>{student.balance}<small>课时</small></span></td><td data-label="课时单价">{student.unitPriceCents == null ? '未设置' : `${formatFee(student.unitPriceCents)}/节`}</td>
         <td data-label="状态"><span className="directory-status" data-status={student.currentStatus ?? 'active'}>{studentStatusLabel(student)}</span></td>

@@ -70,7 +70,7 @@ describe('deferred intent replacements preserve exactly the confirmed operation'
     expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(2);
   });
   it('replaces a complete intake within one source without cancelling an independent memo', async () => {
-    const s = await setup(); const source = await s.source();
+    const s = await setup(); const source = await s.source('新增学生林安，年级高三');
     const old = await source.card('students.intake.prepare', { students: [{ key: 'one', name: '林安', grade: '高二' }] });
     const memo = await source.card('memos.prepare', { title: '独立备忘', content: '不要被建档修订撤销' });
     const current = await source.card('students.intake.prepare', { students: [{ key: 'one', name: '林安', grade: '高三' }] });
