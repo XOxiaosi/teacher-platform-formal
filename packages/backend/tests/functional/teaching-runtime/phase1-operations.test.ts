@@ -30,6 +30,8 @@ describe('phase1 name-only, undo data and operations privacy', () => {
     expect(parseStudentIntake({ students: [{ key: 'a', name: '林安' }, { key: 'b', name: '林安' }] }, now)).toMatchObject({ ok: true });
   });
   it('keeps source evidence for financial values and rejects model-added payments and deletions', () => {
+    expect(validateSourceWriteScope('王五课时减少一节，原因是测试撤回', 'lessons.adjustBalance', {lessonDelta:-1}, now).ok).toBe(true);
+    expect(validateSourceWriteScope('把王五和赵六刚才的都撤回', 'lessons.adjustBalance', {lessonDelta:1}, now).ok).toBe(false);
     expect(validateSourceWriteScope('新增学生林安', 'payments.create.prepare', {}, now).ok).toBe(false);
     expect(validateSourceWriteScope('只查询课程', 'scheduling.cancel.prepare', {}, now).ok).toBe(false);
     expect(validateSourceWriteScope('林安今天缴费1000元10次', 'payments.create.prepare', { amount: 1000, lessonCount: 10, paidAt: '2026-11-11T00:00:00+08:00' }, now).ok).toBe(true);

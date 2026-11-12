@@ -3,7 +3,7 @@ import { err, ok, validationError, versionConflict, type Result, type CommonErro
 import { createSchedulingCommandService, type ScheduleFields } from '../../features/scheduling-commands/index.js';
 import { createMemoService } from '../../features/memos/index.js';
 import { createChangelogService } from '../../shared/changelog/index.js';
-import type { FieldCipher } from '../../shared/field-encryption/index.js';
+import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ConfirmableActionExecutor, ConfirmationObjectReference } from './types.js';
 
 export type CreateAction = 'students.create' | 'scheduling.create' | 'memos.create';
@@ -118,6 +118,12 @@ export function createTeachingCreateExecutors(tx: Prisma.TransactionClient, ciph
       } else {
         const duplicate = await tx.student.findFirst({ where: { teacherId: input.teacherId, name: value.name }, select: { id: true } });
         if (duplicate && value.namesakeDecision !== 'new') return invalid('已有同名学生：是同一个人、新学生，还是取消？');
+        if (duplicate && value.namesakeDecision === 'new') {
+          const existingNames = new Set((await tx.student.findMany({where:{teacherId:input.teacherId},select:{name:true}})).map(s=>decryptFieldValue(cipher,s.name)));
+          let suffix=2;
+          while(existingNames.has(`${value.name}（${suffix}）`)) suffix++;
+          value.name = `${value.name}（${suffix}）`;
+        }
         const saved = await tx.student.create({ data: { teacherId: input.teacherId, name: value.name, grade: value.grade,
           source: value.source ?? 'agent', ...(value.stageGoal ? { stageGoal: value.stageGoal } : {}) }, select: { id: true } });
         id = saved.id;

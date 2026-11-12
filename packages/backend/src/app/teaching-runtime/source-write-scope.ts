@@ -1,18 +1,20 @@
 import { err, ok, validationError } from '@teacher-platform/contracts';
 import { object } from './deferred-intent-format.js';
+import { hasSourceAmount, hasSourceNumber, hasSourcePrice } from './source-numbers.js';
 
 const rules: Array<[RegExp, RegExp]> = [
-  [/^payments\./u, /缴费|交费|付款|收款|支付|预交|充值|更正.{0,8}(?:款|金额)/u],
+  [/^payments\./u, /缴费|交费|付款|收款|支付|预交|充值|交了|缴了|付了|收了|更正.{0,8}(?:款|金额)/u],
   [/^lessons\.(?:complete|backfill|statusCorrection)/u, /完课|上完|上过|上了|已上|补录|补记|出勤|扣课|考勤|缺勤|更正.{0,6}(?:课时|课次|出勤)/u],
   [/^scheduling\.(?:cancel|rule\.endFrom)/u, /删除|取消|停课|停止/u],
 ];
 // Value evidence supplements (never replaces) tenant, version and transaction checks.
 export function validateSourceWriteScope(source: string, tool: string, args: unknown, now: Date) {
   const text = source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
+  if (/^(?:lessons|payments)\./u.test(tool) && /撤回|撤销/u.test(text.replace(/(?:原因[是为：:]|备注[为：:]).*$/u, ''))) return err(validationError('撤回必须使用原写入回执，不得另写一笔补偿操作', 'authorization'));
   const rule = rules.find(([pattern]) => pattern.test(tool));
-  if (rule && (!rule[1].test(text) || /^(?:如果|假如|比如|转发|引用|家长说|学生说)|(?:不要|不用|别|不必).{0,12}(?:缴费|付款|扣课|完课|补录|删除|取消)/u.test(text)))
+  if (rule && (!rule[1].test(text) || /^(?:如果|假如|比如|转发|引用|家长说|学生说)|(?:不要|不用|别|不必).{0,12}(?:缴费|付款|交|付|收|扣课|完课|补录|删除|取消)/u.test(text)))
     return err(validationError('原话没有授权这项操作', 'authorization'));
-  const numericEvidence = (n: unknown) => typeof n === 'number' && [...text.matchAll(/\d+(?:\.\d+)?/gu)].some(m => Number(m[0]) === n);
+  const numericEvidence = (n: unknown) => hasSourceNumber(text, n);
   const dayEvidence = (value: string) => {
     const day = value.slice(0, 10), [y, m, d] = day.split('-').map(Number);
     return text.includes(day) || text.includes(`${y}年${m}月${d}日`) || text.includes(`${y}/${m}/${d}`)
@@ -22,7 +24,9 @@ export function validateSourceWriteScope(source: string, tool: string, args: unk
     if (Array.isArray(value)) return value.every(visit);
     if (!object(value)) return true;
     for (const [key, v] of Object.entries(value)) {
-      if (['amount', 'units', 'lessonCount'].includes(key) && !numericEvidence(v)) return false;
+      if (key === 'amount' && !hasSourceAmount(text, v)) return false;
+      if (['units', 'lessonCount'].includes(key) && !numericEvidence(v)) return false;
+      if (key === 'unitPriceCents' && (typeof v !== 'number' || /不要|不用|别|假如|如果/u.test(text) || !hasSourcePrice(text, v / 100))) return false;
       if (key === 'paidAt' && (typeof v !== 'string' || !dayEvidence(v))) return false;
       if (!visit(v)) return false;
     }

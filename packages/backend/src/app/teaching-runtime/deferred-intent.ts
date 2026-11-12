@@ -1,4 +1,5 @@
 import { validateSourceWriteScope } from './source-write-scope.js';
+import { paymentIntentDefaults } from './payment-intent-defaults.js';
 import { resolveStudentCreation } from './student-name-decision.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
@@ -102,16 +103,24 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             cancelDirectEligible = !!target && target.status !== 'completed' && target.lessons.every(lesson => lesson.status === 'pending'
               && lesson.lessonLedgerEntries.reduce((sum, entry) => sum + entry.lessonDelta, 0) === 0);
           }
+          let sourceProof = args;
+          if (definition.name === 'payments.create.prepare') {
+            const normalized = await paymentIntentDefaults(tx, options.teacherId, decryptFieldValue(options.cipher, source.content), args, now);
+            if (!normalized.ok) return normalized;
+            sourceProof = normalized.value;
+          }
           // Same authenticated utterance retried from another message replays the original receipt.
           const sourceHash = intentHash(decryptFieldValue(options.cipher, source.content));
           const prior = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
             actionName: INTENT_ACTION, status: 'consumed' }, orderBy: { createdAtTs: 'desc' } });
           for (const row of prior) {
             const plan = decryptJsonFieldValue(options.cipher, row.parameters);
-            if (object(plan) && plan.sourceHash === sourceHash && plan.toolName === definition.name
-              && intentHash(plan.args) === intentHash(args)) return readDirectIntentReceipt(tx, options.cipher, toPendingActionData(row, options.cipher));
+            const replayArgs = object(plan) && object(plan.args) ? { ...plan.args } : undefined;
+            if (definition.name === 'students.create.prepare' && replayArgs && args.namesakeDecision === undefined) delete replayArgs.namesakeDecision;
+            if (object(plan) && plan.intentResolution === 'clear' && plan.sourceHash === sourceHash && plan.toolName === definition.name
+              && intentHash(replayArgs) === intentHash(args)) return readDirectIntentReceipt(tx, options.cipher, toPendingActionData(row, options.cipher));
           }
-          const scoped = validateSourceWriteScope(decryptFieldValue(options.cipher, source.content), definition.name, args, now);
+          const scoped = validateSourceWriteScope(decryptFieldValue(options.cipher, source.content), definition.name, sourceProof, now);
           if (!scoped.ok) return scoped;
           if (definition.name === 'scheduling.cancel.prepare' && intentResolution !== 'clear') {
             return err(validationError(typeof clarificationQuestion === 'string' && clarificationQuestion.trim()

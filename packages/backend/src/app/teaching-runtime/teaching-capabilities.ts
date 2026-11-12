@@ -9,6 +9,7 @@ type Capability = Readonly<{ name: string; kind: 'query' | 'proposal' | 'direct'
   sideEffect?: string; confirmation?: string }>;
 
 export const TEACHING_CAPABILITIES: readonly Capability[] = Object.freeze([
+  { name: 'writes.list', kind: 'query', domain: 'teacher' },
   { name: 'writes.undo', kind: 'workspace', domain: 'teacher' },
   { name: 'support.reportAnomaly', kind: 'workspace', domain: 'teacher' },
   { name: 'content.list', kind: 'query', domain: 'content' },

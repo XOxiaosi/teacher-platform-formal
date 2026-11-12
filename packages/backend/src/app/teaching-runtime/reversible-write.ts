@@ -75,7 +75,9 @@ export async function writeReversibleReceipt(tx: Prisma.TransactionClient, ciphe
     }
   }
   const missingGrade = students.some(s => !s.grade) && patch.some(p => p.table === 'Student' && !p.before) ? '；年级尚未填写，方便时补充一下？' : '';
-  const summary = `${date}，${students.map(s => decryptFieldValue(cipher, String(s.name))).join('、') || '教师工作区'}：${input.summary}${balances.length ? `；${balances.join('；')}` : ''}${missingGrade}`;
+  const priceChanges = patch.filter(p=>p.table==='Student' && p.before && p.after && p.before.unitPriceCents!==p.after.unitPriceCents)
+    .map(p=>`单价 ${typeof p.before!.unitPriceCents==='number' ? `${p.before!.unitPriceCents/100}元/节` : '未设置'} → ${typeof p.after!.unitPriceCents==='number' ? `${p.after!.unitPriceCents/100}元/节` : '未设置'}`);
+  const summary = `${date}，${students.map(s => decryptFieldValue(cipher, String(s.name))).join('、') || '教师工作区'}：${input.summary}${balances.length ? `；${balances.join('；')}` : ''}${missingGrade}${priceChanges.length ? `；${priceChanges.join('；')}` : ''}`;
   const receipt = await tx.aiWriteReceipt.create({ data: { teacherId: input.teacherId, requestKey: input.requestKey,
     summary: encryptFieldValue(cipher, summary), patch: encryptJsonFieldValue(cipher, patch) as Prisma.InputJsonValue, createdAtTs: input.now } });
   return { summary, writeId: receipt.id };

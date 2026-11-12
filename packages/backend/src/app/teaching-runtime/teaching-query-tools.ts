@@ -1,4 +1,5 @@
-import { err, validationError } from '@teacher-platform/contracts';
+import { err, ok, validationError } from '@teacher-platform/contracts';
+import { moneyPresentation } from './money-presentation.js';
 import type { CommonError, Result } from '@teacher-platform/contracts';
 import type { ToolDefinition, ToolRegistry } from '../../shared/tool-registry/types.js';
 import { isAdmittedTeachingCapability, isTeachingDirectCapability } from './teaching-capabilities.js';
@@ -36,7 +37,8 @@ export function createTeachingQueryTools(registry: ToolRegistry, teacherId: stri
       }
       // Identity is supplied only by the authenticated platform task. It is
       // never taken from a model message, tool argument, or DSH workspace.
-      return registry.execute(name, args, { teacherId });
+      const result = await registry.execute(name, args, { teacherId });
+      return result.ok ? ok(moneyPresentation(result.value)) : result;
     },
   };
 }

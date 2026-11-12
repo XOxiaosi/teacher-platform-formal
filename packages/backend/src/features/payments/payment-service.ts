@@ -70,12 +70,13 @@ export async function inferPaymentLessons(prisma: PrismaClient, teacherId: strin
   if (student.unitPriceCents && student.unitPriceCents > 0) {
     const count = wholeLessons(student.unitPriceCents / 100, 1);
     if (count !== undefined) return ok({ lessonCount: count, explanation: `按单价${student.unitPriceCents / 100}元/节算出${count}节` });
+    return err(validationError('缴费金额按当前单价无法换算整数节数，请问老师购买多少节；尚未写入', 'lessonCount'));
   }
-  const previous = await prisma.payment.findFirst({ where: { teacherId, studentId },
-    orderBy: [{ paidAtTs: 'desc' }, { createdAtTs: 'desc' }, { id: 'desc' }], select: { amount: true, lessonCount: true } });
-  if (previous && previous.amount > 0 && Number.isSafeInteger(previous.lessonCount) && previous.lessonCount > 0) {
-    const count = wholeLessons(previous.amount, previous.lessonCount);
-    if (count !== undefined) return ok({ lessonCount: count, explanation: `按上次${previous.amount}元/${previous.lessonCount}节算出${count}节` });
+  const previous = await prisma.payment.findFirst({ where: { teacherId, studentId, status: 'normal' },
+    orderBy: [{ paidAtTs: 'desc' }, { createdAtTs: 'desc' }, { id: 'desc' }], select: { amountCents: true, lessonCount: true } });
+  if (previous && previous.amountCents > 0 && Number.isSafeInteger(previous.lessonCount) && previous.lessonCount > 0) {
+    const count = wholeLessons(previous.amountCents / 100, previous.lessonCount);
+    if (count !== undefined) return ok({ lessonCount: count, explanation: `按上次${previous.amountCents / 100}元/${previous.lessonCount}节算出${count}节` });
   }
   return err(validationError('无法根据单价或上次缴费换算整数节数，请问老师购买多少节；尚未写入', 'lessonCount'));
 }
@@ -336,6 +337,7 @@ function validatePaymentFields(amount: number, lessonCount: number) {
 function buildPaymentWhere(input: ListPaymentsInput) {
   return {
     teacherId: input.teacherId,
+    status: 'normal',
     ...(input.studentId && { studentId: input.studentId }),
     ...(input.paidAtFrom || input.paidAtTo ? { paidAtTs: buildPaidAtRange(input) } : {}),
   };
@@ -353,7 +355,7 @@ function toPaymentData(r: any, cipher: FieldCipher | undefined): PaymentData {
     id: r.id,
     teacherId: r.teacherId,
     studentId: r.studentId,
-    amount: r.amount,
+    amount: r.amountCents / 100,
     lessonCount: r.lessonCount,
     paidAt: r.paidAtTs,
     note: r.note === null ? null : decryptFieldValue(cipher, r.note),

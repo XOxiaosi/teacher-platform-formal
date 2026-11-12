@@ -11,6 +11,9 @@ import { registerTeachingProposals } from '../../../src/app/teaching-runtime/tea
 import { restoreWrite } from '../../../src/app/teaching-runtime/reversible-write.js';
 import { registerOperationTools } from '../../../src/app/teaching-runtime/operation-tools.js';
 import { createAiOperations } from '../../../src/app/teaching-runtime/ai-operations.js';
+import { createPaymentService } from '../../../src/features/payments/index.js';
+import { workspaceReceiptRegistry } from '../../../src/app/teaching-runtime/workspace-receipts.js';
+import { registerLessonLedgerTools } from '../../../src/app/teaching-runtime/lesson-ledger-tools.js';
 
 let database: IsolatedPostgres, db: PrismaClient;
 const cipher = createFieldCipher(loadEncryptionKey().key);
@@ -28,10 +31,20 @@ async function setup(teacherId = `phase1-${randomUUID()}`) {
     const options = { ...claimed.value.lease, getClient: async () => db, cipher, signer, conversationId,
       sourceTurnId: received.value.receipt.userTurnId, executionId: received.value.receipt.executionId };
     registerTeachingProposals(deferredIntentRegistry(registry, options), { ...options, deferIntent: true });
+    const requestScope = `${options.executionId}:${options.sourceTurnId}`;
+    const nested = (client: PrismaClient) => { const tools = createToolRegistry(); registerLessonLedgerTools(tools, async()=>client, cipher, requestScope); return tools; };
+    registerLessonLedgerTools(workspaceReceiptRegistry(registry, { ...options, requestScope, writeGuard: async()=>undefined, nested }), async()=>db, cipher, requestScope);
     registerOperationTools(registry, { ...options, requestId: received.value.receipt.userTurnId,
       writeGuard: async () => undefined, report: createAiOperations(db, {}).report });
     return async (name: string, args = {}) => {
       const result = await registry.execute(name, args, { teacherId });
+      // Production's runtime persists workspace results as step receipts; mirror that boundary.
+      if (name === 'lessons.adjustBalance' && result.ok) {
+        const stepKey=`fixture:${randomUUID()}`;
+        const lease={...claimed.value.lease,executionId:options.executionId,stepKey};
+        expect(await tasks.prepareStep({...lease,inputFingerprint:stepKey,kind:'query',sourceRefs:[]})).toMatchObject({ok:true});
+        expect(await tasks.completeStep({...lease,result:result.value,sourceRefs:[]})).toMatchObject({ok:true});
+      }
       return result;
     };
   } };
@@ -108,7 +121,89 @@ describe('phase1 real PostgreSQL writes and undo (isolated synthetic database on
     expect(await create('students.create.prepare', {name:'跨会话保留生'})).toMatchObject({ok:true,value:{saved:true}});
     const empty = await setup(first.teacherId);
     const undoLatest = await empty.turn('刚才那条撤回');
+    expect(await undoLatest('writes.list')).toMatchObject({ok:true,value:{items:[]}});
     expect(await undoLatest('writes.undo')).toMatchObject({ok:false});
     expect(await db.student.count({where:{teacherId:first.teacherId}})).toBe(1);
+  });
+  it('lists only current-conversation receipts and undoes two explicit writes independently',async()=>{
+    const s=await setup();
+    for(const name of ['王五','赵六']){
+      const student=await db.student.create({data:{teacherId:s.teacherId,name}});
+      const run=await s.turn(`${name}课时减少一节，原因是测试撤回`);
+      expect(await run('lessons.adjustBalance',{studentId:student.id,entryType:'manual_adjustment',lessonDelta:-1,reason:'测试撤回'})).toMatchObject({ok:true,value:{saved:true}});
+    }
+    const run=await s.turn('把王五和赵六刚才的都撤回'),listed=await run('writes.list');
+    expect(listed).toMatchObject({ok:true});if(!listed.ok)throw new Error('list');
+    const items=(listed.value as {items:Array<{writeId:string;undone:boolean}>}).items;
+    expect(items).toHaveLength(2);
+    for(const item of items)expect(await run('writes.undo',{writeId:item.writeId})).toMatchObject({ok:true,value:{saved:true}});
+    const entries=await db.lessonLedgerEntry.findMany({where:{teacherId:s.teacherId}});
+    for(const studentId of new Set(entries.map(e=>e.studentId)))expect(entries.filter(e=>e.studentId===studentId).reduce((sum,e)=>sum+e.lessonDelta,0)).toBe(0);
+  });
+  it('rejects a compensating balance write when the teacher only requested undo', async()=>{
+    const s=await setup(), student=await db.student.create({data:{teacherId:s.teacherId,name:'王五'}});
+    const run=await s.turn('把王五和赵六刚才的都撤回');
+    expect(await run('lessons.adjustBalance',{studentId:student.id,entryType:'manual_adjustment',lessonDelta:1,reason:'撤回补偿'})).toMatchObject({ok:false});
+    expect(await db.lessonLedgerEntry.count({where:{teacherId:s.teacherId}})).toBe(0);
+  });
+  it.each(['帮我再加一个张三，不是原来那个。','原来的张三转班了，再来一个张三，直接加。','新增一个张三，手机13800000000，三班。'])('creates a distinguishable namesake from explicit wording: %s', async message => {
+    const s=await setup();
+    const original=await db.student.create({data:{teacherId:s.teacherId,name:'张三',grade:'高一'}});
+    const run=await s.turn(message);
+    expect(await run('students.create.prepare',{name:'张三'})).toMatchObject({ok:true,value:{saved:true}});
+    expect((await db.student.findMany({where:{teacherId:s.teacherId},orderBy:{name:'asc'}})).map(x=>x.name).sort()).toEqual(['张三','张三（2）'].sort());
+    const retry=await s.turn(message);
+    expect(await retry('students.create.prepare',{name:'张三'})).toMatchObject({ok:true,value:{saved:true}});
+    expect(await db.student.count({where:{teacherId:s.teacherId}})).toBe(2);
+    expect(await db.student.findUnique({where:{id:original.id}})).toMatchObject({grade:'高一'});
+    await undo(s.teacherId);
+    expect(await db.student.count({where:{teacherId:s.teacherId}})).toBe(1);
+  });
+  it('uses only source-authorized price changes and restores price on undo', async()=>{
+    const s=await setup(), student=await db.student.create({data:{teacherId:s.teacherId,name:'张三',unitPriceCents:10000}});
+    const run=await s.turn('张三以后每节 200。');
+    expect(await run('students.updateProfile.prepare',{studentId:student.id,changes:{unitPriceCents:20000},intentResolution:'clear'})).toMatchObject({ok:true,value:{saved:true,summary:expect.stringContaining('100元/节 → 200元/节')}});
+    expect(await db.student.findUnique({where:{id:student.id}})).toMatchObject({unitPriceCents:20000});
+    await undo(s.teacherId);
+    expect(await db.student.findUnique({where:{id:student.id}})).toMatchObject({unitPriceCents:10000});
+    const denied=await s.turn('帮我查张三资料');
+    expect(await denied('students.updateProfile.prepare',{studentId:student.id,changes:{unitPriceCents:20000},intentResolution:'clear'})).toMatchObject({ok:false});
+  });
+  it('records Chinese money with owned-price inference and default date, then preserves audit on undo', async()=>{
+    const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'张三',unitPriceCents:20000}});
+    const run=await s.turn('张三交了两千块学费。');
+    expect(await run('payments.create.prepare',{studentId:student.id,amount:2000,intentResolution:'clear'})).toMatchObject({ok:true,value:{saved:true,summary:expect.stringContaining('10')}});
+    const payment=await db.payment.findFirstOrThrow({where:{teacherId:s.teacherId}});
+    expect(payment).toMatchObject({amount:2000,amountCents:200000,lessonCount:10,status:'normal'});
+    expect(payment.paidAtTs.getTime()).toBeLessThanOrEqual(Date.now());
+    const service=createPaymentService({getClient:async()=>db,cipher});
+    expect(await service.listPayments({teacherId:s.teacherId,studentId:student.id})).toMatchObject({ok:true,value:{items:[{amount:2000}]}});
+    await undo(s.teacherId);
+    expect(await service.listPayments({teacherId:s.teacherId,studentId:student.id})).toMatchObject({ok:true,value:{items:[]}});
+    expect(await db.payment.findUnique({where:{id:payment.id}})).toMatchObject({status:'withdrawn',amountCents:200000});
+  });
+  it('uses the changed price for new purchases and never falls back to an obsolete price', async()=>{
+    const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'张三',unitPriceCents:10000}});
+    const payment=await s.turn('张三交了2000元');
+    expect(await payment('payments.create.prepare',{studentId:student.id,amount:2000,intentResolution:'clear'})).toMatchObject({ok:true,value:{saved:true}});
+    const change=await s.turn('张三以后每节200元');
+    expect(await change('students.updateProfile.prepare',{studentId:student.id,changes:{unitPriceCents:20000},intentResolution:'clear'})).toMatchObject({ok:true,value:{saved:true}});
+    const next=await s.turn('张三又交了1000元');
+    expect(await next('payments.create.prepare',{studentId:student.id,amount:1000,intentResolution:'clear'})).toMatchObject({ok:true,value:{saved:true}});
+    const entries=await db.payment.findMany({where:{teacherId:s.teacherId},orderBy:{createdAtTs:'asc'}});
+    expect(entries.map(p=>[p.amountCents,p.lessonCount])).toEqual([[200000,20],[100000,5]]);
+    const uneven=await s.turn('张三交了100元');
+    expect(await uneven('payments.create.prepare',{studentId:student.id,amount:100,intentResolution:'clear'})).toMatchObject({ok:false});
+    expect(await db.payment.count({where:{teacherId:s.teacherId}})).toBe(2);
+  });
+  it.each([
+    ['不要给张三登记两千元缴费',2000,undefined],
+    ['张三交了两千块学费',20,undefined],
+    ['张三交了两千块学费',2000,100],
+  ])('rejects absent/incorrect money or invented lesson counts: %s',async(message,amount,lessonCount)=>{
+    const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'张三',unitPriceCents:20000}});
+    const run=await s.turn(message);
+    expect(await run('payments.create.prepare',{studentId:student.id,amount,...(lessonCount===undefined?{}:{lessonCount}),intentResolution:'clear'})).toMatchObject({ok:false});
+    expect(await db.payment.count({where:{teacherId:s.teacherId}})).toBe(0);
   });
 });

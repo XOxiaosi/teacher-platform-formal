@@ -191,6 +191,7 @@ async function studentIntent(options: CreateConfirmationGatewayOptions, input: R
   const changes = parseChanges(args.value.changes, {
     name: nonEmptyString,
     grade: nonEmptyString,
+    unitPriceCents: (value, field) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 2147483647 ? ok(value) : err(validationError('单价必须是非负整数分', field)),
     stageGoal: stringOrNull,
   });
   if (!changes.ok) return changes;
@@ -204,6 +205,7 @@ async function studentIntent(options: CreateConfirmationGatewayOptions, input: R
     name: existing.value.name,
     grade: existing.value.grade,
     stageGoal: existing.value.stageGoal,
+    unitPriceCents: existing.value.unitPriceCents,
   };
   return ok(baseIntent(
     input,

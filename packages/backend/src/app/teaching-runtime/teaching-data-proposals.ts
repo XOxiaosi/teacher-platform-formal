@@ -32,8 +32,8 @@ const object = (properties: Record<string, unknown>, required: string[]) => ({
 });
 
 const proposals = [
-  { tool: 'students.updateProfile.prepare', action: 'students.updateProfile', description: '准备修改已有学生姓名、年级或阶段目标的确认卡；先查学生 ID',
-    parameters: object({ studentId: string, changes: object({ name: string, grade: string, stageGoal: { type: ['string', 'null'] } }, []) }, ['studentId', 'changes']) },
+  { tool: 'students.updateProfile.prepare', action: 'students.updateProfile', description: '修改已有学生姓名、年级、阶段目标或每节单价；单价用unitPriceCents整数分（200元=20000分）；教师明确要求即可保存并可撤回',
+    parameters: object({ studentId: string, changes: object({ name: string, grade: string, unitPriceCents: { type: 'integer', minimum: 0, description: '每节单价，单位分。200元填写20000，不得自行推测' }, stageGoal: { type: ['string', 'null'] } }, []) }, ['studentId', 'changes']) },
   { tool: 'scheduling.reschedule.prepare', action: 'scheduling.reschedule', description: '准备已有课程改期确认卡；不影响课时或原完课流水',
     parameters: object({ scheduleId: string, replacement: object({ scheduledStart: timestamp, scheduledEnd: timestamp }, ['scheduledStart', 'scheduledEnd']) }, ['scheduleId', 'replacement']) },
   { tool: 'scheduling.cancel.prepare', action: 'scheduling.cancel', description: '删除或取消当前老师的一条课程；指令明确且课程未完成、无出勤和扣课流水时直接执行并可撤回，对象不清时先询问。已完成课程展示确认卡，确认后按原扣课退回实际课时',
@@ -42,8 +42,8 @@ const proposals = [
     parameters: object({ studentId: string, status: { type: 'string', enum: ['active', 'paused', 'finished'] } }, ['studentId', 'status']) },
   { tool: 'lessons.updateRecord.prepare', action: 'lessons.updateRecord', description: '准备修订已有课次的教学进度、学生状态、作业或教师备注的确认卡；不改课时',
     parameters: object({ lessonId: string, changes: object({ progress: { type: ['string', 'null'] }, studentState: { type: ['string', 'null'] }, homework: { type: ['string', 'null'] }, teacherNote: { type: ['string', 'null'] } }, []) }, ['lessonId', 'changes']) },
-  { tool: 'payments.create.prepare', action: 'payments.create', description: '准备登记学生缴费与购买课时的确认卡；金额和付款时间须由教师明确提供；课时可省略，由系统按单价或上次缴费换算，不能换算时询问老师',
-    parameters: object({ studentId: string, amount: { type: 'number' }, lessonCount: { type: 'integer' }, paidAt: timestamp, note: string }, ['studentId', 'amount', 'paidAt']) },
+  { tool: 'payments.create.prepare', action: 'payments.create', description: '登记学生缴费；amount单位元（2000元填2000），老师未说付款日期时省略paidAt，平台用今天；未说节数时省略lessonCount，由平台按正式单价或上次有效缴费换算，不要自行编数',
+    parameters: object({ studentId: string, amount: { type: 'number' }, lessonCount: { type: 'integer' }, paidAt: timestamp, note: string }, ['studentId', 'amount']) },
   { tool: 'payments.update.prepare', action: 'payments.update', description: '准备更正已有缴费记录的确认卡；先查缴费 ID，不得编造金额或课时',
     parameters: object({ paymentId: string, changes: object({ amount: { type: 'number' }, lessonCount: { type: 'integer' }, paidAt: timestamp, note: { type: ['string', 'null'] } }, []) }, ['paymentId', 'changes']) },
   { tool: 'students.records.capture.prepare', action: 'students.records.capture', description: '在指定学生档案下保存自由文字的教学内容、观察、个人备忘或跟进说明；可由Agent整理正文并保留教师原话，类别可省略。不需要上课起止时间或其他同班学生姓名，不创建课表、出勤或扣课流水；默认内部可见，教师确认后保存',

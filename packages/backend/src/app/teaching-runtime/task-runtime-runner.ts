@@ -7,21 +7,11 @@ import type { ActionTokenSigner } from '../../features/pending-action/index.js';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
-import {
-  decryptFieldValue,
-  decryptJsonFieldValue,
-  encryptJsonFieldValue,
-  type FieldCipher,
-} from '../../shared/field-encryption/index.js';
+import { decryptFieldValue, decryptJsonFieldValue, encryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import type { TeachingTaskLease, TeachingTaskService } from '../../features/teaching-tasks/types.js';
 import { createTeachingQueryTools, type TeachingQueryTools } from './teaching-query-tools.js';
 import { createTeachingRegistry } from './create-teaching-registry.js';
-import {
-  toTaskRuntimeAvailability,
-  type TeachingRuntimeCheckpoint,
-  type TeachingRuntimeDriver,
-  type TeachingRuntimeError,
-} from './runtime-driver.js';
+import { toTaskRuntimeAvailability, type TeachingRuntimeCheckpoint, type TeachingRuntimeDriver, type TeachingRuntimeError } from './runtime-driver.js';
 import { sourceRefsFromQuery } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { createTeacherPreferencesService } from '../../features/teacher-preferences/teacher-preferences-service.js';
 import { classifyTeachingFunction, resolveTeachingUsageChannel } from '../../features/usage-reporting/usage-metadata.js';
@@ -173,10 +163,12 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
     base: TeachingQueryTools,
     claimed: ClaimedExecution,
   ): TeachingQueryTools {
+    let readEpoch = 0;
     return {
       definitions: base.definitions,
       async execute(name, args) {
-        const fingerprint = hash({ name, args });
+        const read = base.definitions.find(tool => tool.name === name)?.sideEffect === 'read';
+        const fingerprint = hash({ name, args, ...(read && readEpoch > 0 ? { readEpoch } : {}) });
         // Fresh teaching facts are scoped to one execution. A process retry
         // within that execution reuses the receipt; a later user message gets
         // a new execution and must query the current source of truth again.
@@ -190,13 +182,14 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           sourceRefs: [],
         });
         if (!prepared.ok) return err(prepared.error);
-        if (prepared.value.status === 'succeeded') return ok(prepared.value.result);
+        if (prepared.value.status === 'succeeded') { if (!read) readEpoch++; return ok(prepared.value.result); }
         if (prepared.value.status !== 'running') {
           return err(internalError('查询步骤不能在当前租约内执行'));
         }
         let committed: Record<string, unknown> | null = null;
         try {
           const result = await base.execute(name, args);
+          if (result.ok && !read) readEpoch++;
           if (!result.ok) {
             const failed = await options.tasks.failStep({
               ...claimed.lease,

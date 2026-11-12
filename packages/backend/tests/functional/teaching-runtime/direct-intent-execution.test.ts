@@ -43,6 +43,21 @@ async function setup() {
 const clear = { intentResolution: 'clear' };
 
 describe('clear current instructions execute directly; ambiguous instructions wait', () => {
+  it('reads fresh student facts after its own write within a single execution', async()=>{
+    const s=await setup();
+    const student=await prisma.student.create({data:{teacherId:s.teacherId,name:'张三',unitPriceCents:10000}});
+    const received=await s.receive('张三以后每节200元');if(!received.ok)throw new Error('receive');
+    const runner=createTeachingTaskRuntimeRunner({prisma,cipher,tasks:s.tasks,actionTokenSigner:signer,driver:{availability:'test',runtimeVersion:'dsh-v1',run:async input=>{
+      const before=await input.tools.execute('students.get',{studentId:student.id});
+      expect(JSON.stringify(before)).toContain('10000');
+      const saved=await input.tools.execute('students.updateProfile.prepare',{...clear,studentId:student.id,changes:{unitPriceCents:20000}});
+      expect(saved).toMatchObject({ok:true,value:{saved:true}});
+      const after=await input.tools.execute('students.get',{studentId:student.id});
+      expect(after).toMatchObject({ok:true});expect(JSON.stringify(after)).toContain('20000');
+      return ok({reply:'已保存',status:'succeeded' as const,sessionRef:`synthetic:${input.taskId}`,checkpoint:null,cost:{modelCalls:0,inputTokens:0,outputTokens:0,toolCalls:3,synthetic:true}});
+    }}});
+    expect(await runner.run({teacherId:s.teacherId,taskId:received.value.task.id})).toMatchObject({ok:true,value:{status:'succeeded'}});
+  });
   it.each([
     { kind: 'memo', failReceipt: false }, { kind: 'memo', failReceipt: true },
     { kind: 'intake', failReceipt: false }, { kind: 'intake', failReceipt: true },
@@ -171,8 +186,9 @@ describe('clear current instructions execute directly; ambiguous instructions wa
       attendances: students.map(student => ({ studentId: student.id, status: 'attended', deductionUnits: 1 })) })) };
     const result = await source.run('lessons.backfillGroupComplete.prepare', args);
     expect(result, JSON.stringify(result)).toMatchObject({ ok: true, value: { saved: true,
-      summary: expect.stringMatching(/^已保存 2 堂历史小班课及逐人出勤；.*。已存在的相同完课未重复扣课。$/u) } });
+      summary: expect.stringContaining('已保存 2 堂历史小班课及逐人出勤；') } });
     if (!result.ok) throw new Error('history');
+    expect((result.value as { summary: string }).summary).toContain('已存在的相同完课未重复扣课。');
     for (const name of ['合成学生甲', '合成学生乙']) expect((result.value as { summary: string }).summary).toContain(`${name}已扣 2 次，剩余 -2 次`);
     expect(await source.run('lessons.backfillGroupComplete.prepare', args)).toEqual(result);
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_deduction' } })).toBe(4);

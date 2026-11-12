@@ -1,13 +1,35 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, notFound, ok, validationError } from '@teacher-platform/contracts';
-import { decryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
+import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { restoreWrite } from './reversible-write.js';
 import type { createAiOperations } from './ai-operations.js';
 
+async function conversationWriteIds(db: Prisma.TransactionClient, cipher: FieldCipher, teacherId: string, conversationId: string) {
+  const turns = await db.conversationTurn.findMany({ where: { teacherId, conversationId }, select: { toolResults: true } });
+  const ids = new Set<string>();
+  const collect = (value: unknown): void => {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) { value.forEach(collect); return; }
+    const row = value as Record<string, unknown>;
+    if (typeof row.writeId === 'string') ids.add(row.writeId);
+    Object.values(row).forEach(collect);
+  };
+  for (const turn of turns) collect(decryptJsonFieldValue(cipher, turn.toolResults));
+  return [...ids];
+}
+
 export function registerOperationTools(registry: ToolRegistry, options: { getClient: () => Promise<PrismaClient>; cipher: FieldCipher;
   teacherId: string; conversationId: string; requestId: string; report: ReturnType<typeof createAiOperations>['report'];
   writeGuard: (tx: Prisma.TransactionClient) => Promise<void> }) {
+  registry.register({ name: 'writes.list', sideEffect: 'read', description: '读取当前对话最近50笔真实保存回执（writeId、摘要、是否已撤回）。撤回指定学生或多笔时先查这里；流水ID、学生ID不能当writeId。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false } }, async (_raw, context) => {
+    if (context.teacherId !== options.teacherId) return err(notFound('会话不存在'));
+    const db = await options.getClient();
+    const ids = await conversationWriteIds(db, options.cipher, options.teacherId, options.conversationId);
+    const rows = await db.aiWriteReceipt.findMany({ where: { teacherId: options.teacherId, id: { in: ids } }, orderBy: [{createdAtTs:'desc'},{id:'desc'}], take: 50 });
+    return ok({ items: rows.map(row=>({writeId:row.id,summary:decryptFieldValue(options.cipher,row.summary),undone:row.undoneAtTs!==null,createdAt:row.createdAtTs})) });
+  });
   registry.register({ name: 'writes.undo', sideEffect: 'create', description: '撤回最近一条写入，或按回执writeId撤回指定写入；不需要确认。后续修改冲突时先撤回后续写入。',
     parameters: { type: 'object', additionalProperties: false, properties: { writeId: { type: 'string' } } } }, async (raw, context) => {
     if (context.teacherId !== options.teacherId) return err(notFound('写入不存在'));
@@ -23,17 +45,8 @@ export function registerOperationTools(registry: ToolRegistry, options: { getCli
         if (previous) return ok({ saved: true, summary: '该撤回请求已执行，未重复撤回', executionSource: 'agent-autosave' });
         let writeId = args.writeId as string | undefined;
         if (!writeId) {
-          const turns = await tx.conversationTurn.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId }, orderBy: { seq: 'desc' }, select: { toolResults: true } });
-          const ids = new Set<string>();
-          const collect = (value: unknown): void => {
-            if (!value || typeof value !== 'object') return;
-            if (Array.isArray(value)) { value.forEach(collect); return; }
-            const row = value as Record<string, unknown>;
-            if (typeof row.writeId === 'string') ids.add(row.writeId);
-            Object.values(row).forEach(collect);
-          };
-          for (const turn of turns) collect(decryptJsonFieldValue(options.cipher, turn.toolResults));
-          const latest = await tx.aiWriteReceipt.findFirst({ where: { teacherId: options.teacherId, id: { in: [...ids] }, undoneAtTs: null }, orderBy: [{createdAtTs:'desc'},{id:'desc'}] });
+          const ids = await conversationWriteIds(tx, options.cipher, options.teacherId, options.conversationId);
+          const latest = await tx.aiWriteReceipt.findFirst({ where: { teacherId: options.teacherId, id: { in: ids }, undoneAtTs: null }, orderBy: [{createdAtTs:'desc'},{id:'desc'}] });
           if (!latest) return err(notFound('本次对话没有可撤回的写入，请说明要撤回哪一条'));
           writeId = latest.id;
         }

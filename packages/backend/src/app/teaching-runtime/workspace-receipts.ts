@@ -5,6 +5,7 @@ import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { captureBusiness, writeReversibleReceipt } from './reversible-write.js';
 import { canonicalIntent } from './deferred-intent-format.js';
+import { validateSourceWriteScope } from './source-write-scope.js';
 
 class Rollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('workspace rollback'); } }
 export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient: () => Promise<PrismaClient>; cipher: FieldCipher;
@@ -19,6 +20,12 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
       try {
         return await (await input.getClient()).$transaction(async tx => {
           await input.writeGuard(tx);
+          if (definition.name.startsWith('lessons.') && requestId) {
+            const source = await tx.conversationTurn.findFirst({ where: { id: requestId, teacherId: context.teacherId, role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
+            if (!source) return err(internalError('本轮原话不可核对，未写入'));
+            const scoped = validateSourceWriteScope(decryptFieldValue(input.cipher, source.content), definition.name, args, new Date());
+            if (!scoped.ok) return scoped;
+          }
           await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${context.teacherId}))::text`;
           const previous = await tx.aiWriteReceipt.findUnique({ where: { teacherId_requestKey: { teacherId: context.teacherId, requestKey } } });
           if (previous) return previous.undoneAtTs ? err(internalError('该写入已撤回，请发送新的明确要求'))
