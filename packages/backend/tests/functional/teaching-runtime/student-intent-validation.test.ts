@@ -14,15 +14,10 @@ function setup() {
 }
 
 describe('student intent validation before creating a confirmation card', () => {
-  it.each([undefined, null, '', '   ', 1, '年'.repeat(41)])('rejects invalid grade %j without accessing storage or executing writes', async grade => {
+  it.each([null, 1, '年'.repeat(41)])('rejects invalid grade %j without accessing storage or executing writes', async grade => {
     const s = setup();
     const result = await s.run({ name: '学生甲', ...(grade !== undefined && { grade }) });
-    expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', field: 'grade', message: expect.stringContaining('请补充学生年级') } });
-    if (!result.ok) {
-      expect(result.error.message).toContain('当前对话直接回复');
-      expect(result.error.message).toContain('姓名：学生甲，年级：高一');
-      expect(result.error.message).toContain('新确认卡');
-    }
+    expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', field: 'grade' } });
     expect(s.getClient).not.toHaveBeenCalled();
     expect(s.handler).not.toHaveBeenCalled();
   });
@@ -31,10 +26,11 @@ describe('student intent validation before creating a confirmation card', () => 
     expect(await s.run({ ...(name !== undefined && { name }), grade: '高一' })).toMatchObject({ ok: false, error: { field: 'name' } });
     expect(s.getClient).not.toHaveBeenCalled();
   });
-  it('does not let clear intent bypass missing required fields', async () => {
+  it.each([undefined, '', '   '])('accepts an optional grade %j while retaining a name', async grade => {
     const s = setup();
-    expect(await s.run({ name: '学生乙', intentResolution: 'clear' })).toMatchObject({ ok: false, error: { field: 'grade' } });
-    expect(s.getClient).not.toHaveBeenCalled();
+    expect(await s.run({ name: '学生乙', ...(grade !== undefined && { grade }) })).toEqual(ok({ status: 'pending_confirmation', saved: false }));
+    expect(s.getClient).toHaveBeenCalledOnce();
+    expect(s.handler).not.toHaveBeenCalled();
   });
   it('passes complete fields to the existing confirmation transaction without calling the write handler', async () => {
     const s = setup();

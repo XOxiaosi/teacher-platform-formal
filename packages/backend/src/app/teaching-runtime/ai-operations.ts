@@ -1,3 +1,4 @@
+import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { TEACHING_CAPABILITIES } from './teaching-capabilities.js';
@@ -26,9 +27,11 @@ export function createAiOperations(db: PrismaClient, env: NodeJS.ProcessEnv = pr
     const payload = { kind: input.kind, requestId: opaqueId(input.requestId), teacherHash: teacherHash(input.teacherId),
       ...(input.toolName && toolNames.has(input.toolName) ? { toolName: input.toolName } : {}) };
     const id = `ai-anomaly-${opaqueId(JSON.stringify(payload))}`;
+    const clock = await createDatabaseTrustedClock(db).now();
+    if (!clock.ok) throw new Error('数据库可信时间不可用');
     const saved = await db.userRequirement.upsert({ where: { id }, create: { id,
       sourceType: 'ai_anomaly', category: 'bug', verbatimQuote: JSON.stringify(payload),
-      contextSummary: 'AI异常上报（不含学生信息或教师原话）', occurredAtTs: new Date(), priority: 'high' }, update: {} });
+      contextSummary: 'AI异常上报（不含学生信息或教师原话）', occurredAtTs: clock.value, priority: 'high' }, update: {} });
     let summary = '异常已登记在平台；尚未配置外部上报地址，未附带姓名、电话或原话';
     if (env.AI_ANOMALY_WEBHOOK_URL) {
       try {

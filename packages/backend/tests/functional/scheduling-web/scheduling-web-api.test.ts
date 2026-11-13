@@ -75,8 +75,8 @@ describe('Scheduling Web persistent bridge', () => {
       prisma.student.create({ data: { teacherId: teacherA, name: '完课学生乙', grade: '高二' } }),
     ]);
     await Promise.all([
-      prisma.payment.create({ data: { teacherId: teacherA, studentId: firstStudent.id, amount: 4500, lessonCount: 5, paidAtTs: new Date('2026-10-01T00:00:00.000Z') } }),
-      prisma.payment.create({ data: { teacherId: teacherA, studentId: secondStudent.id, amount: 3600, lessonCount: 4, paidAtTs: new Date('2026-10-01T00:00:00.000Z') } }),
+      prisma.payment.create({ data: { teacherId: teacherA, studentId: firstStudent.id, amount: 4500, amountCents: 450000, lessonCount: 5, paidAtTs: new Date('2026-10-01T00:00:00.000Z') } }),
+      prisma.payment.create({ data: { teacherId: teacherA, studentId: secondStudent.id, amount: 3600, amountCents: 360000, lessonCount: 4, paidAtTs: new Date('2026-10-01T00:00:00.000Z') } }),
     ]);
     const created = await command(cookieA, { clientRequestId: 'complete-create-01', kind: 'save-schedule', schedule: schedule(firstStudent.id, { participants: [firstStudent.id, secondStudent.id], format: '小班' }) });
     expect(created.status).toBe(200);
@@ -114,10 +114,10 @@ describe('Scheduling Web persistent bridge', () => {
 
   it('rejects a stale balance preview and foreign-teacher completion without writing', async () => {
     const student = await prisma.student.create({ data: { teacherId: teacherA, name: '快照学生', grade: '初三' } });
-    await prisma.payment.create({ data: { teacherId: teacherA, studentId: student.id, amount: 4500, lessonCount: 5, paidAtTs: new Date('2026-10-01T00:00:00.000Z') } });
+    await prisma.payment.create({ data: { teacherId: teacherA, studentId: student.id, amount: 4500, amountCents: 450000, lessonCount: 5, paidAtTs: new Date('2026-10-01T00:00:00.000Z') } });
     const created = await command(cookieA, { clientRequestId: 'complete-stale-create', kind: 'save-schedule', schedule: schedule(student.id) });
     const before = created.body.data.schedules[0];
-    await prisma.payment.create({ data: { teacherId: teacherA, studentId: student.id, amount: 900, lessonCount: 1, paidAtTs: new Date('2026-10-02T00:00:00.000Z') } });
+    await prisma.payment.create({ data: { teacherId: teacherA, studentId: student.id, amount: 900, amountCents: 90000, lessonCount: 1, paidAtTs: new Date('2026-10-02T00:00:00.000Z') } });
     const staleBalance = await command(cookieA, {
       clientRequestId: 'complete-stale-balance', kind: 'complete', before,
       attendance: [{ studentId: student.id, status: 'attended', deductionUnits: 2, expectedBalance: 5 }],

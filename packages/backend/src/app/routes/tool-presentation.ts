@@ -6,6 +6,13 @@ export interface ToolPresentation {
 }
 
 const PRESENTATIONS: Record<string, ToolPresentation> = {
+  'writes.list': { displayName: '查询本次写入记录', sideEffect: 'read' },
+  'writes.undo': { displayName: '撤回本次写入', sideEffect: 'create' },
+  'support.reportAnomaly': { displayName: '登记异常', sideEffect: 'create' },
+  'lessons.adjustBalance': { displayName: '调整课时余额', sideEffect: 'create' },
+  'lessons.correctAttendance': { displayName: '更正出勤记录', sideEffect: 'update' },
+  'lessons.complete': { displayName: '记录完课', sideEffect: 'create' },
+  'payments.recordDebt': { displayName: '记录欠费', sideEffect: 'create' },
   'content.list': { displayName: '查询教学资料与成果', sideEffect: 'read' },
   'content.get': { displayName: '读取教学资料正文', sideEffect: 'read' },
   'content.context': { displayName: '整理可引用教学资料', sideEffect: 'read' },

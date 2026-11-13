@@ -20,9 +20,8 @@ describe('WeChat D07 confirmation commands', () => {
     const result = await commands.confirm({ teacherId: 'teacher-1', conversationId: 'conversation-1', pendingActionId: action.id });
     expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', field, message: expect.stringContaining(failure.message) } });
     if (!result.ok) {
-      expect(result.error.message).toContain('当前对话直接回复');
-      expect(result.error.message).toContain('姓名：学生甲，年级：高一');
-      expect(result.error.message).toContain('新确认卡');
+      expect(result.error.message).toContain('尚未保存');
+      expect(result.error.message).toContain('年级可稍后补充');
     }
     expect(confirm).toHaveBeenCalledOnce();
     expect(action.status).toBe('pending');

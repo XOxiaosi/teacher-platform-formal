@@ -47,9 +47,9 @@ export function deferredDefinition(definition: ToolDefinition): ToolDefinition {
   return { ...definition,
     parameters: { ...parameters, required: ['intentResolution'], properties: { ...(object(parameters.properties) ? parameters.properties : {}),
       intentResolution: { type: 'string', enum: ['clear', 'needs_clarification'] },
-      clarificationQuestion: { type: 'string', description: '待澄清问题' },
-      intent: { type: 'string', description: '本次操作意图' },
-      replaceIntentId: { type: 'string', description: '修订待确认项的pendingActionId' } } } };
+      clarificationQuestion: { type: 'string' },
+      intent: { type: 'string' },
+      replaceIntentId: { type: 'string' } } } };
 }
 
 const TITLES: Record<string, string> = {

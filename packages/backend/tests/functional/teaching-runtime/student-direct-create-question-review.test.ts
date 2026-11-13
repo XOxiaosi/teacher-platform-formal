@@ -5,7 +5,6 @@ describe('review reproducer: permission question does not authorize direct creat
   it.each([
     '可以新增学生小明，年级高一吗？',
     '新增学生',
-    '新增学生小明',
     '新增学生某某，年级高一',
     '新增学生小明，并加入历史小班，年级高一',
   ])('fails closed for incomplete or interrogative request: %s', message => {

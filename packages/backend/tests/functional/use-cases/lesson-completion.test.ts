@@ -63,13 +63,13 @@ describe('lesson completion atomicity and explicit attendance', () => {
     expect(await ledger.calculateBalance({ teacherId: TEACHER_ID, studentId: students[0].id })).toMatchObject({ ok: true, value: { remaining: -3 } });
     await service.completeLesson(request);
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: TEACHER_ID, entryType: 'attendance_deduction' } })).toBe(1);
-    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 4000, lessonCount: 4, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
+    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 4000, amountCents: 400000, lessonCount: 4, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
     expect(await ledger.calculateBalance({ teacherId: TEACHER_ID, studentId: students[0].id })).toMatchObject({ ok: true, value: { remaining: 1 } });
   });
   it('records explicit deductions, zero-deduction attended lessons and absences without duration conversion', async () => {
     const { students, schedule } = await createFixture(3);
-    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 5000, lessonCount: 5, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
-    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[1].id, amount: 2000, lessonCount: 2, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
+    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 5000, amountCents: 500000, lessonCount: 5, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
+    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[1].id, amount: 2000, amountCents: 200000, lessonCount: 2, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
 
     const result = await createLessonCompletionUseCase({ getClient: async () => prisma, cipher }).completeLesson({
       teacherId: TEACHER_ID,
@@ -98,7 +98,7 @@ describe('lesson completion atomicity and explicit attendance', () => {
 
   it('rolls back schedule, lessons, deduction, snapshot and audit if the final schedule audit fails', async () => {
     const { students, schedule } = await createFixture(1);
-    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 4000, lessonCount: 4, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
+    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 4000, amountCents: 400000, lessonCount: 4, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
     const result = await createLessonCompletionUseCase({ getClient: async () => prisma, cipher, changelogFactory: failingScheduleAudit() }).completeLesson({
       teacherId: TEACHER_ID,
       scheduleId: schedule.id,
@@ -116,7 +116,7 @@ describe('lesson completion atomicity and explicit attendance', () => {
 
   it('rolls the caller-owned scheduling transaction back when the completion use case returns a failed result', async () => {
     const { students, schedule } = await createFixture(1);
-    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 4000, lessonCount: 4, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
+    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: students[0].id, amount: 4000, amountCents: 400000, lessonCount: 4, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
     const scheduling = createSchedulingCommandService({
       getClient: async () => prisma,
       cipher,

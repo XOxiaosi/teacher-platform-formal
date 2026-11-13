@@ -1,3 +1,4 @@
+import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { Prisma } from '@prisma/client';
 import { decryptFieldValue, decryptJsonFieldValue, encryptFieldValue, encryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { createLessonLedgerService } from '../../features/payments/index.js';
@@ -158,6 +159,8 @@ export async function restoreWrite(tx: Prisma.TransactionClient, cipher: FieldCi
   }
   expected.LessonLedgerEntry.push(...restored.LessonLedgerEntry.filter(r => reversals.includes(r.id)));
   if (diffBusiness(expected, restored).length) throw new Error('撤回影响了后续关联数据，未执行撤回');
-  await tx.aiWriteReceipt.update({ where: { id: receipt.id }, data: { undoneAtTs: new Date() } });
+  const clock = await createDatabaseTrustedClock(tx).now();
+  if (!clock.ok) throw new Error('数据库可信时间不可用');
+  await tx.aiWriteReceipt.update({ where: { id: receipt.id }, data: { undoneAtTs: clock.value } });
   return { writeId: receipt.id, saved: true, summary: '已撤回该次写入，数据已恢复到写入前', executionSource: 'agent-autosave' };
 }

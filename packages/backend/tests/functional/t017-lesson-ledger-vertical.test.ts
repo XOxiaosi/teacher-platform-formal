@@ -41,7 +41,7 @@ describe('T-017 lesson ledger vertical', () => {
       data: {
         teacherId: TEACHER_A,
         studentId: a.id,
-        amount: 800,
+        amount: 800, amountCents: 80000,
         lessonCount: 8,
         paidAtTs: new Date('2026-09-02T01:00:00.000Z'),
       },

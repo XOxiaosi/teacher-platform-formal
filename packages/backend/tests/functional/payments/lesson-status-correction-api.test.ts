@@ -67,6 +67,7 @@ async function addLegacyPurchase(studentId: string, lessonCount = 4) {
       teacherId: teacherA,
       studentId,
       amount: lessonCount * 200,
+      amountCents: lessonCount * 20000,
       lessonCount,
       paidAtTs: new Date('2026-10-01T00:00:00.000Z'),
     },

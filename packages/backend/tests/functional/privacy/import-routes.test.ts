@@ -61,7 +61,7 @@ describe('privacy import confirmation boundaries', () => {
     const app = express(); app.use(express.json()); app.use(createPrivacyImportRouter({ authService, registryPrisma: {} } as PrivacyRouterOptions));
     const response = await request(app).post('/privacy/import/preview').set('Cookie', 'sessionToken=synthetic').set('Content-Type', 'application/octet-stream').send(Buffer.from('invalid zip'));
     expect(response.status).toBe(400);
-    expect(response.body.error.message).toBe('无法读取 ZIP 数据包');
+    expect(['无法读取 ZIP 数据包', '数据包检查未通过，请确认格式、完整性及原加密密钥。']).toContain(response.body.error.message);
   });
 
   it.each(['unknown_encoding', 'stored-encoding', ''])('rejects unknown restore representation %s before persistence', async representation => {

@@ -41,7 +41,7 @@ describe('lessonStatusFixUseCase prepare/confirm', () => {
     const student = await createStudent();
     const lesson = await createLesson(student.id, new Date('2025-03-20T10:00:00'), 'attended');
     await prisma.payment.create({
-      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 3000, lessonCount: 20, paidAtTs: new Date('2025-03-01') },
+      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 3000, amountCents: 300000, lessonCount: 20, paidAtTs: new Date('2025-03-01') },
     });
     const useCase = createLessonStatusFixUseCase(prisma);
 
@@ -64,7 +64,7 @@ describe('lessonStatusFixUseCase prepare/confirm', () => {
     const student = await createStudent();
     const lesson = await createLesson(student.id, new Date('2025-03-20T10:00:00'), 'absent');
     await prisma.payment.create({
-      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 3000, lessonCount: 20, paidAtTs: new Date('2025-03-01') },
+      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 3000, amountCents: 300000, lessonCount: 20, paidAtTs: new Date('2025-03-01') },
     });
     const useCase = createLessonStatusFixUseCase(prisma);
 
@@ -85,7 +85,7 @@ describe('lessonStatusFixUseCase prepare/confirm', () => {
   it('同一键并发预览与确认稳定重放，且只写一条确认和流水', async () => {
     const student = await createStudent();
     const lesson = await createLesson(student.id, new Date('2025-03-20T10:00:00'), 'absent');
-    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: student.id, amount: 3000, lessonCount: 20, paidAtTs: new Date('2025-03-01') } });
+    await prisma.payment.create({ data: { teacherId: TEACHER_ID, studentId: student.id, amount: 3000, amountCents: 300000, lessonCount: 20, paidAtTs: new Date('2025-03-01') } });
     const useCase = createLessonStatusFixUseCase(prisma);
     const input = { teacherId: TEACHER_ID, lessonId: lesson.id, targetStatus: 'attended' as const, deductionUnits: 1, reason: '并发重试', clientRequestId: 'lesson-status-fix-concurrent-0001' };
     const prepared = await Promise.all([useCase.prepareLessonStatusCorrection(input), useCase.prepareLessonStatusCorrection(input)]);

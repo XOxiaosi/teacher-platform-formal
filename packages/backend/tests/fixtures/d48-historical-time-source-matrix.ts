@@ -28,6 +28,11 @@ export interface D48HistoricalTimeSourceEntry {
 }
 
 export const D48_HISTORICAL_TIME_SOURCE_MATRIX: readonly D48HistoricalTimeSourceEntry[] = [
+  // First-phase fields were added after the frozen D48 snapshot; this says nothing about current production data.
+  { key: 'AiModelCall.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AiWriteReceipt.createdAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'AiWriteReceipt.undoneAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
+  { key: 'LessonLedgerEntry.occurredAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },
   // C3-1 tables were introduced on 2026-10-27, after the frozen D48
   // historical snapshot; this does not claim a current production row count.
   { key: 'I2AssessmentPackage.receivedAtTs', rowCount: 0, source: 'N_A', invariant: 'N_A', anomaly: null, migrationConversion: 'NONE' },

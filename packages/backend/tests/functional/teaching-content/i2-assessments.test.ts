@@ -53,6 +53,9 @@ afterEach(async()=>{
 afterAll(async()=>{await db.teacherRegistry.deleteMany({where:{id:{in:[teacher,other]}}});await db.$disconnect();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));delete process.env.I2_PLATFORM_CONFIG_JSON;});
 
 describe('I2 fixed examination reception and registration',()=>{
+  it('reports a missing validator without an unhandled stdin pipe error', async () => {
+    await expect(strictParse(Buffer.alloc(1024 * 1024, 65), 'nonexistent-i2-python-for-test')).rejects.toMatchObject({ code: 'i2_validator_unavailable' });
+  });
   it('uses pinned strict parsing and the independent canonical golden vector',async()=>{
     const value=await canonical({z:1.25,a:'e\u0301',b:-0},python);
     expect(value.toString()).toBe('{"a":"é","b":0,"z":1.25}');

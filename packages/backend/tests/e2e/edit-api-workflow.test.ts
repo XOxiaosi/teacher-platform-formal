@@ -99,7 +99,7 @@ async function fixtures() {
     data: {
       teacherId: TEACHER,
       studentId: student.id,
-      amount: 1000,
+      amount: 1000, amountCents: 100000,
       lessonCount: 8,
       paidAtTs: new Date('2030-08-01T00:00:00.000Z'),
       updatedAtTs: BASE_TOKEN,

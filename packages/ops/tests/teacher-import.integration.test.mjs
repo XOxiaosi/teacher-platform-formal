@@ -20,7 +20,7 @@ test('readable ZIP restores core records and media into another owner; repeat is
   try {
     for (const id of [source, target,`${target}_legacy`,`${target}_rollback`]) await prisma.teacherRegistry.create({ data: { id, email: `${id}@example.invalid`, displayName: '合成测试', passwordHash: 'not-real', databaseName: 'teacher_platform' } });
     const student = await prisma.student.create({ data: { teacherId: source, name: '合成学生', grade: '初一', unitPriceCents: 55000 } });
-    const payment = await prisma.payment.create({ data: { teacherId: source, studentId: student.id, amount: 500, lessonCount: 5, paidAtTs: new Date(), note: '合成备注' } });
+    const payment = await prisma.payment.create({ data: { teacherId: source, studentId: student.id, amount: 500, amountCents: 50000, lessonCount: 5, paidAtTs: new Date(), note: '合成备注' } });
     await prisma.student.update({ where: { id: student.id }, data: { stageGoal: student.id } });
     await prisma.lessonLedgerAdjustmentConfirmation.create({ data: { teacherId: source, studentId: student.id, entryType: 'gift', lessonDelta: 1, reasonCiphertext: '合成待确认', clientRequestId: randomUUID() } });
     const schedule = await prisma.schedule.create({ data: { teacherId: source, studentId: student.id, title: '合成排期', type: 'lesson', scheduledStartTs: new Date(), scheduledEndTs: new Date(Date.now() + 3600000) } });

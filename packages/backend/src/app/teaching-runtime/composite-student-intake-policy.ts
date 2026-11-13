@@ -199,6 +199,14 @@ function parseSingleStudent(message: string): { name: string; grade?: string } |
   if ([...rest.matchAll(new RegExp(SINGLE_GRADE.source, 'gu'))].length > 1) return null;
   const beforeGrade = (grade ? rest.slice(0, grade.index) : rest).replace(/年级\s*(?:是)?\s*[:：]?\s*$/u, '')
     .split(/[，,；;\n]/u).map(value => value.trim()).filter(Boolean);
+  // A teacher may put the name last: “新增一个学生，每周日下午4-6，高三，林安”.
+  // Admit this form only when every earlier clause is an explicit schedule and
+  // the remainder is exactly one unambiguous name, never a quoted or relayed command.
+  const afterGrade = grade ? rest.slice(grade.index + grade[0].length).replace(/^[，,；;\s]+|[，,；;\s]+$/gu, '') : '';
+  if (grade && afterGrade && beforeGrade.length > 0 && beforeGrade.every(clause => SCHEDULE.test(clause) && /每(?:周|星期)/u.test(clause) && !NEW_TOPIC.test(clause))
+      && /^[\p{Script=Han}A-Za-z·]{1,24}$/u.test(afterGrade) && !UNCERTAIN_NAME.test(afterGrade)) {
+    return { name: afterGrade, grade: grade[0] };
+  }
   if (beforeGrade.slice(1).some(clause => !SCHEDULE.test(clause) || NEW_TOPIC.test(clause))) return null;
   const name = beforeGrade[0]?.trim()
     .replace(/[，,、\s]*(?:年级\s*(?:是)?\s*[:：]?)?\s*$/u, '')

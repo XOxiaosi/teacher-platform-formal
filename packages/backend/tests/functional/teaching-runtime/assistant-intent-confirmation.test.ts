@@ -79,7 +79,7 @@ describe('AI write intents defer business execution until an authenticated confi
     const schedule = await prisma.schedule.create({ data: { teacherId: s.teacherId, studentId: students[0]!.id, type: 'lesson', title: '测试小班', classFormat: 'small_group', scheduledStartTs: new Date('2032-09-18T02:00:00Z'), scheduledEndTs: new Date('2032-09-18T04:00:00Z'), status: 'planned', participants: { create: students.map(student => ({ teacherId: s.teacherId, studentId: student.id })) } } });
     const completed = await createLessonCompletionUseCase({ getClient: async () => prisma, cipher }).completeLesson({ teacherId: s.teacherId, scheduleId: schedule.id, attendance: students.map((student, index) => ({ studentId: student.id, status: 'attended' as const, deductionUnits: index + 1, expectedBalance: 0 })) });
     expect(completed.ok).toBe(true);
-    const sent = await s.send('删除已完成的课程并退回扣掉的课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id });
+    const sent = await s.send('删除已完成的课程并退回扣掉的课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id, intentResolution: 'clear' });
     expect(sent.results[0]).toMatchObject({ ok: true });
     const card = await s.card();
     expect(card.summary).toContain('测试甲退回 1 课时');
@@ -97,9 +97,9 @@ describe('AI write intents defer business execution until an authenticated confi
     const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: '合成学生', grade: '高二' } });
     const schedule = await prisma.schedule.create({ data: { teacherId: s.teacherId, studentId: student.id, type: 'lesson', title: '测试课程', classFormat: 'one_to_one', scheduledStartTs: new Date('2032-09-18T02:00:00Z'), scheduledEndTs: new Date('2032-09-18T04:00:00Z'), status: 'planned', participants: { create: [{ teacherId: s.teacherId, studentId: student.id }] } } });
     expect((await createLessonCompletionUseCase({ getClient: async () => prisma, cipher }).completeLesson({ teacherId: s.teacherId, scheduleId: schedule.id, attendance: [{ studentId: student.id, status: 'attended', deductionUnits: 2, expectedBalance: 0 }] })).ok).toBe(true);
-    await s.send('删除已完成课程并退课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id });
+    await s.send('删除已完成课程并退课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id, intentResolution: 'clear' });
     const card = await s.card();
-    await prisma.payment.create({ data: { teacherId: s.teacherId, studentId: student.id, amount: 100, lessonCount: 1, paidAtTs: new Date() } });
+    await prisma.payment.create({ data: { teacherId: s.teacherId, studentId: student.id, amount: 100, amountCents: 10000, lessonCount: 1, paidAtTs: new Date() } });
     expect((await s.confirm().confirm(card.input)).ok).toBe(false);
     expect((await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('completed');
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_reversal' } })).toBe(0);
@@ -109,7 +109,7 @@ describe('AI write intents defer business execution until an authenticated confi
     const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: '历史卡测试', grade: '高二' } });
     const schedule = await prisma.schedule.create({ data: { teacherId: s.teacherId, studentId: student.id, type: 'lesson', title: '测试课程', classFormat: 'one_to_one', scheduledStartTs: new Date('2032-09-18T02:00:00Z'), scheduledEndTs: new Date('2032-09-18T04:00:00Z'), status: 'planned', participants: { create: [{ teacherId: s.teacherId, studentId: student.id }] } } });
     expect((await createLessonCompletionUseCase({ getClient: async () => prisma, cipher }).completeLesson({ teacherId: s.teacherId, scheduleId: schedule.id, attendance: [{ studentId: student.id, status: 'attended', deductionUnits: 2, expectedBalance: 0 }] })).ok).toBe(true);
-    await s.send('删除已完成课程并退课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id });
+    await s.send('删除已完成课程并退课时', 'scheduling.cancel.prepare', { scheduleId: schedule.id, intentResolution: 'clear' });
     const card = await s.card();
     const current = card.parameters as Record<string, unknown>;
     const body = Object.fromEntries(Object.entries(current).filter(([key]) => !['completedVoid', 'planHash'].includes(key)));
@@ -124,7 +124,7 @@ describe('AI write intents defer business execution until an authenticated confi
     await prisma.teacherRegistry.create({ data: { id: s.teacherId, email: `${randomUUID()}@example.test`, passwordHash: 'synthetic', displayName: '合成教师' } });
     const externalUser = `wx-${randomUUID()}`;
     const identity = await prisma.channelIdentity.create({ data: { teacherId: s.teacherId, platform: 'wechat', externalUserId: externalUser } });
-    await s.send('新增合成学生', 'students.create.prepare', { name: '合成微信学生', grade: '高二' });
+    await s.send('添加备忘，准备合成讲义', 'memos.prepare', { title: '准备合成讲义', content: '准备合成讲义' });
     const card = await s.card();
     const now = Date.now();
     const requestId = randomUUID();
@@ -148,34 +148,24 @@ describe('AI write intents defer business execution until an authenticated confi
       return loop.execute({ teacherId: s.teacherId, message: { channel: 'wechat', channelIdentityId: identity.id, externalMessageId,
         fromExternalUserId: externalUser, conversationType: 'private', messageType: 'text', text: '确认' } });
     }
-    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(0);
     expect(await bareConfirm()).toMatchObject({ ok: true, value: { reply: expect.stringContaining('已确认并完成') } });
-    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(1);
     expect(await bareConfirm()).toMatchObject({ ok: true, value: { reply: expect.stringContaining('已确认并完成') } });
     expect(await s.confirm().confirm(card.input)).toMatchObject({ ok: true, value: { pendingAction: { status: 'consumed' } } });
-    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(1);
     expect(await commands.confirm({ teacherId: `foreign-${randomUUID()}`, conversationId: s.conversationId, pendingActionId: card.row.id })).toMatchObject({ ok: false });
     expect(model).not.toHaveBeenCalled();
   });
-  it('requests missing student fields before preparing a card and saves the completed mobile reply only after confirmation', async () => {
+  it('requires an explicit name and permits a student without grade', async () => {
     const s = await setup();
-    const result = await s.send('输入新学生，学生甲', 'students.create.prepare', { name: '学生甲' });
-    expect(result.results[0]).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', field: 'grade',
-      message: expect.stringContaining('当前对话直接回复') } });
-    expect(await s.counts()).toEqual(Array(10).fill(0));
-    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
-    const completed = await s.send('新增学生，姓名：学生甲，年级：高一', 'students.create.prepare', { name: '学生甲', grade: '高一' });
-    expect(completed.results[0]).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
-    const card = await s.card();
-    expect(await s.counts()).toEqual(Array(10).fill(0));
-    const pendingActions = createPendingActionService({ prisma, cipher, actionTokenSigner: signer,
-      conversationOwner: { getOwnedConversation: async () => ok({ id: s.conversationId, status: 'active' }) } });
-    const commands = createWechatConfirmationCommands({ pendingActions, confirmPendingAction: s.confirm(), clock: { now: async () => ok(new Date()) } });
-    const input = { teacherId: s.teacherId, conversationId: s.conversationId, pendingActionId: card.row.id };
-    expect(await commands.confirm(input)).toMatchObject({ ok: true });
-    expect(await commands.confirm(input)).toMatchObject({ ok: true });
+    const rejected = await s.send('输入新学生', 'students.create.prepare', { name: '学生甲' });
+    expect(rejected.results[0]).toMatchObject({ ok: false });
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    const saved = await s.send('新增学生学生甲', 'students.create.prepare', { name: '学生甲' });
+    expect(saved.results[0]).toMatchObject({ ok: true, value: { saved: true } });
     expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(1);
-    expect(await prisma.pendingAction.findUnique({ where: { id: card.row.id } })).toMatchObject({ status: 'consumed' });
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, status: 'pending' } })).toBe(0);
   });
 
   it('freezes the displayed memo parameters and rejects cross-account confirmation, then saves exactly once', async () => {
@@ -282,15 +272,15 @@ describe('AI write intents defer business execution until an authenticated confi
     expect(result.model).toHaveBeenCalledTimes(1);
   });
 
-  it('invalidates an earlier incomplete attendance draft when the teacher corrects it to a plain classroom record', async () => {
+  it('rejects an unauthorized attendance draft and permits a later classroom record', async () => {
     const s = await setup();
     const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: '合成纠正学生', grade: '高一' } });
     const before = await s.counts();
     // Deliberately simulate a wrong tool choice. No real model understanding is asserted.
     const mistaken = await s.send('今天课上合成纠正学生讨论了弹簧临界问题，和另一位同学有不同判断。',
       'lessons.backfillComplete.prepare', { studentId: student.id });
-    expect(mistaken.results[0]).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
-    const obsolete = await s.card();
+    expect(mistaken.results[0]).toMatchObject({ ok: false });
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
     const correctedText = '不是补录课时，也不要记出勤或扣课，只给合成纠正学生存课堂备忘：\n弹簧临界问题需要先判断接触条件；另一位同学的姓名不清楚。';
     const correction = await s.send(correctedText, 'students.records.capture.prepare', { studentId: student.id });
     const prepared = correction.results[0];
@@ -301,8 +291,6 @@ describe('AI write intents defer business execution until an authenticated confi
     expect(decryptJsonFieldValue(cipher, current.parameters)).toMatchObject({ toolName: 'students.records.capture.prepare', args: {
       studentId: student.id, category: 'general_note', summary: correctedText, sourceText: correctedText,
     } });
-    expect(await prisma.pendingAction.findUnique({ where: { id: obsolete.row.id } })).toMatchObject({ status: 'cancelled' });
-    expect(await s.confirm().confirm(obsolete.input)).toMatchObject({ ok: false });
     expect(await s.counts()).toEqual(before);
     const token = signer.sign(current.id); if (!token.ok) throw new Error('synthetic correction token');
     const input = { teacherId: s.teacherId, pendingActionId: current.id, actionToken: token.value };
@@ -319,7 +307,6 @@ describe('AI write intents defer business execution until an authenticated confi
       .toMatchObject({ ok: true, value: { remaining: 0 } });
     expect(await s.confirm().confirm(input)).toEqual(saved);
     expect(await s.counts()).toEqual(after);
-    expect(await s.confirm().confirm(obsolete.input)).toMatchObject({ ok: false });
   });
 
   it('defers an existing student update and checks target ownership when executing the approved intent', async () => {

@@ -9,6 +9,7 @@ import { safeToolDefinitions } from '../../../src/app/teaching-runtime/real-dsh-
 import { registerTeachingProposals } from '../../../src/app/teaching-runtime/teaching-proposals.js';
 import { createActionTokenSigner } from '../../../src/features/pending-action/action-token-signer.js';
 import { createFieldCipher } from '../../../src/shared/field-encryption/index.js';
+import { registerOperationTools } from '../../../src/app/teaching-runtime/operation-tools.js';
 
 const at = new Date('2026-10-08T04:00:00Z');
 const prompt = (message: string, names: string[] = [], history: Array<{ role: 'user' | 'assistant'; content: string }> = []) =>
@@ -22,6 +23,9 @@ function realQueryTools() {
     memoryScope: { conversationId: 'synthetic-conversation', currentTurnId: 'synthetic-current-turn',
       currentSeq: 1, currentCreatedAtTs: new Date('2026-10-16T00:00:00Z'), cipher },
   });
+  registerOperationTools(registry, { getClient, cipher, teacherId: 'synthetic-prompt-scope-teacher',
+    conversationId: 'synthetic-prompt-scope-conversation', requestId: 'synthetic-request', writeGuard: async () => undefined,
+    report: vi.fn(async () => ({ reportId: 'synthetic-report', saved: true, summary: '已登记' })) });
   registerTeachingProposals(registry, {
     getClient, teacherId: 'synthetic-prompt-scope-teacher', conversationId: 'synthetic-prompt-scope-conversation',
     signer: createActionTokenSigner({ secret: 'synthetic-prompt-scope-test-secret-32-bytes' }),

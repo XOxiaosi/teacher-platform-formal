@@ -54,6 +54,70 @@ async function undo(teacherId: string, writeId?: string) {
   return db.$transaction(tx => restoreWrite(tx, cipher, teacherId, writeId), { isolationLevel: 'Serializable' });
 }
 describe('phase1 real PostgreSQL writes and undo (isolated synthetic database only)', () => {
+  it('uses the unique finished one-to-one course instead of a manual adjustment for an attended lesson', async () => {
+    const s = await setup();
+    const student = await db.student.create({ data: { teacherId: s.teacherId, name: '张三', grade: '高一', unitPriceCents: 20000 } });
+    const [{ now }] = await db.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+    const schedule = await db.schedule.create({ data: { teacherId: s.teacherId, studentId: student.id, type: 'lesson',
+      title: '假数据一对一', classFormat: 'one_to_one', status: 'planned', scheduledStartTs: new Date(now.getTime() - 2000),
+      scheduledEndTs: new Date(now.getTime() - 1000), participants: { create: [{ teacherId: s.teacherId, studentId: student.id }] } } });
+    const execute = await s.turn('张三来了一节课，帮我扣一下课时');
+    const result = await execute('lessons.adjustBalance', { studentId: student.id, entryType: 'manual_adjustment', lessonDelta: -1 });
+    expect(result).toMatchObject({ ok: true, value: { saved: true, summary: expect.stringContaining('已完课') } });
+    expect((await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('completed');
+    expect(await db.lesson.count({ where: { teacherId: s.teacherId, scheduleId: schedule.id, status: 'attended' } })).toBe(1);
+    expect(await db.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, studentId: student.id, entryType: 'manual_adjustment' } })).toBe(0);
+  });
+  it('does not choose between multiple matching completed-time courses', async () => {
+    const s = await setup();
+    const student = await db.student.create({ data: { teacherId: s.teacherId, name: '张三', grade: '高一' } });
+    const [{ now }] = await db.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+    for (const title of ['假课一', '假课二']) await db.schedule.create({ data: { teacherId: s.teacherId, studentId: student.id,
+      type: 'lesson', title, classFormat: 'one_to_one', status: 'planned', scheduledStartTs: new Date(now.getTime() - 2000),
+      scheduledEndTs: new Date(now.getTime() - 1000), participants: { create: [{ teacherId: s.teacherId, studentId: student.id }] } } });
+    const execute = await s.turn('张三来了一节课，帮我扣一下课时');
+    expect(await execute('lessons.adjustBalance', { studentId: student.id, entryType: 'manual_adjustment', lessonDelta: -1 })).toMatchObject({ ok: false });
+    expect(await db.lesson.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await db.lessonLedgerEntry.count({ where: { teacherId: s.teacherId } })).toBe(0);
+  });
+  it('retains explicit manual deduction when there is no matching course', async () => {
+    const s = await setup();
+    const student = await db.student.create({ data: { teacherId: s.teacherId, name: '张三', grade: '高一' } });
+    const execute = await s.turn('张三来了一节课，帮我扣一下课时');
+    expect(await execute('lessons.adjustBalance', { studentId: student.id, entryType: 'manual_adjustment', lessonDelta: -1 })).toMatchObject({ ok: true, value: { saved: true } });
+    expect(await db.lesson.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await db.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'manual_adjustment' } })).toBe(1);
+  });
+  it('never redirects a named attendance to another or ambiguous student', async () => {
+    const s = await setup();
+    await db.student.create({ data: { teacherId: s.teacherId, name: '张三', grade: '高一' } });
+    const other = await db.student.create({ data: { teacherId: s.teacherId, name: '李四', grade: '高一' } });
+    const execute = await s.turn('张三来了一节课，帮我扣一下课时');
+    expect(await execute('lessons.adjustBalance', { studentId: other.id, entryType: 'manual_adjustment', lessonDelta: -1 })).toMatchObject({ ok: false });
+    const duplicate = await db.student.create({ data: { teacherId: s.teacherId, name: '张三', grade: '高二' } });
+    expect(await execute('lessons.adjustBalance', { studentId: duplicate.id, entryType: 'manual_adjustment', lessonDelta: -1 })).toMatchObject({ ok: false });
+    expect(await db.lessonLedgerEntry.count({ where: { teacherId: s.teacherId } })).toBe(0);
+  });
+  it('binds the attended-lesson phrase to the correct student in a multi-name message', async () => {
+    const s = await setup();
+    const absent = await db.student.create({ data: { teacherId: s.teacherId, name: '张三', grade: '高一' } });
+    await db.student.create({ data: { teacherId: s.teacherId, name: '李四', grade: '高一' } });
+    const execute = await s.turn('李四来了一节课，张三没来，帮忙扣1课时');
+    expect(await execute('lessons.adjustBalance', { studentId: absent.id, entryType: 'manual_adjustment', lessonDelta: -1 })).toMatchObject({ ok: false });
+    expect(await db.lessonLedgerEntry.count({ where: { teacherId: s.teacherId } })).toBe(0);
+  });
+  it('does not mark an explicitly absent student as attended when a manual deduction is requested', async () => {
+    const s = await setup();
+    const student = await db.student.create({ data: { teacherId: s.teacherId, name: '张三', grade: '高一' } });
+    const [{ now }] = await db.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+    const schedule = await db.schedule.create({ data: { teacherId: s.teacherId, studentId: student.id, type: 'lesson',
+      title: '假数据一对一', classFormat: 'one_to_one', status: 'planned', scheduledStartTs: new Date(now.getTime() - 2000),
+      scheduledEndTs: new Date(now.getTime() - 1000), participants: { create: [{ teacherId: s.teacherId, studentId: student.id }] } } });
+    const execute = await s.turn('张三没来一节课，帮我扣一下课时');
+    await execute('lessons.adjustBalance', { studentId: student.id, entryType: 'manual_adjustment', lessonDelta: -1 });
+    expect((await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('planned');
+    expect(await db.lesson.count({ where: { teacherId: s.teacherId, status: 'attended' } })).toBe(0);
+  });
   it('finds same-named students in different grades without crossing teacher ownership',async()=>{
     const s=await setup();
     await db.student.createMany({data:[{teacherId:s.teacherId,name:'张三',grade:'高一'},{teacherId:s.teacherId,name:'张三',grade:'高二'},{teacherId:'foreign-fixture',name:'张三',grade:'高三'}]});

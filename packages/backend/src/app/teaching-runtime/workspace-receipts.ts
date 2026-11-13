@@ -1,3 +1,4 @@
+import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
@@ -20,12 +21,36 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
       try {
         return await (await input.getClient()).$transaction(async tx => {
           await input.writeGuard(tx);
+          const clock = await createDatabaseTrustedClock(tx).now();
+          if (!clock.ok) throw new Rollback(clock);
+          let completionScheduleId: string | undefined;
           if (definition.name.startsWith('lessons.') && requestId) {
             const source = await tx.conversationTurn.findFirst({ where: { id: requestId, teacherId: context.teacherId, role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
             if (!source) return err(internalError('本轮原话不可核对，未写入'));
             const sourceText = decryptFieldValue(input.cipher, source.content);
-            const scoped = validateSourceWriteScope(sourceText, definition.name, args, new Date());
+            const scoped = validateSourceWriteScope(sourceText, definition.name, args, clock.value);
             if (!scoped.ok) return scoped;
+            const unquoted = sourceText.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
+            const attendanceEvidence = /(?:来(?:了)?|上(?:完|了|过))[^，。；;\n]{0,8}(?:一|1)节课/u.exec(unquoted)?.[0];
+            const attendanceClause = attendanceEvidence ? unquoted.split(/[，。；;\n]/u).find(clause => clause.includes(attendanceEvidence)) ?? '' : '';
+            if (definition.name === 'lessons.adjustBalance' && facts.entryType === 'manual_adjustment'
+                && facts.lessonDelta === -1 && typeof facts.studentId === 'string'
+                && attendanceEvidence && !/(?:没|未|不|无|别|不要).{0,8}(?:来|上)/u.test(attendanceClause)
+                && !/[？?]|(?:吗|么)\s*$/u.test(attendanceClause)) {
+              const owned = await tx.student.findMany({ where: { teacherId: context.teacherId }, select: { id: true, name: true } });
+              const names = owned.map(student => ({ id: student.id, name: decryptFieldValue(input.cipher, student.name) }));
+              const target = names.find(student => student.id === facts.studentId);
+              if (!target?.name || names.filter(student => student.name === target.name).length !== 1
+                  || !sourceEvidenceMatchesStudent(unquoted, attendanceEvidence, target.name, names.filter(student => student.id !== target.id).map(student => student.name)))
+                return err(validationError('请先明确是哪一位学生，未扣课', 'studentId'));
+              const dayStart = new Date(Math.floor((clock.value.getTime() + 8 * 3600_000) / 86400_000) * 86400_000 - 8 * 3600_000);
+              const candidates = await tx.schedule.findMany({ where: { teacherId: context.teacherId, type: 'lesson',
+                classFormat: 'one_to_one', status: { in: ['planned', 'extra'] }, scheduledStartTs: { gte: dayStart, lt: new Date(dayStart.getTime() + 86400_000) },
+                scheduledEndTs: { lte: clock.value }, participants: { some: { teacherId: context.teacherId, studentId: facts.studentId } } },
+                include: { participants: true }, take: 2 });
+              if (candidates.length > 1) return err(validationError('今天有多节匹配课程，请先确认要完成哪一节', 'lessonId'));
+              if (candidates.length === 1 && candidates[0]!.participants.length === 1) completionScheduleId = candidates[0]!.id;
+            }
             if (definition.name === 'lessons.complete' && Array.isArray(facts.absentStudents) && facts.absentStudents.length) {
               const schedule = typeof facts.lessonId === 'string' ? await tx.schedule.findFirst({where:{id:facts.lessonId,teacherId:context.teacherId},include:{participants:true}}) : null;
               const students = schedule ? await tx.student.findMany({where:{teacherId:context.teacherId,id:{in:schedule.participants.map(p=>p.studentId)}},select:{id:true,name:true}}) : [];
@@ -47,10 +72,12 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
             if (key === '$transaction') return (work: (tx: Prisma.TransactionClient) => Promise<unknown>) => work(tx);
             return Reflect.get(target, key);
           } }) as unknown as PrismaClient;
-          const result = await input.nested(client).execute(definition.name, args, context);
+          const result = completionScheduleId
+            ? await input.nested(client).execute('lessons.complete', { lessonId: completionScheduleId, absentStudents: [] }, context)
+            : await input.nested(client).execute(definition.name, args, context);
           if (!result.ok) throw new Rollback(result);
           const value = result.value && typeof result.value === 'object' ? result.value as Record<string, unknown> : {};
-          const receipt = await writeReversibleReceipt(tx, input.cipher, { teacherId: context.teacherId, requestKey, before, now: new Date(),
+          const receipt = await writeReversibleReceipt(tx, input.cipher, { teacherId: context.teacherId, requestKey, before, now: clock.value,
             summary: definition.name.startsWith('lessons.') ? String(value.summary) : definition.name === 'payments.recordDebt' ? `欠费 ${(value.entry as { amountCents: number }).amountCents / 100} 元已记录` : value.saved === false ? '草稿已保留，正式反馈尚未保存' : definition.name.startsWith('feedback.') ? '家长反馈草稿已保存' : '教学内容已保存' });
           return ok({ ...value, ...receipt, executionSource: 'agent-autosave', saved: value.saved !== false });
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });

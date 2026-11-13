@@ -109,7 +109,7 @@ describe('批6 Payment.note 加密往返', () => {
       data: {
         teacherId: TEACHER_A,
         studentId: STUDENT_A,
-        amount: 1000,
+        amount: 1000, amountCents: 100000,
         lessonCount: 4,
         paidAtTs: new Date('2026-10-07T10:00:00Z'),
         note: '旧明文缴费备注',

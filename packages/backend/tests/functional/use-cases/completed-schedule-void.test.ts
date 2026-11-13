@@ -67,7 +67,7 @@ describe('completed course deletion and credit reversal', () => {
     const { students, schedule } = await fixture();
     const preview = await previewCompletedScheduleVoid(db, teacherId, schedule.id, cipher);
     if (!preview.ok) throw new Error('preview failed');
-    await db.payment.create({ data: { teacherId, studentId: students[0].id, amount: 100, lessonCount: 1, paidAtTs: new Date() } });
+    await db.payment.create({ data: { teacherId, studentId: students[0].id, amount: 100, amountCents: 10000, lessonCount: 1, paidAtTs: new Date() } });
     await expect(db.$transaction(async tx => {
       const outcome = await executeCompletedScheduleVoid(tx, teacherId, preview.value, cipher);
       if (!outcome.ok) throw new Error('stale');

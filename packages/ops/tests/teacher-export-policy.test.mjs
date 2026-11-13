@@ -4,13 +4,13 @@ import { Prisma } from '@prisma/client';
 import { BUSINESS_TABLES, EXPORT_POLICY, SHARED_DB_TABLES, TEACHER_DB_TABLES, validateExportPolicy, exportModelPolicy, assertExportTeacherId } from '../lib/teacher-export-policy.mjs';
 const models = Prisma.dmmf.datamodel.models;
 
-test('66 models: 48 tenant tables + 10 shared tables + public account + 7 excluded models', () => {
+test('68 models: 49 tenant tables + 10 shared tables + public account + 8 excluded models', () => {
   assert.equal(validateExportPolicy(), true);
-  assert.equal(models.length, 66);
-  assert.equal(TEACHER_DB_TABLES.length, 48);
+  assert.equal(models.length, 68);
+  assert.equal(TEACHER_DB_TABLES.length, 49);
   assert.equal(SHARED_DB_TABLES.length, 10);
-  assert.equal(BUSINESS_TABLES.length, 58);
-  assert.deepEqual(Object.keys(EXPORT_POLICY).filter(name => EXPORT_POLICY[name].source === 'excluded').sort(), ['AdminAccount', 'AdminAuditLog', 'AdminInvitation', 'AiBudgetSettings', 'SessionStore', 'TeacherInvitation', 'TeachingContentGrant']);
+  assert.equal(BUSINESS_TABLES.length, 59);
+  assert.deepEqual(Object.keys(EXPORT_POLICY).filter(name => EXPORT_POLICY[name].source === 'excluded').sort(), ['AdminAccount', 'AdminAuditLog', 'AdminInvitation', 'AiBudgetSettings', 'AiModelCall', 'SessionStore', 'TeacherInvitation', 'TeachingContentGrant']);
   for (const name of BUSINESS_TABLES) assert.ok(EXPORT_POLICY[name].fields.includes('teacherId'));
 });
 test('unknown/new/removed model or field cannot silently enter or disappear from export', () => {

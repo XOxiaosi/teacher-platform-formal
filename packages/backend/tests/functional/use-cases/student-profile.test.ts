@@ -51,7 +51,7 @@ describe('createStudentProfileUseCase', () => {
       data: {
         teacherId: TEACHER_ID,
         studentId: student.id,
-        amount: 3000,
+        amount: 3000, amountCents: 300000,
         lessonCount: 20,
         paidAtTs: new Date('2025-03-01'),
       },

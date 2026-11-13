@@ -11,7 +11,7 @@ const fields = (participants: string[], day = '2000-01-03') => ({ day, start: '0
 const command = (body: Record<string, unknown>, identity = cookie) => request(app).post('/api/v1/scheduling-web/commands').set('Cookie', identity).send(body);
 async function student(name: string, balance = 10) {
   const row = await prisma.student.create({ data: { teacherId, name, grade: '高一' } });
-  await prisma.payment.create({ data: { teacherId, studentId: row.id, amount: 100, lessonCount: balance, paidAtTs: new Date('1999-01-01T00:00:00Z') } });
+  await prisma.payment.create({ data: { teacherId, studentId: row.id, amount: 100, amountCents: 10000, lessonCount: balance, paidAtTs: new Date('1999-01-01T00:00:00Z') } });
   return row;
 }
 async function clean() {

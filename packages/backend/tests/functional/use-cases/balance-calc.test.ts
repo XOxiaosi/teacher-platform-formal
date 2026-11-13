@@ -39,10 +39,10 @@ describe('balanceCalcUseCase.calculateBalance', () => {
   it('按购买课时减已上课时计算余额，忽略请假和待确认课次', async () => {
     const student = await createStudent();
     await prisma.payment.create({
-      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 3000, lessonCount: 20, paidAtTs: new Date('2025-03-01') },
+      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 3000, amountCents: 300000, lessonCount: 20, paidAtTs: new Date('2025-03-01') },
     });
     await prisma.payment.create({
-      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 1200, lessonCount: 8, paidAtTs: new Date('2025-03-15') },
+      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 1200, amountCents: 120000, lessonCount: 8, paidAtTs: new Date('2025-03-15') },
     });
     await createLesson(student.id, new Date('2025-03-20T10:00:00'), 'attended');
     await createLesson(student.id, new Date('2025-03-21T10:00:00'), 'attended');
@@ -85,7 +85,7 @@ describe('balanceCalcUseCase.calculateBalance', () => {
   it('拒绝跨 teacher 查询学生余额', async () => {
     const otherStudent = await createStudent(OTHER_TEACHER_ID);
     await prisma.payment.create({
-      data: { teacherId: OTHER_TEACHER_ID, studentId: otherStudent.id, amount: 3000, lessonCount: 20, paidAtTs: new Date('2025-03-01') },
+      data: { teacherId: OTHER_TEACHER_ID, studentId: otherStudent.id, amount: 3000, amountCents: 300000, lessonCount: 20, paidAtTs: new Date('2025-03-01') },
     });
     const useCase = createBalanceCalcUseCase(prisma);
 

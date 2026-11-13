@@ -176,7 +176,7 @@ describe('Agent P0 只读工具 workflow（Phase 4.1-A 红灯）', () => {
   it('Agent 通过 payments.list 读取当前 teacher 缴费', async () => {
     const student = await createStudentFixture(TEACHER_ID, '王五');
     await prisma.payment.create({
-      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 1200, lessonCount: 10, paidAtTs: new Date('2026-07-01T10:00:00.000Z'), note: '我的缴费记录' },
+      data: { teacherId: TEACHER_ID, studentId: student.id, amount: 1200, amountCents: 120000, lessonCount: 10, paidAtTs: new Date('2026-07-01T10:00:00.000Z'), note: '我的缴费记录' },
     });
     const toolRegistry = requireRegistryFactory()({ prisma });
     const { conversationService, conversationId } = await createConversationFixture();

@@ -9,11 +9,12 @@ import { createDshHostEnvironment } from '../../../src/app/teaching-runtime/dsh-
 import { validateBudgetPolicy } from '../../../src/features/provider-usage/ai-budget-policy.js';
 import { containsSourceEvidence, sourceEvidenceMatchesStudent, validateSourceWriteScope } from '../../../src/app/teaching-runtime/source-write-scope.js';
 import { diffBusiness } from '../../../src/app/teaching-runtime/reversible-write.js';
+import { avoidUnsupportedDebtSettlement } from '../../../src/app/teaching-runtime/debt-reply-safety.js';
 
 const now = new Date('2026-11-11T08:00:00Z');
 function sink(env: NodeJS.ProcessEnv = {}) {
   const reports: unknown[] = [], calls = new Map<string, Record<string, unknown>>();
-  const db = { userRequirement: { upsert: vi.fn(async ({ create }) => { reports.push(create); return create; }), update: vi.fn() },
+  const db = { $queryRaw: vi.fn(async () => [{ now }]), userRequirement: { upsert: vi.fn(async ({ create }) => { reports.push(create); return create; }), update: vi.fn() },
     aiModelCall: { upsert: vi.fn(async ({ create }) => { calls.set(create.id, create); }), aggregate: vi.fn(async () => ({ _sum: {
       inputTokens: [...calls.values()].reduce((n, r) => n + Number(r.inputTokens ?? 0), 0),
       outputTokens: [...calls.values()].reduce((n, r) => n + Number(r.outputTokens ?? 0), 0) } })) } } as unknown as PrismaClient;
@@ -21,6 +22,11 @@ function sink(env: NodeJS.ProcessEnv = {}) {
   return { db, reports, calls, push, operations: createAiOperations(db, env, push) };
 }
 describe('phase1 name-only, undo data and operations privacy', () => {
+  it('does not claim that recording a payment automatically settles existing debt',()=>{
+    expect(avoidUnsupportedDebtSettlement('欠费可以通过登记一笔实际缴费来结清。')).toContain('登记缴费不会自动改变已有欠费');
+    const accurate='平台不会自动结清欠费，请按实际情况处理。';
+    expect(avoidUnsupportedDebtSettlement(accurate)).toBe(accurate);
+  });
   it('accepts a name alone in single and composite creation and authorizes it from source', () => {
     expect(parseCreateCandidate('students.create', { name: '林安' })).toMatchObject({ ok: true, value: { grade: '' } });
     expect(parseStudentIntake({ students: [{ key: 'a', name: '林安' }] }, now)).toMatchObject({ ok: true, value: { students: [{ grade: '' }] } });
