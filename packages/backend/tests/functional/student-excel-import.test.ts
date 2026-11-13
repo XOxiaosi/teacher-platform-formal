@@ -60,4 +60,30 @@ describe('学生 Excel 批量导入', () => {
       await prisma.$executeRawUnsafe('DROP FUNCTION reject_excel_receipt()');
     }
   });
+  it('把同一小班的出勤和缺勤写入一堂课并分别结算，重试不重复', async () => {
+    const teacherId = randomUUID(), cipher = createFieldCipher(loadEncryptionKey().key);
+    const service = createWorkspaceWebService({ getClient: async () => withChangelog(prisma, createChangelogService(prisma, cipher)) as unknown as PrismaClient });
+    const body = { clientRequestId: randomUUID(), expectedTeacherId: teacherId, rows: [
+      { row: 2, name: '小班甲', grade: '', lesson: { day: '2026-01-03', start: '14:00', end: '15:00', format: '小班', status: '出勤', deduction: 1 } },
+      { row: 3, name: '小班乙', grade: '', lesson: { day: '2026-01-03', start: '14:00', end: '15:00', format: '小班', status: '缺勤', deduction: 0 } },
+    ] };
+    const result = await service.mutate(teacherId, 'student-excel-import', body);
+    expect(result).toMatchObject({ ok: true, value: [{ status: 'created', lesson: 'created' }, { status: 'created', lesson: 'created' }] });
+    expect(await service.mutate(teacherId, 'student-excel-import', body)).toEqual(result);
+    const schedules = await prisma.schedule.findMany({ where: { teacherId }, include: { lessons: true } });
+    expect(schedules).toHaveLength(1); expect(schedules[0].classFormat).toBe('small_group');
+    expect(schedules[0].lessons.map(lesson => lesson.status).sort()).toEqual(['absent', 'attended']);
+    expect(await prisma.lessonLedgerEntry.findMany({ where: { teacherId } })).toMatchObject([{ entryType: 'attendance_deduction', lessonDelta: -1 }]);
+  });
+  it('小班有同名学生无法归属时，不写入不完整的课程', async () => {
+    const teacherId = randomUUID(), cipher = createFieldCipher(loadEncryptionKey().key);
+    const service = createWorkspaceWebService({ getClient: async () => withChangelog(prisma, createChangelogService(prisma, cipher)) as unknown as PrismaClient });
+    await prisma.student.create({ data: { teacherId, name: '已存在', grade: '' } });
+    const lesson = { day: '2026-01-03', start: '16:00', end: '17:00', format: '小班', status: '出勤', deduction: 1 };
+    const result = await service.mutate(teacherId, 'student-excel-import', { clientRequestId: randomUUID(), expectedTeacherId: teacherId, rows: [
+      { row: 2, name: '新学生甲', grade: '', lesson }, { row: 3, name: '新学生乙', grade: '', lesson }, { row: 4, name: '已存在', grade: '', lesson },
+    ] });
+    expect(result).toMatchObject({ ok: true, value: [{ lesson: 'invalid' }, { lesson: 'invalid' }, { status: 'duplicate' }] });
+    expect(await prisma.schedule.count({ where: { teacherId } })).toBe(0);
+  });
 });

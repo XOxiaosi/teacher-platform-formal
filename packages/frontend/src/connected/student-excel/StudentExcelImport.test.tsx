@@ -27,4 +27,32 @@ describe('Excel 导入入口', () => {
     expect(screen.getByText(/表格课时余额无效或与流水不一致/)).toBeInTheDocument();
     expect(workspaceCommand).toHaveBeenCalledWith('student-excel-import', expect.objectContaining({ rows: [expect.objectContaining({ name: '小甲', payment: expect.objectContaining({ amount: 2000, lessonCount: 10 }), lesson: expect.objectContaining({ day: '2026-01-03', deduction: 1 }), balance: 8 })] }));
   });
+  it('分批时把相同小班的成员放入同一批', async () => {
+    const headers = ['姓名', '日期', '开始', '结束', '形式', '出勤', '扣课'];
+    const group = (name: string) => [name, '2026-01-03', '14:00', '15:00', '小班', '出勤', 1];
+    const rows = [group('小班甲'), ...Array.from({ length: 10 }, (_, index) => [`学生${index}`]), group('小班乙')];
+    vi.mocked(readXlsxFile).mockResolvedValue([{ sheet: '合成名单', data: [headers, ...rows] }] as never);
+    vi.mocked(recognizeColumns).mockResolvedValue({ headerRow: 0, columns: { name: 0, lessonDate: 1, lessonStart: 2, lessonEnd: 3, lessonFormat: 4, lessonStatus: 5, lessonDeduction: 6 } });
+    vi.mocked(workspaceCommand).mockImplementation(async (_operation, body) => (body as { rows: { row: number }[] }).rows.map(row => ({ row: row.row, status: 'created' })));
+    const onImported = vi.fn().mockResolvedValue(undefined);
+    render(<StudentExcelImport teacherId="fake-teacher" onImported={onImported} />);
+    fireEvent.change(screen.getByLabelText('选择 Excel 学生表格'), { target: { files: [new File(['fake'], 'students.xlsx')] } });
+    await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
+    const batches = vi.mocked(workspaceCommand).mock.calls.map(call => (call[1] as { rows: { name: string }[] }).rows.map(row => row.name));
+    expect(batches.some(batch => batch.includes('小班甲') && batch.includes('小班乙'))).toBe(true);
+  });
+  it('小班有表内同名时不为其余成员创建不完整课次', async () => {
+    const headers = ['姓名', '日期', '开始', '结束', '形式', '出勤', '扣课'];
+    const group = (name: string) => [name, '2026-01-03', '14:00', '15:00', '小班', '出勤', 1];
+    vi.mocked(readXlsxFile).mockResolvedValue([{ sheet: '合成名单', data: [headers, group('同名'), group('同名'), group('小甲'), group('小乙')] }] as never);
+    vi.mocked(recognizeColumns).mockResolvedValue({ headerRow: 0, columns: { name: 0, lessonDate: 1, lessonStart: 2, lessonEnd: 3, lessonFormat: 4, lessonStatus: 5, lessonDeduction: 6 } });
+    vi.mocked(workspaceCommand).mockImplementation(async (_operation, body) => (body as { rows: { row: number }[] }).rows.map(row => ({ row: row.row, status: 'created' })));
+    const onImported = vi.fn().mockResolvedValue(undefined);
+    render(<StudentExcelImport teacherId="fake-teacher" onImported={onImported} />);
+    fireEvent.change(screen.getByLabelText('选择 Excel 学生表格'), { target: { files: [new File(['fake'], 'students.xlsx')] } });
+    await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
+    const rows = (vi.mocked(workspaceCommand).mock.calls[0][1] as { rows: { lesson?: unknown }[] }).rows;
+    expect(rows).toHaveLength(2); expect(rows.every(row => row.lesson === undefined)).toBe(true);
+    expect(screen.getAllByText(/小班成员无法完整确认/)).toHaveLength(2);
+  });
 });

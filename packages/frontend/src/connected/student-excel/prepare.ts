@@ -15,7 +15,7 @@ const timeCell = (value: unknown) => {
   return cell(value);
 };
 
-export function prepareRows(data: unknown[][], mapping: ColumnMap, headerRow = 0) {
+export function prepareRows(data: unknown[][], mapping: ColumnMap, headerRow = 0, preserveDuplicates = false) {
   const rows: ImportRow[] = [], skipped: { row: number; reason: string }[] = [];
   for (let i = 0; i < headerRow; i++) if ((data[i] ?? []).some(value => cell(value))) skipped.push({ row: i + 1, reason: '位于识别出的表头之前，未导入，请核对是否为标题' });
   for (let i = headerRow + 1; i < data.length; i++) {
@@ -47,6 +47,7 @@ export function prepareRows(data: unknown[][], mapping: ColumnMap, headerRow = 0
     }).join('\n');
     rows.push({ row: i + 1, name, grade, ...(source && { source }), ...(stageGoal && { stageGoal }), ...(unitPrice !== '' && { unitPrice: money(unitPrice) }), ...(payment && { payment }), ...(balance !== '' && { balance: lessonCount(balance) }), ...(lesson && { lesson }), ...(extra && { extra }) });
   }
+  if (preserveDuplicates) return { rows, skipped };
   const counts = new Map<string, number>(); for (const row of rows) { const key = normalizeName(row.name); counts.set(key, (counts.get(key) ?? 0) + 1); }
   const unique = rows.filter(row => { if (counts.get(normalizeName(row.name))! < 2) return true; skipped.push({ row: row.row, reason: '表内同名，需人工区分' }); return false; });
   return { rows: unique, skipped };

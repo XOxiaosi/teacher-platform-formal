@@ -11,6 +11,7 @@ type PendingRow = ImportRow & { sheet: string };
 type Receipt = { name: string; grade: string; payment?: Outcome['payment']; lesson?: Outcome['lesson']; balance?: Outcome['balance'] };
 const str = (value: unknown) => value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString() : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value).trim() : '';
 const digest = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))).map(x => x.toString(16).padStart(2, '0')).join('');
+const groupKey = (row: PendingRow) => row.lesson?.format === '小班' && row.lesson.day && row.lesson.start && row.lesson.end ? JSON.stringify([row.lesson.day, row.lesson.start, row.lesson.end]) : null;
 
 export function StudentExcelImport({ teacherId, onImported }: { teacherId: string; onImported: () => Promise<void> }) {
   const [busy, setBusy] = useState(false), [status, setStatus] = useState(''), [issues, setIssues] = useState<SheetIssue[]>([]), [receipts, setReceipts] = useState<Receipt[]>([]);
@@ -24,33 +25,46 @@ export function StudentExcelImport({ teacherId, onImported }: { teacherId: strin
       if (file.size > 5 * 1024 * 1024) throw new Error('文件超过 5 MB，请拆分后导入。');
       const sheets = await readXlsxFile(file);
       if (!sheets.length || sheets.length > 20) throw new Error('表格为空或工作表超过 20 个，请拆分后重试。');
-      const pending: PendingRow[] = [];
+      const pending: PendingRow[] = [], uncertainSheets = new Set<string>();
       for (const sheet of sheets) {
         if (!sheet.data.length) continue;
         if (sheet.data.length > 10001) throw new Error('单个工作表超过 10000 行，请拆分后重试。');
         const preview = sheet.data.slice(0, 8).map(row => row.map(value => str(value).slice(0, 120)));
-        if (!preview.some(row => row.some(Boolean))) { problems.push({ sheet: sheet.sheet, reason: '前几行没有可识别的内容，未导入该工作表' }); continue; }
-        if (preview.some(row => row.length > 100)) { problems.push({ sheet: sheet.sheet, reason: '列数超过 100，未导入该工作表' }); continue; }
+        if (!preview.some(row => row.some(Boolean))) { uncertainSheets.add(sheet.sheet); problems.push({ sheet: sheet.sheet, reason: '前几行没有可识别的内容，未导入该工作表' }); continue; }
+        if (preview.some(row => row.length > 100)) { uncertainSheets.add(sheet.sheet); problems.push({ sheet: sheet.sheet, reason: '列数超过 100，未导入该工作表' }); continue; }
         setStatus(`AI 正在识别「${sheet.sheet}」的表格结构…`);
         let recognized;
         try { recognized = await recognizeColumns(teacherId, preview); }
-        catch { problems.push({ sheet: sheet.sheet, reason: '表格结构未能识别，未导入该工作表' }); continue; }
+        catch { uncertainSheets.add(sheet.sheet); problems.push({ sheet: sheet.sheet, reason: '表格结构未能识别，未导入该工作表' }); continue; }
         const { columns: mapping, headerRow } = recognized;
         const headings = headerRow < 0 ? [] : preview[headerRow];
         const unused = headings.filter((heading, index) => heading && !Object.values(mapping).includes(index));
         if (unused.length) problems.push({ sheet: sheet.sheet, reason: `以下列保留为学生待核对资料，不会自动写入专门字段或账本：${unused.join('、')}` });
-        const prepared = prepareRows(sheet.data, mapping, headerRow);
+        const prepared = prepareRows(sheet.data, mapping, headerRow, true);
+        if (prepared.skipped.some(item => item.reason === '姓名为空或无法确定' || item.reason === '字段过长')) uncertainSheets.add(sheet.sheet);
         pending.push(...prepared.rows.map(row => ({ ...row, sheet: sheet.sheet })));
         problems.push(...prepared.skipped.map(row => ({ sheet: sheet.sheet, ...row })));
       }
       const counts = new Map<string, number>(); for (const row of pending) { const key = normalizeName(row.name); counts.set(key, (counts.get(key) ?? 0) + 1); }
-      const unique = pending.filter(row => { if (counts.get(normalizeName(row.name)) === 1) return true; problems.push({ sheet: row.sheet, row: row.row, reason: '多个工作表中同名，需人工区分' }); return false; });
+      const blockedGroups = new Set(pending.filter(row => counts.get(normalizeName(row.name)) !== 1 || uncertainSheets.size > 0).map(groupKey).filter((key): key is string => Boolean(key)));
+      const unique = pending.filter(row => { if (counts.get(normalizeName(row.name)) === 1) return true; problems.push({ sheet: row.sheet, row: row.row, reason: '表格中同名，需人工区分' }); return false; });
+      const groupSizes = new Map<string, number>(); for (const row of unique) { const key = groupKey(row); if (key) groupSizes.set(key, (groupSizes.get(key) ?? 0) + 1); }
+      for (const row of unique) {
+        const key = groupKey(row);
+        if (key && (blockedGroups.has(key) || (groupSizes.get(key) ?? 0) > 10)) {
+          problems.push({ sheet: row.sheet, row: row.row, reason: '小班成员无法完整确认，未导入该课次' });
+          delete row.lesson;
+        }
+      }
       total = unique.length;
-      for (let offset = 0; offset < unique.length; offset += 10) {
-        const batch = unique.slice(offset, offset + 10);
+      const grouped = new Map<string, PendingRow[]>(), units: PendingRow[][] = [];
+      for (const row of unique) { const key = groupKey(row); if (!key) units.push([row]); else if (grouped.has(key)) grouped.get(key)!.push(row); else { const unit = [row]; grouped.set(key, unit); units.push(unit); } }
+      const batches: PendingRow[][] = []; for (const unit of units) { const tail = batches.at(-1); if (tail && tail.length + unit.length <= 10) tail.push(...unit); else batches.push([...unit]); }
+      let completed = 0;
+      for (const batch of batches) {
         const rows = batch.map(({ sheet: _sheet, ...row }) => row);
         const key = await digest(JSON.stringify({ teacherId, rows }));
-        setStatus(`正在保存学生资料（${Math.min(offset + 10, unique.length)} / ${unique.length}）…`);
+        completed += batch.length; setStatus(`正在保存学生资料（${completed} / ${unique.length}）…`);
         const outcomes = await workspaceCommand('student-excel-import', { clientRequestId: `excel-${key}`, expectedTeacherId: teacherId, rows }) as Outcome[];
         if (!Array.isArray(outcomes) || outcomes.length !== batch.length) throw new Error('保存回执不完整，请先在学生名单核对，勿重复提交。');
         outcomes.forEach((outcome, index) => {
