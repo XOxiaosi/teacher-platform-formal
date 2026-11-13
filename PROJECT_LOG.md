@@ -1289,3 +1289,6 @@ root在无PG进程窗口正常生成binary Prisma Client，包含Student.ledgerR
 ### ANSWER-BOOK-20261114：Vosk 浏览器本地语音测试版
 
 用户授权单独接入 Vosk 测试版，路径 /answer-book/vosk-test/。使用 vosk-browser 0.0.8 和 Apache-2.0 Vosk 中文小模型，音频在浏览器内识别，识别文字发送给 DeepSeek；首次加载约 42 MiB 模型且服务器带宽较低。独立服务镜像 answer-book:vosk-build-6，原版入口和现有用量限制保留。本机以系统合成语音“明天吃啥”检验中文模型，结果为“明天 吃 啥”，模型加载界面通过；公网测试页已返回 200，公网模型下载校验及用户手机麦克风实际测试状态以交付说明为准。模型源和测试材料在 D:/xiaosi/answer-art/vosk-test，模型仅供测试，暂无安卓原生小组件。
+### ANSWER-BOOK-20261114：文字网页与 Android 测试包
+
+用户要求网站改为打字输入，同时制作 Android 测试 App。网页入口 /answer-book/ 已改为文本输入并实测模型回答与星空揭晓；Vosk 语音网页测试入口保留。独立 Android 工程 D:/xiaosi/answer-art/android-app，安装包 D:/xiaosi/answer-art/release/答案之书-安卓测试版.apk（debug 测试签名、约 61 MiB、最低 Android 8.0，内置 Vosk 中文模型、语音输入、星空揭晓、2×2 和 4×2 小组件）。答案服务镜像 answer-book:vosk-build-8 增加无 Origin 的 Android 客户端标识入口，保留同源网页与现有频率和每日限额；Java HTTP 真实调用返回 200，原网站与物理抢答 200。APK 编译与 v2 签名验证通过，清单含两种小组件、麦克风和网络权限，ARM 两种 ABI 和模型文件已核验；未在 Android 设备或模拟器安装，语音、画面、权限和小组件行为待用户手机实测。
