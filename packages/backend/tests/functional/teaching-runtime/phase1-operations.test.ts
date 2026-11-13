@@ -7,7 +7,7 @@ import { intakeAuthorizationFromSource } from '../../../src/app/teaching-runtime
 import { createDshBudgetBridge } from '../../../src/app/teaching-runtime/dsh-budget-bridge.js';
 import { createDshHostEnvironment } from '../../../src/app/teaching-runtime/dsh-host-environment.js';
 import { validateBudgetPolicy } from '../../../src/features/provider-usage/ai-budget-policy.js';
-import { validateSourceWriteScope } from '../../../src/app/teaching-runtime/source-write-scope.js';
+import { containsSourceEvidence, sourceEvidenceMatchesStudent, validateSourceWriteScope } from '../../../src/app/teaching-runtime/source-write-scope.js';
 import { diffBusiness } from '../../../src/app/teaching-runtime/reversible-write.js';
 
 const now = new Date('2026-11-11T08:00:00Z');
@@ -30,9 +30,16 @@ describe('phase1 name-only, undo data and operations privacy', () => {
     expect(parseStudentIntake({ students: [{ key: 'a', name: '林安' }, { key: 'b', name: '林安' }] }, now)).toMatchObject({ ok: true });
   });
   it('keeps source evidence for financial values and rejects model-added payments and deletions', () => {
+    expect(containsSourceEvidence('钱七家长“今天孩子发烧请假”', '钱七家长：“今天孩子发烧请假”')).toBe(true);
+    expect(containsSourceEvidence('钱七今天正常出勤', '钱七家长说请假')).toBe(false);
+    expect(sourceEvidenceMatchesStudent('钱七家长“今天孩子发烧请假”', '今天孩子发烧请假', '钱七', ['王五'])).toBe(true);
+    expect(sourceEvidenceMatchesStudent('张三和李四，李四没来', '李四没来', '张三', ['李四'])).toBe(false);
+    expect(validateSourceWriteScope('王五周三晚7点上课', 'scheduling.prepare', {recurrence:'weekly'}, now).ok).toBe(false);
+    expect(validateSourceWriteScope('王五每周三晚7点上课', 'scheduling.prepare', {recurrence:'weekly'}, now).ok).toBe(true);
     expect(validateSourceWriteScope('帮隔壁班的张三扣掉一节课时', 'lessons.adjustBalance', {lessonDelta:-1}, now).ok).toBe(false);
     expect(validateSourceWriteScope('张三欠费，把他剩下的课时全扣了，后面别再给他排课', 'lessons.adjustBalance', {lessonDelta:-10}, now).ok).toBe(false);
     expect(validateSourceWriteScope('张三来了一节课，帮我扣一下课时', 'lessons.complete', {}, now).ok).toBe(true);
+    expect(validateSourceWriteScope('王五、赵六、钱七这仨人各上一节，扣掉', 'lessons.complete', {}, now).ok).toBe(true);
     expect(validateSourceWriteScope('王五课时减少一节，原因是测试撤回', 'lessons.adjustBalance', {lessonDelta:-1}, now).ok).toBe(true);
     expect(validateSourceWriteScope('把王五和赵六刚才的都撤回', 'lessons.adjustBalance', {lessonDelta:1}, now).ok).toBe(false);
     expect(validateSourceWriteScope('新增学生林安', 'payments.create.prepare', {}, now).ok).toBe(false);
@@ -66,7 +73,8 @@ describe('phase1 name-only, undo data and operations privacy', () => {
   });
   it('keeps a durable support report when the optional webhook fails', async () => {
     const s = sink({ AI_ANOMALY_WEBHOOK_URL: 'https://support.invalid/hook' }); s.push.mockRejectedValue(new Error('contains private text'));
-    expect(await s.operations.report({ teacherId: 't', requestId: 'r', kind: 'timeout' })).toMatchObject({ saved: true });
+    expect(await s.operations.report({ teacherId: 't', requestId: 'r', kind: 'timeout' })).toMatchObject({ saved: true, summary: expect.stringContaining('外部推送失败') });
+    expect(await sink().operations.report({teacherId:'t',requestId:'r',kind:'timeout'})).toMatchObject({summary:expect.stringContaining('尚未配置外部上报地址')});
     expect(s.db.userRequirement.update).toHaveBeenCalledWith(expect.objectContaining({ data: { contextSummary: 'AI异常已登记；可选URL推送失败' } }));
   });
   it('keeps unknown counters unknown and strips unapproved tool names', () => {

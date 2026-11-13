@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { err, internalError, ok, type CommonError, type Result } from '@teacher-platform/contracts';
+import { err, internalError, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { captureBusiness, writeReversibleReceipt } from './reversible-write.js';
 import { canonicalIntent } from './deferred-intent-format.js';
-import { validateSourceWriteScope } from './source-write-scope.js';
+import { sourceEvidenceMatchesStudent, validateSourceWriteScope } from './source-write-scope.js';
 
 class Rollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('workspace rollback'); } }
 export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient: () => Promise<PrismaClient>; cipher: FieldCipher;
@@ -23,8 +23,19 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
           if (definition.name.startsWith('lessons.') && requestId) {
             const source = await tx.conversationTurn.findFirst({ where: { id: requestId, teacherId: context.teacherId, role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
             if (!source) return err(internalError('本轮原话不可核对，未写入'));
-            const scoped = validateSourceWriteScope(decryptFieldValue(input.cipher, source.content), definition.name, args, new Date());
+            const sourceText = decryptFieldValue(input.cipher, source.content);
+            const scoped = validateSourceWriteScope(sourceText, definition.name, args, new Date());
             if (!scoped.ok) return scoped;
+            if (definition.name === 'lessons.complete' && Array.isArray(facts.absentStudents) && facts.absentStudents.length) {
+              const schedule = typeof facts.lessonId === 'string' ? await tx.schedule.findFirst({where:{id:facts.lessonId,teacherId:context.teacherId},include:{participants:true}}) : null;
+              const students = schedule ? await tx.student.findMany({where:{teacherId:context.teacherId,id:{in:schedule.participants.map(p=>p.studentId)}},select:{id:true,name:true}}) : [];
+              const names = students.map(student=>({id:student.id,name:decryptFieldValue(input.cipher,student.name)}));
+              if (facts.absentStudents.some(item => {
+                if (!item || typeof item !== 'object' || typeof item.evidence !== 'string' || typeof item.studentId !== 'string') return true;
+                const student = names.find(row=>row.id===item.studentId);
+                return !student || !sourceEvidenceMatchesStudent(sourceText,item.evidence,student.name,names.filter(row=>row.id!==student.id).map(row=>row.name));
+              })) return err(validationError('缺勤依据必须来自本轮原文并对应所选学生', 'evidence'));
+            }
           }
           await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${context.teacherId}))::text`;
           const previous = await tx.aiWriteReceipt.findUnique({ where: { teacherId_requestKey: { teacherId: context.teacherId, requestKey } } });

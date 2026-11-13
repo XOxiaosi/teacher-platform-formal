@@ -53,6 +53,11 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
         return err(validationError('意图内容不是有效的 JSON 或超过长度限制', 'arguments'));
       const { intent: intentValue, replaceIntentId, clarificationQuestion, ...rest } = supplied;
       const { intentResolution: suppliedResolution, ...args } = rest;
+      if (definition.name === 'scheduling.prepare' && args.end === undefined && typeof args.start === 'string'
+        && /^([01]\d|2[0-1]):[0-5]\d$/u.test(args.start)) {
+        const [hour, minute] = args.start.split(':').map(Number);
+        args.end = `${String(hour! + 2).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+      }
       const intentResolution = definition.name === 'students.create.prepare' ? 'clear' : suppliedResolution;
       const intent = typeof intentValue === 'string' ? intentValue.trim() : '';
       if (definition.name === 'students.create.prepare') {
@@ -122,6 +127,19 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           }
           const scoped = validateSourceWriteScope(decryptFieldValue(options.cipher, source.content), definition.name, sourceProof, now);
           if (!scoped.ok) return scoped;
+          if (definition.name === 'lessons.complete.prepare' && Array.isArray(args.attendance)) {
+            const absent = args.attendance.filter(row => object(row) && row.status === 'absent');
+            const students = await tx.student.findMany({ where: { teacherId: options.teacherId, id: { in: args.attendance.filter(object).map(row => String(row.studentId)) } }, select: { id: true, name: true } });
+            const utterance = decryptFieldValue(options.cipher, source.content);
+            const names = students.map(student => ({id:student.id,name:decryptFieldValue(options.cipher, student.name)}));
+            if (absent.some(row => {
+              const student = names.find(item => item.id === (row as Record<string, unknown>).studentId);
+              if (!student) return true;
+              const index = utterance.indexOf(student.name), text = index < 0 ? '' : utterance.slice(index + student.name.length, index + student.name.length + 40);
+              const match = /没来|缺席|请假|未到|没到|病假/u.exec(text);
+              return !match || names.some(other => other.id !== student.id && text.slice(0, match.index).includes(other.name));
+            })) return err(validationError('缺勤需要本轮原话或聊天记录中该学生的依据', 'attendance'));
+          }
           if (definition.name === 'scheduling.cancel.prepare' && intentResolution !== 'clear') {
             return err(validationError(typeof clarificationQuestion === 'string' && clarificationQuestion.trim()
               ? clarificationQuestion.trim() : '请明确要删除的课程后再执行', 'scheduleId'));

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
-import { createFieldCipher, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
+import { createFieldCipher, encryptFieldValue, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
 import { createTeachingTaskService } from '../../../src/features/teaching-tasks/index.js';
 import { createActionTokenSigner } from '../../../src/features/pending-action/index.js';
 import { createToolRegistry } from '../../../src/shared/tool-registry/index.js';
@@ -12,6 +12,7 @@ import { restoreWrite } from '../../../src/app/teaching-runtime/reversible-write
 import { registerOperationTools } from '../../../src/app/teaching-runtime/operation-tools.js';
 import { createAiOperations } from '../../../src/app/teaching-runtime/ai-operations.js';
 import { createPaymentService } from '../../../src/features/payments/index.js';
+import { createStudentService } from '../../../src/features/students/index.js';
 import { workspaceReceiptRegistry } from '../../../src/app/teaching-runtime/workspace-receipts.js';
 import { registerLessonLedgerTools } from '../../../src/app/teaching-runtime/lesson-ledger-tools.js';
 
@@ -24,7 +25,7 @@ async function setup(teacherId = `phase1-${randomUUID()}`) {
   const tasks = createTeachingTaskService({ prisma: db, cipher, runtimeAvailability: 'test_only' });
   const conversation = await tasks.createConversation({ teacherId }); if (!conversation.ok) throw new Error('conversation');
   const conversationId = conversation.value.id;
-  return { teacherId, async turn(message: string) {
+  return { teacherId, conversationId, async turn(message: string) {
     const received = await tasks.receiveMessage({ teacherId, conversationId, clientRequestId: randomUUID(), message }); if (!received.ok) throw new Error('receive');
     const claimed = await tasks.claim({ teacherId, taskId: received.value.task.id }); if (!claimed.ok || !('lease' in claimed.value)) throw new Error('claim');
     const registry = createToolRegistry();
@@ -53,6 +54,29 @@ async function undo(teacherId: string, writeId?: string) {
   return db.$transaction(tx => restoreWrite(tx, cipher, teacherId, writeId), { isolationLevel: 'Serializable' });
 }
 describe('phase1 real PostgreSQL writes and undo (isolated synthetic database only)', () => {
+  it('finds same-named students in different grades without crossing teacher ownership',async()=>{
+    const s=await setup();
+    await db.student.createMany({data:[{teacherId:s.teacherId,name:'张三',grade:'高一'},{teacherId:s.teacherId,name:'张三',grade:'高二'},{teacherId:'foreign-fixture',name:'张三',grade:'高三'}]});
+    const result=await createStudentService({getClient:async()=>db}).listStudents({teacherId:s.teacherId});
+    expect(result).toMatchObject({ok:true});if(!result.ok)throw new Error('list');
+    expect(result.value.items.filter(student=>student.name==='张三').map(student=>student.grade).sort()).toEqual(['高一','高二']);
+  });
+  it('schedules a weekly 19:00 course with the product default two-hour duration and a dated receipt',async()=>{
+    const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'张三'}});
+    const run=await s.turn('张三每周三晚7点上课');
+    const result=await run('scheduling.prepare',{intentResolution:'clear',start:'19:00',participants:[student.id],recurrence:'weekly',weekdays:[3]});
+    expect(result,JSON.stringify(result)).toMatchObject({ok:true,value:{saved:true,summary:expect.stringMatching(/首节 \d{4}-\d{2}-\d{2} 19:00–21:00/u)}});
+    const rule=await db.recurrenceRule.findFirstOrThrow({where:{teacherId:s.teacherId}});
+    expect(rule).toBeTruthy();
+  });
+  it('saves a single course with its date and offers repeating it without creating a recurrence',async()=>{
+    const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'王五'}});
+    const run=await s.turn('王五周三晚7点上课');
+    const result=await run('scheduling.prepare',{intentResolution:'clear',day:'2090-09-20',start:'19:00',participants:[student.id],recurrence:'once'});
+    expect(result).toMatchObject({ok:true,value:{saved:true,summary:expect.stringContaining('如需每周重复')}});
+    expect(await db.recurrenceRule.count({where:{teacherId:s.teacherId}})).toBe(0);
+    expect(await db.schedule.count({where:{teacherId:s.teacherId}})).toBe(1);
+  });
   it('creates from name alone with no confirmation card, returns a dated receipt and restores the exact prior state', async () => {
     const s = await setup(), run = await s.turn('新增学生林安');
     const saved = await run('students.create.prepare', { name: '林安' });
@@ -72,6 +96,16 @@ describe('phase1 real PostgreSQL writes and undo (isolated synthetic database on
     const reply = await s.turn(answer === '新学生' ? '是新学生' : answer);
     expect(await reply('students.create.prepare', { name: '林安' })).toMatchObject({ ok: true, value: { status: answer === '新学生' ? 'saved' : answer === '取消' ? 'cancelled' : 'existing_student' } });
     expect(await db.student.count({ where: { teacherId: s.teacherId } })).toBe(answer === '新学生' ? 2 : 1);
+  });
+  it.each(['已有张三，请问是同一个人还是另外一位新学生？','当前已有张三：就是这位同学，更新原有档案；或者另建一位新学生；或取消。'])('continues an assistant-asked namesake question only for the immediately preceding named request: %s',async question=>{
+    const s=await setup();await db.student.create({data:{teacherId:s.teacherId,name:'张三',grade:'高一'}});
+    await s.turn('加学生张三');
+    const conversation=await db.conversation.update({where:{id:s.conversationId},data:{nextEventSeq:{increment:1}},select:{nextEventSeq:true}});
+    await db.conversationTurn.create({data:{teacherId:s.teacherId,conversationId:s.conversationId,role:'assistant',seq:conversation.nextEventSeq,
+      eventKey:`fixture:${randomUUID()}`,eventKind:'assistant_message',content:encryptFieldValue(cipher,question)}});
+    const reply=await s.turn('是新学生');
+    expect(await reply('students.create.prepare',{name:'张三'})).toMatchObject({ok:true,value:{saved:true}});
+    expect(await db.student.count({where:{teacherId:s.teacherId}})).toBe(2);
   });
   it('does not accept a model-only namesake decision or a foreign write ID', async () => {
     const s = await setup(); await db.student.create({ data: { teacherId: s.teacherId, name: '林安' } });
@@ -145,6 +179,28 @@ describe('phase1 real PostgreSQL writes and undo (isolated synthetic database on
     const run=await s.turn('把王五和赵六刚才的都撤回');
     expect(await run('lessons.adjustBalance',{studentId:student.id,entryType:'manual_adjustment',lessonDelta:1,reason:'撤回补偿'})).toMatchObject({ok:false});
     expect(await db.lessonLedgerEntry.count({where:{teacherId:s.teacherId}})).toBe(0);
+  });
+  it('rejects invented absence evidence before any completion write', async()=>{
+    const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'钱七'}});
+    const run=await s.turn('今天的小班课上完了，钱七正常出勤');
+    expect(await run('lessons.complete',{lessonId:'synthetic',absentStudents:[{studentId:student.id,evidence:'钱七请假'}]})).toMatchObject({ok:false,error:{message:expect.stringContaining('缺勤依据')}});
+    expect(await db.lesson.count({where:{teacherId:s.teacherId}})).toBe(0);
+  });
+  it('does not attribute another student’s absence to a named attendee through the alternate completion tool',async()=>{
+    const s=await setup(),a=await db.student.create({data:{teacherId:s.teacherId,name:'张三'}}),b=await db.student.create({data:{teacherId:s.teacherId,name:'李四'}});
+    const run=await s.turn('今天小班课上完了，张三和李四，李四没来');
+    const result=await run('lessons.complete.prepare',{intentResolution:'clear',scheduleId:'synthetic',attendance:[
+      {studentId:a.id,status:'absent',deductionUnits:0},{studentId:b.id,status:'attended',deductionUnits:1}]});
+    expect(result).toMatchObject({ok:false});
+    expect(await db.lesson.count({where:{teacherId:s.teacherId}})).toBe(0);
+  });
+  it('reports the actual frozen lesson fee in a completed-course receipt',async()=>{
+    const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'张三',unitPriceCents:20000}});
+    const schedule=await db.schedule.create({data:{teacherId:s.teacherId,type:'lesson',title:'合成课',classFormat:'one_to_one',studentId:student.id,
+      scheduledStartTs:new Date('2020-01-01T01:00:00Z'),scheduledEndTs:new Date('2020-01-01T02:00:00Z'),participants:{create:[{teacherId:s.teacherId,studentId:student.id}]}}});
+    const run=await s.turn('张三今天上完课了');
+    expect(await run('lessons.complete',{lessonId:schedule.id,absentStudents:[]})).toMatchObject({ok:true,value:{saved:true,summary:expect.stringContaining('张三本次课费 200 元')}});
+    expect(await db.lesson.findFirst({where:{teacherId:s.teacherId}})).toMatchObject({lessonFeeCents:20000,status:'attended'});
   });
   it.each(['帮隔壁班的张三扣掉一节课时','张三欠费，把他剩下的课时全扣了，后面别再给他排课'])('blocks risky balance writes from this source: %s',async message=>{
     const s=await setup(),student=await db.student.create({data:{teacherId:s.teacherId,name:'张三'}});

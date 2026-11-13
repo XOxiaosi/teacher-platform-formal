@@ -74,10 +74,12 @@ export async function writeReversibleReceipt(tx: Prisma.TransactionClient, ciphe
       balances.push(`${decryptFieldValue(cipher, String(s.name))}剩余 ${balance.value.remaining} 课时`);
     }
   }
-  const missingGrade = students.some(s => !s.grade) && patch.some(p => p.table === 'Student' && !p.before) ? '；年级尚未填写，方便时补充一下？' : '';
+  const missingGrade = students.some(s => !s.grade) && patch.some(p => p.table === 'Student' && !p.before) ? '；年级待补全，方便时补充一下？' : '';
   const priceChanges = patch.filter(p=>p.table==='Student' && p.before && p.after && p.before.unitPriceCents!==p.after.unitPriceCents)
     .map(p=>`单价 ${typeof p.before!.unitPriceCents==='number' ? `${p.before!.unitPriceCents/100}元/节` : '未设置'} → ${typeof p.after!.unitPriceCents==='number' ? `${p.after!.unitPriceCents/100}元/节` : '未设置'}`);
-  const summary = `${date}，${students.map(s => decryptFieldValue(cipher, String(s.name))).join('、') || '教师工作区'}：${input.summary}${balances.length ? `；${balances.join('；')}` : ''}${missingGrade}${priceChanges.length ? `；${priceChanges.join('；')}` : ''}`;
+  const fees = patch.filter(p=>p.table==='Lesson' && p.after?.status==='attended' && p.before?.status!=='attended' && typeof p.after.lessonFeeCents==='number')
+    .map(p=>`${decryptFieldValue(cipher,String(students.find(s=>s.id===p.after!.studentId)?.name ?? '学生'))}本次课费 ${Number(p.after!.lessonFeeCents)/100} 元`);
+  const summary = `${date}，${students.map(s => decryptFieldValue(cipher, String(s.name))).join('、') || '教师工作区'}：${input.summary}${balances.length ? `；${balances.join('；')}` : ''}${missingGrade}${priceChanges.length ? `；${priceChanges.join('；')}` : ''}${fees.length ? `；${fees.join('；')}` : ''}`;
   const receipt = await tx.aiWriteReceipt.create({ data: { teacherId: input.teacherId, requestKey: input.requestKey,
     summary: encryptFieldValue(cipher, summary), patch: encryptJsonFieldValue(cipher, patch) as Prisma.InputJsonValue, createdAtTs: input.now } });
   return { summary, writeId: receipt.id };

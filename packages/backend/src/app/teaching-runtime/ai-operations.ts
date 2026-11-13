@@ -29,16 +29,19 @@ export function createAiOperations(db: PrismaClient, env: NodeJS.ProcessEnv = pr
     const saved = await db.userRequirement.upsert({ where: { id }, create: { id,
       sourceType: 'ai_anomaly', category: 'bug', verbatimQuote: JSON.stringify(payload),
       contextSummary: 'AI异常上报（不含学生信息或教师原话）', occurredAtTs: new Date(), priority: 'high' }, update: {} });
+    let summary = '异常已登记在平台；尚未配置外部上报地址，未附带姓名、电话或原话';
     if (env.AI_ANOMALY_WEBHOOK_URL) {
       try {
         const response = await push(env.AI_ANOMALY_WEBHOOK_URL, { method: 'POST', redirect: 'error',
           headers: { 'content-type': 'application/json', 'idempotency-key': id }, body: JSON.stringify({ id, ...payload }), signal: AbortSignal.timeout(5000) });
         if (!response.ok) throw new Error('WEBHOOK_FAILED');
+        summary = '异常已登记并推送至配置的地址，未附带姓名、电话或原话';
       } catch {
         await db.userRequirement.update({ where: { id }, data: { contextSummary: 'AI异常已登记；可选URL推送失败' } });
+        summary = '异常已登记在平台，但外部推送失败；未附带姓名、电话或原话';
       }
     }
-    return { reportId: saved.id, saved: true, summary: '异常已上报平台支持，未附带姓名、电话或原话' };
+    return { reportId: saved.id, saved: true, summary };
   }
   async function logCall(call: ModelCallLog) {
     const safe = safeCallLog(call);

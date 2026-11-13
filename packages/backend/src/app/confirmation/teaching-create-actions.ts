@@ -132,7 +132,7 @@ export function createTeachingCreateExecutors(tx: Prisma.TransactionClient, ciph
         module: value.kind === 'schedule' ? 'scheduling' : value.kind === 'memo' ? 'memos' : 'students', action: 'create', targetType: value.kind === 'student' ? 'Student' : referenceType,
         targetId: id, before: null, after: { ...value }, source: input.executionSource ?? 'agent-confirmed' });
       if (!audit.ok) return audit;
-      return ok({ summary: value.kind === 'schedule' ? value.recurrence === 'weekly' ? '每周重复课程已保存到课表，未扣课时' : '课程已保存到课表，未扣课时'
+      return ok({ summary: value.kind === 'schedule' ? value.recurrence === 'weekly' ? `每周重复课程已保存，首节 ${value.day} ${value.start}–${value.end}，未扣课时` : `课程已保存，${value.day} ${value.start}–${value.end}，未扣课时；如需每周重复，请告诉我`
         : value.kind === 'memo' ? '备忘已保存到待办' : `学生 ${value.name} 已保存`, references: [{ type: value.kind === 'student' ? 'Student' : referenceType, id }] });
     } };
   }

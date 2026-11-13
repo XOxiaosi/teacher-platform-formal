@@ -19,6 +19,23 @@ export async function resolveStudentCreation(tx: Prisma.TransactionClient, ciphe
         conversationId: input.conversationId, role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
       if (turn) original = decryptFieldValue(cipher, turn.content);
     }
+    // The assistant can ask the same clarification before the create tool is invoked.
+    // Bind the answer to the immediately preceding assistant question and teacher request.
+    if (original === input.source && typeof input.args.name === 'string' && !input.source.includes(input.args.name)) {
+      const current = await tx.conversationTurn.findFirst({ where: { id: input.sourceTurnId, teacherId: input.teacherId, conversationId: input.conversationId }, select: { seq: true } });
+      const question = current?.seq == null ? null : await tx.conversationTurn.findFirst({ where: { teacherId: input.teacherId, conversationId: input.conversationId,
+        role: 'assistant', seq: { lt: current.seq }, redactedAtTs: null, invalidatedAtTs: null }, orderBy: { seq: 'desc' } });
+      const before = question?.seq == null ? null : await tx.conversationTurn.findFirst({ where: { teacherId: input.teacherId, conversationId: input.conversationId,
+        role: 'user', seq: { lt: question.seq }, redactedAtTs: null, invalidatedAtTs: null }, orderBy: { seq: 'desc' } });
+      if (question && before) {
+        const intervening = await tx.conversationTurn.findFirst({ where: { teacherId: input.teacherId, conversationId: input.conversationId,
+          role: 'user', seq: { gt: question.seq!, lt: current!.seq! }, redactedAtTs: null, invalidatedAtTs: null }, select: { id: true } });
+        const message = decryptFieldValue(cipher, question.content);
+        const request = decryptFieldValue(cipher, before.content);
+        if (!intervening && message.includes(input.args.name) && /同一个|同一人|就是这位|更新原有档案|更新原档案/u.test(message) && /新学生|新建|另建|另外一位/u.test(message)
+          && request.includes(input.args.name)) original = request;
+      }
+    }
   }
   if (choice === 'cancel') return ok({ response: { saved: false, status: 'cancelled', summary: '已取消新增学生' } });
   if (typeof input.args.name !== 'string' || !original.includes(input.args.name)

@@ -61,7 +61,8 @@ export function registerOperationTools(registry: ToolRegistry, options: { getCli
   registry.register({ name: 'support.reportAnomaly', sideEffect: 'create', description: '教师要求“上报异常”时登记平台支持问题；只记请求编号和异常类型，不附带学生原文。与家长反馈无关。',
     parameters: { type: 'object', properties: {}, additionalProperties: false } }, async (_raw, context) => {
     if (context.teacherId !== options.teacherId) return err(notFound('会话不存在'));
-    try { return ok(await options.report({ teacherId: options.teacherId, requestId: options.requestId, kind: 'teacher_report' })); }
+    try { const reported = await options.report({ teacherId: options.teacherId, requestId: options.requestId, kind: 'teacher_report' });
+      return ok({ saved: reported.saved, summary: reported.summary }); }
     catch { return err(internalError('异常上报未能保存，请重试')); }
   });
 }
