@@ -1280,3 +1280,6 @@ root在无PG进程窗口正常生成binary Prisma Client，包含Student.ledgerR
 用户确认部署到 https://teachercoding.work/answer-book/。独立项目位于 D:/xiaosi/answer-art；Portainer 的 teacher-platform-public 增加 answer-book 服务、独立用量卷和固定内部地址 172.30.18.5，网页镜像增加专用反向代理路由。服务只读挂载既有 DeepSeek 密钥，问答不入库；限制每 IP 每分钟 5 次、全站每日 100 次（UTC 日界）、同时 3 次。该独立限制不并入教师平台原有 AI 预算服务。
 
 部署时自动分配的内部 IP 与 web 静态地址冲突，主站短暂 502；停止冲突服务、恢复 web 并改用固定地址后已恢复。最终 db、backend、web 健康，主站、physics-quiz 和答案之书 HTTP 200；公网真实问题“明天吃啥”返回成功，浏览器检查灰幕粒子揭晓正常。数据库和文件卷保留；用户手机语音识别与 Android 桌面小组件未验证，后者目前仅为网页预览。发布配置和回退基线留在独立项目 deploy 及 current-stack.yml，密钥未写入项目或日志。
+### ANSWER-BOOK-20261114：聆听与星空动效更新
+
+用户要求轻触进入波浪聆听、黑底彩色星空汇聚答案。独立服务镜像更新为 answer-book:20261114-stars-v2；原有限额、密钥挂载和用量卷保留。模拟语音识别检查开始、结束和文字提交，本机检查波浪显示；线上使用“明天吃啥”验证真实模型和黑底彩色粒子成字。主站及物理抢答页返回 200，db、backend、web 健康；手机真实麦克风识别仍待用户设备验证。
