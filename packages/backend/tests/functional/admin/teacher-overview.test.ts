@@ -232,7 +232,7 @@ describe('admin teachers: 详情（懒加载聚合）', () => {
       data: {
         teacherId,
         studentId: studentA.id,
-        amount: 5000,
+        amount: 5000, amountCents: 500000,
         lessonCount: 10,
         paidAtTs: new Date('2026-01-15T00:00:00.000Z'),
       },

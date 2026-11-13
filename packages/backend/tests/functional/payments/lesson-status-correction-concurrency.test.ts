@@ -56,7 +56,7 @@ async function createLesson(studentId: string, status: 'attended' | 'absent') {
 
 async function addLegacyPurchase(studentId: string, lessonCount = 1) {
   return prisma.payment.create({
-    data: { teacherId, studentId, amount: lessonCount * 200, lessonCount, paidAtTs: new Date('2026-10-01T00:00:00.000Z') },
+    data: { teacherId, studentId, amount: lessonCount * 200, amountCents: lessonCount * 20000, lessonCount, paidAtTs: new Date('2026-10-01T00:00:00.000Z') },
   });
 }
 

@@ -116,7 +116,7 @@ describe('API 核心教师工作流端到端', () => {
   it('拒绝跨 teacher 查询学生余额', async () => {
     const otherStudent = await prisma.student.create({ data: { teacherId: OTHER_TEACHER_ID, name: '其他老师学生', grade: '高一' } });
     await prisma.payment.create({
-      data: { teacherId: OTHER_TEACHER_ID, studentId: otherStudent.id, amount: 1200, lessonCount: 8, paidAtTs: new Date('2025-05-01') },
+      data: { teacherId: OTHER_TEACHER_ID, studentId: otherStudent.id, amount: 1200, amountCents: 120000, lessonCount: 8, paidAtTs: new Date('2025-05-01') },
     });
 
     const response = await api('GET', `/api/v1/students/${otherStudent.id}/balance`);

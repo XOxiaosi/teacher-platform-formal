@@ -1,3 +1,4 @@
+import { paymentAmountCents } from './payment-amount.js';
 import type { Payment, Prisma, PrismaClient } from '@prisma/client';
 import {
   err,
@@ -77,9 +78,9 @@ function validateStructure(input: UpdatePaymentOwnerInput) {
 function validateFields(changes: PaymentChanges) {
   if (
     hasOwn(changes, 'amount')
-    && (typeof changes.amount !== 'number' || !Number.isFinite(changes.amount) || changes.amount <= 0)
+    && paymentAmountCents(changes.amount) === undefined
   ) {
-    return err(validationError('amount 必须是有限正数', 'amount'));
+    return err(validationError('amount 必须是有效的正整数分', 'amount'));
   }
   if (
     hasOwn(changes, 'lessonCount')
@@ -124,7 +125,11 @@ function buildUpdateData(
   cipher: FieldCipher | undefined,
 ): Prisma.PaymentUpdateManyMutationInput {
   const data: Prisma.PaymentUpdateManyMutationInput = { updatedAtTs: updatedAt };
-  if (hasOwn(changes, 'amount')) data.amount = changes.amount;
+  if (hasOwn(changes, 'amount')) {
+    const cents = paymentAmountCents(changes.amount)!;
+    data.amountCents = cents;
+    data.amount = cents / 100;
+  }
   if (hasOwn(changes, 'lessonCount')) data.lessonCount = changes.lessonCount;
   if (hasOwn(changes, 'paidAt')) {
     data.paidAtTs = changes.paidAt;

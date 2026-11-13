@@ -1,3 +1,4 @@
+import type { ModelCallLog } from './ai-operations.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { isAdmittedTeachingCapability, isTeachingDirectCapability } from './teaching-capabilities.js';
@@ -30,6 +31,8 @@ export interface RealDshTeachingRuntimeOptions {
   apiKeyFile?: string;
   /** Model accepted by the configured DeepSeek endpoint. */
   model?: string;
+  baseUrl?: string;
+  onModelCall?: (call: ModelCallLog) => Promise<void>;
   /** Host script path; defaults to the repository's JSONL bridge. */
   hostScript?: string;
   /** Upper bound for one isolated host invocation. */
@@ -168,6 +171,7 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
     resume: input.sessionRef !== null,
     message: input.message,
     model: options.model ?? process.env.DEEPSEEK_MODEL ?? 'deepseek-flash',
+    baseUrl: options.baseUrl ?? process.env.AI_MODEL_BASE_URL ?? 'https://api.deepseek.com/v1',
     history: input.history.map((entry) => ({ role: entry.role, content: entry.content })),
     tools: definitions,
     sessionRoot,
@@ -183,7 +187,7 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
       // fixed upstream checkout. The bridge itself remains an absolute path in
       // the formal project, so no source or credential is copied into DSH.
       cwd: root,
-      env: createDshHostEnvironment({ runtimeRoot: root, sessionRoot, apiKey: key }),
+      env: createDshHostEnvironment({ runtimeRoot: root, sessionRoot, apiKey: key, baseUrl: request.baseUrl, model: request.model }),
       stdio: ['pipe', 'pipe', 'pipe'],
     }); } catch { resolveResult(hostFailure('AI 运行进程未能启动')); return; }
     let stderr = '';
@@ -260,6 +264,7 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
           child.kill('SIGTERM');
           return;
         }
+        await budget.recordTool(definition.name);
         const result = await input.tools.execute(definition.name, call.args);
         const response: DshHostToolResult = {
           type: 'tool_result', sessionId, executionId: input.executionId,
@@ -369,7 +374,7 @@ export function createRealDshTeachingRuntime(options: RealDshTeachingRuntimeOpti
         policy = { model, version: configured.version, maxInputTokens: configured.maxInputTokens, maxOutputTokens: configured.maxOutputTokens };
       } catch (failure) { return error('DSH_BUDGET_UNAVAILABLE', failure instanceof AiBudgetError ? failure.message : '教学 AI 额度暂时无法读取，已停止调用', false); }
       const budget = createDshBudgetBridge({ service: options.budget!, teacherId: input.teacherId, sessionId: sessionRef,
-        executionId: input.executionId, policy, metadata: {
+        executionId: input.executionId, requestId: input.requestId, onCall: options.onModelCall, policy, metadata: {
           taskId: input.taskId,
           executionId: input.executionId,
           channel: input.usageChannel ?? 'unclassified',

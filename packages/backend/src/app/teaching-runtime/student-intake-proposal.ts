@@ -12,9 +12,9 @@ export { STUDENT_INTAKE_ACTION, STUDENT_INTAKE_TOOL } from './student-intake-par
 export interface StudentIntakeProposalOptions { getClient: () => Promise<PrismaClient>; teacherId: string; conversationId: string; signer: ActionTokenSigner; cipher?: FieldCipher; intakeAuthorization?: StudentIntakeAuthorization; }
 export function registerStudentIntakeProposal(registry: ToolRegistry, options: StudentIntakeProposalOptions): void {
   registry.register({ name: STUDENT_INTAKE_TOOL, sideEffect: 'create',
-    description: '准备一次完整学生建档、缴费、每周课和历史出勤扣课的确认卡。只准备草稿；全部姓名年级及实际业务须由教师授权。新学生只用key引用，不编造studentId；缺日期先询问。确认后整批原子保存。',
+    description: '准备一次完整学生建档、缴费、每周课和历史出勤扣课的确认卡。只准备草稿；姓名及实际业务须由教师授权，年级可空。新学生只用key引用，不编造studentId；缺日期先询问。确认后整批原子保存。',
     parameters: { type: 'object', additionalProperties: false, required: ['students'], properties: {
-      students: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['key', 'name', 'grade'], properties: {
+      students: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['key', 'name'], properties: {
         key: { type: 'string', description: '本卡内唯一学生引用，用于周课和历史名单' }, name: { type: 'string' }, grade: { type: 'string' }, studentId: { type: 'string', description: '仅已查询并明确选择的现有学生真实ID；新学生省略' },
         unitPriceCents: { type: 'integer', minimum: 0, description: '教师明确给出的人民币每节单价，单位分；未明确时省略' },
         payment: { type: 'object', additionalProperties: false, required: ['paidAt', 'amount', 'units'], properties: { paidAt: { type: 'string', description: '教师给定付款日期，使用带时区ISO时间' }, amount: { type: 'number' }, units: { type: 'integer' } } },
@@ -29,7 +29,7 @@ export function registerStudentIntakeProposal(registry: ToolRegistry, options: S
         day: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, participants: { type: 'array', items: { type: 'string' } }, format: { type: 'string', enum: ['一对一', '小班'] }, location: { type: 'string' },
       } },
       historyFormat: { type: 'string', enum: ['一对一', '小班'], description: '教师明确的历史课程形式；一名学生也可明确小班。省略时按整个草稿名单默认：一人一对一、多人小班，不按各堂实际人数改变形式。' },
-      historySessions: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['day', 'start', 'end', 'attendances'], properties: {
+      historySessions: { type: 'array', maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['day', 'start', 'end', 'attendances'], properties: {
         day: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, attendances: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['studentKey', 'status'], properties: { studentKey: { type: 'string' }, status: { type: 'string', enum: ['attended', 'absent'] }, deductionUnits: { type: 'integer', description: '每堂默认出勤1次、缺勤0次；只列教师明确的实际成员' } } } },
       } } }, location: { type: 'string' }, note: { type: 'string' },
     } },

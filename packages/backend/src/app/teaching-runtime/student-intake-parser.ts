@@ -26,11 +26,11 @@ export function parseStudentIntake(raw: unknown, now: Date): Result<StudentIntak
   const students: IntakeStudent[] = [];
   for (const s of raw.students) {
     if (!plainIntake(s) || !keys(s, ['key', 'name', 'grade', 'studentId', 'unitPriceCents', 'payment']) || !text(s.key, 64)
-      || !/^[\p{L}\p{N}_-]+$/u.test(s.key) || !text(s.name, 80) || !text(s.grade, 40)
+      || !/^[\p{L}\p{N}_-]+$/u.test(s.key) || !text(s.name, 80) || s.grade !== undefined && (typeof s.grade !== 'string' || s.grade.length > 40)
       || s.studentId !== undefined && !text(s.studentId, 128)
       || s.unitPriceCents !== undefined && (typeof s.unitPriceCents !== 'number' || !validUnitPrice(s.unitPriceCents))) return invalidIntake('学生引用、姓名、年级或单价无效');
-    const name = s.name.trim(); const grade = s.grade.trim();
-    if (students.some(p => p.key === s.key || p.name === name && p.grade === grade
+    const name = s.name.trim(); const grade = typeof s.grade === 'string' ? s.grade.trim() : '';
+    if (students.some(p => p.key === s.key
       || s.studentId !== undefined && p.studentId === s.studentId)) return invalidIntake('学生引用或姓名年级重复，请先明确名单');
     const value: IntakeStudent = { key: s.key, name, grade, ...(s.studentId ? { studentId: String(s.studentId) } : {}),
       ...(s.unitPriceCents !== undefined ? { unitPriceCents: s.unitPriceCents as number } : {}) };
@@ -83,7 +83,7 @@ export function parseStudentIntake(raw: unknown, now: Date): Result<StudentIntak
   }
   let historySessions: SharedSession[] = [];
   if (raw.historySessions !== undefined) {
-    if (!Array.isArray(raw.historySessions) || !raw.historySessions.length) return invalidIntake('历史课程不得为空');
+    if (!Array.isArray(raw.historySessions)) return invalidIntake('历史课程格式无效');
     const transformed = [];
     for (const s of raw.historySessions) {
       if (!plainIntake(s) || !keys(s, ['day', 'start', 'end', 'attendances']) || !Array.isArray(s.attendances)) return invalidIntake('历史课程格式无效');
@@ -94,8 +94,10 @@ export function parseStudentIntake(raw: unknown, now: Date): Result<StudentIntak
       }
       transformed.push({ day: s.day, start: s.start, end: s.end, attendances });
     }
-    const parsed = parseSharedHistory({ sessions: transformed, location: raw.location, note: raw.note }, now); if (!parsed.ok) return parsed;
-    historySessions = parsed.value.sessions;
+    if (transformed.length) {
+      const parsed = parseSharedHistory({ sessions: transformed, location: raw.location, note: raw.note }, now); if (!parsed.ok) return parsed;
+      historySessions = parsed.value.sessions;
+    }
   }
   if (raw.historyFormat !== undefined && (raw.historyFormat !== '一对一' && raw.historyFormat !== '小班' || !historySessions.length)) return invalidIntake('历史课程形式必须为一对一或小班，并提供对应历史课程');
   if (raw.historyFormat === '一对一' && historySessions.some(s => s.attendances.length !== 1)) return invalidIntake('一对一历史课程每堂只能有一名实际成员');
@@ -112,7 +114,8 @@ export function validateStudentIntakeAuthorization(request: StudentIntakeRequest
     || !Array.isArray(grant.writes) || !grant.writes.every(w => typeof w === 'string') || !grant.writes.includes('students.create.prepare')) return invalidIntake('当前教师消息未授权复合建档');
   const identities = (students: Array<{ name: string; grade: string }>) => students.map(s => JSON.stringify([s.name.trim(), s.grade.trim()])).sort();
   if (JSON.stringify(identities(request.students)) !== JSON.stringify(identities(grant.students))) return invalidIntake('草稿学生名单或年级超出教师明确授权');
-  if (grant.students.some(s => s.studentId !== undefined && request.students.find(r => r.name === s.name && r.grade === s.grade)?.studentId !== s.studentId)) return invalidIntake('草稿学生与教师明确选择的档案不符');
+  if (grant.students.some(s => s.studentId !== undefined && request.students.find(r => r.name === s.name && r.grade === s.grade)?.studentId !== s.studentId)
+    || request.students.some(s => s.studentId !== undefined && grant.students.find(r => r.name === s.name && r.grade === s.grade)?.studentId !== s.studentId)) return invalidIntake('草稿学生与教师明确选择的档案不符');
   if (grant.students.some(s => request.students.find(r => r.name === s.name && r.grade === s.grade)?.unitPriceCents !== s.unitPriceCents)
     || request.students.some(s => s.unitPriceCents !== undefined && !grant.writes.includes('students.unitPrice.prepare'))
     || grant.writes.includes('students.unitPrice.prepare') !== request.students.some(s => s.unitPriceCents !== undefined)) return invalidIntake('草稿单价未由教师明确授权或与授权金额不符');

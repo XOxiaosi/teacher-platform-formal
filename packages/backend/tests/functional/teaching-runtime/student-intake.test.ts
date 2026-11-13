@@ -177,6 +177,7 @@ describe('one atomic student intake confirmation', () => {
       const token = signer.sign(pendingActionId); if (!token.ok) throw new Error('synthetic token');
       expect((await s.confirm().confirm({ teacherId: s.teacherId, pendingActionId, actionToken: token.value })).ok).toBe(true);
       priorStudentId = (await prisma.student.findFirstOrThrow({ where: { teacherId: s.teacherId, name: '乙' } })).id;
+      policy.intakeAuthorization!.students.find(student => student.name === '乙')!.studentId = priorStudentId;
     }
     const raw = { students: [
       { key: 'two', name: '乙', grade: '高一', ...(priorStudentId ? { studentId: priorStudentId } : {}), unitPriceCents: 26_000, payment: { paidAt: '2026-09-20T00:00:00+08:00', amount: 2600, units: 10 } },
@@ -275,7 +276,8 @@ describe('one atomic student intake confirmation', () => {
   });
 
   it('canonicalizes keys, ordering and discovered IDs for both pending and consumed intent replay', async () => {
-    const s = await setup(); const original = request(); const input = await s.preparedInput(original);
+    const authorization = structuredClone(grant);
+    const s = await setup(authorization); const original = request(); const input = await s.preparedInput(original);
     const renamed = { ...original, students: [...original.students].reverse().map(st => ({ ...st, key: st.name })),
       weeklySchedule: { ...original.weeklySchedule, participants: ['小吧', '小a'] },
       historySessions: original.historySessions.map(row => ({ ...row, attendances: [...row.attendances].reverse().map(a => ({ ...a, studentKey: a.studentKey === 'a' ? '小a' : '小吧' })) })) };
@@ -284,6 +286,8 @@ describe('one atomic student intake confirmation', () => {
     const students = await prisma.student.findMany({ where: { teacherId: s.teacherId } });
     const withIds = { ...renamed, students: renamed.students.map(st => ({ ...st, studentId: students.find(r => r.name === st.name)!.id })) };
     const before = await s.counts();
+    expect((await s.prepare(withIds)).ok).toBe(false);
+    for (const entry of authorization.students) entry.studentId = students.find(student => student.name === entry.name)!.id;
     expect(await s.prepare(withIds)).toMatchObject({ ok: true, value: { status: 'already_saved', saved: true, pendingActionId: input.pendingActionId } });
     expect(await s.counts()).toEqual(before); expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(1);
   });
@@ -305,7 +309,9 @@ describe('one atomic student intake confirmation', () => {
     const s = await setup(); const input = await s.preparedInput();
     await prisma.student.create({ data: { teacherId: s.teacherId, name: '小a', grade: '高二' } });
     expect((await s.confirm().confirm(input)).ok).toBe(false); expect((await s.counts()).slice(0, 7)).toEqual([1, 0, 0, 0, 0, 0, 0]);
-    const e = await setup(); const existing = await prisma.student.create({ data: { teacherId: e.teacherId, name: '小a', grade: '高二' } });
+    const authorization = structuredClone(grant);
+    const e = await setup(authorization); const existing = await prisma.student.create({ data: { teacherId: e.teacherId, name: '小a', grade: '高二' } });
+    authorization.students[0]!.studentId = existing.id;
     const req = request(); const selected = { ...req, students: req.students.map(st => st.key === 'a' ? { ...st, studentId: existing.id } : st) };
     const chosen = await e.preparedInput(selected);
     await createPaymentService({ getClient: async () => prisma, cipher }).createPayment({ teacherId: e.teacherId, studentId: existing.id, amount: 260, lessonCount: 1, paidAt: new Date('2020-01-01'), clientRequestId: randomUUID() });
@@ -382,12 +388,13 @@ describe('one atomic student intake confirmation', () => {
   });
 
   it('creates single-person history as one-to-one and reuses its completed attendance without a second deduction', async () => {
-    const authorization = { students: [{ name: '小a', grade: '高二' }], writes: ['students.create.prepare', 'payments.create.prepare', 'lessons.backfillGroupComplete.prepare'] };
+    const authorization: StudentIntakeAuthorization = { students: [{ name: '小a', grade: '高二' }], writes: ['students.create.prepare', 'payments.create.prepare', 'lessons.backfillGroupComplete.prepare'] };
     const s = await setup(authorization); const original = request();
     const raw = { students: [original.students[0]], historySessions: [original.historySessions[0]] };
     const first = await s.preparedInput(raw); expect((await s.confirm().confirm(first)).ok).toBe(true);
     const course = await prisma.schedule.findFirstOrThrow({ where: { teacherId: s.teacherId } }); expect(course.classFormat).toBe('one_to_one');
     const student = await prisma.student.findFirstOrThrow({ where: { teacherId: s.teacherId } });
+    authorization.students[0]!.studentId = student.id;
     const conversation = await createTeachingTaskService({ prisma, cipher, runtimeAvailability: 'test_only' }).createConversation({ teacherId: s.teacherId });
     if (!conversation.ok) throw new Error('conversation');
     const registry = createToolRegistry();
@@ -451,6 +458,16 @@ describe('intake parser and precise authorization', () => {
     expect(validateStudentIntakeAuthorization(parsed.value, { ...grant, students: [grant.students[0]!] }).ok).toBe(false);
     expect(studentIntakeIntent('t', 'c', parsed.value)).not.toBe(studentIntakeIntent('other', 'c', parsed.value));
   });
+  it('accepts future scheduling without invented historical sessions', () => {
+    expect(parseStudentIntake({ ...request(), historySessions: [] }, now).ok).toBe(true);
+  });
+  it('authorizes an explicit name-last schedule but not a negated or placeholder name', () => {
+    const policy = assessTeachingRequest('新增一个学生，每周日下午4-6，高三，林安');
+    expect(policy.intakeAuthorization).toMatchObject({ students: [{ name: '林安', grade: '高三' }], writes: expect.arrayContaining(['students.create.prepare', 'scheduling.prepare']) });
+    expect(assessTeachingRequest('不要新增一个学生，每周日下午4-6，高三，林安').intakeAuthorization).toBeUndefined();
+    expect(assessTeachingRequest('新增一个学生，每周日下午4-6，高三，某某').intakeAuthorization).toBeUndefined();
+    expect(assessTeachingRequest('新增一个学生，周日下午4-6，高三，林安').intakeAuthorization).toBeUndefined();
+  });
   it.each([
     (r: ReturnType<typeof request>) => ({ ...r, teacherId: 'forged' }),
     (r: ReturnType<typeof request>) => ({ ...r, authorization: grant }),
@@ -458,7 +475,6 @@ describe('intake parser and precise authorization', () => {
     (r: ReturnType<typeof request>) => ({ ...r, students: r.students.map(s => ({ ...s, payment: { ...s.payment, units: -1 } })) }),
     (r: ReturnType<typeof request>) => ({ ...r, students: r.students.map(s => ({ ...s, payment: { ...s.payment, paidAt: '2020-02-30T00:00:00Z' } })) }),
     (r: ReturnType<typeof request>) => ({ ...r, weeklySchedule: { ...r.weeklySchedule, participants: ['foreign-key'] } }),
-    (r: ReturnType<typeof request>) => ({ ...r, historySessions: [] }),
     (r: ReturnType<typeof request>) => ({ ...r, historyFormat: '一对一' }),
     (r: ReturnType<typeof request>) => ({ ...r, historyFormat: '其他' }),
     (r: ReturnType<typeof request>) => ({ ...r, historySessions: [r.historySessions[0], r.historySessions[0]] }),

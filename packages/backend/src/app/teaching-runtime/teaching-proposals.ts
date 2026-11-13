@@ -34,21 +34,6 @@ interface Options {
   confirmedIntent?: { toolName: string; args: Record<string, unknown> };
 }
 
-function confirmedIntakeAuthorization(options: Options): TeachingRequestPolicy['intakeAuthorization'] {
-  if (options.confirmedIntent?.toolName !== 'students.intake.prepare') return options.intakeAuthorization;
-  const args = options.confirmedIntent.args;
-  const students = Array.isArray(args.students) ? args.students : [];
-  const writes = ['students.create.prepare'];
-  if (students.some(s => s && typeof s === 'object' && s.payment !== undefined)) writes.push('payments.create.prepare');
-  if (args.weeklySchedule !== undefined || args.weeklySchedules !== undefined || args.onceSchedule !== undefined) writes.push('scheduling.prepare');
-  if (Array.isArray(args.historySessions) && args.historySessions.length) writes.push('lessons.backfillGroupComplete.prepare');
-  if (students.some(s => s && typeof s === 'object' && s.unitPriceCents !== undefined)) writes.push('students.unitPrice.prepare');
-  return { students: students.filter(s => s && typeof s === 'object' && typeof s.name === 'string' && typeof s.grade === 'string')
-    .map(s => ({ name: s.name as string, grade: s.grade as string,
-      ...(typeof s.studentId === 'string' ? { studentId: s.studentId } : {}),
-      ...(typeof s.unitPriceCents === 'number' ? { unitPriceCents: s.unitPriceCents } : {}) })), writes };
-}
-
 function createConversationPendingActions(db: PrismaClient, options: Options) {
   return createPendingActionService({ prisma: db, cipher: options.cipher, actionTokenSigner: options.signer,
     conversationOwner: { async getOwnedConversation(input) {
@@ -65,7 +50,7 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
   const { teacherId, conversationId } = options;
   registerHistoricalCompletionProposal(registry, options);
   registerSharedHistoricalCompletionProposal(registry, options);
-  const intakeAuthorization = confirmedIntakeAuthorization(options);
+  const intakeAuthorization = options.intakeAuthorization;
   if (intakeAuthorization || options.deferIntent || options.confirmedIntent) registerStudentIntakeProposal(registry, { ...options, intakeAuthorization });
   registerHistoricalMemberZeroProposal(registry, options);
   registerLessonActionProposals(registry, options);
@@ -203,18 +188,18 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
     const schedule = action === 'scheduling.create';
     const student = action === 'students.create';
     registry.register({ name: student ? 'students.create.prepare' : schedule ? 'scheduling.prepare' : 'memos.prepare', sideEffect: 'create',
-      description: student ? '准备新建学生档案的确认卡，确认前不保存；先查询并核对是否已有同名学生'
+      description: student ? '新增学生只需姓名，年级可空；同名先问同一个人／新学生／取消，明确后直接保存'
         : schedule ? '准备单次或每周重复课程的一张确认卡，不保存课程、不扣课。按已知名单和时间直接准备；地点可待补，形式按人数推定，每周未指定起始日期时按北京时间建议最近未开始的一次；教师确认后保存' : '保存教师待办、提醒或独立备忘，正文自由，未给提醒时间可省略；学生档案下的教学内容或个人备注另有学生记录工具可选，不创建课程或扣课，教师确认后保存',
       parameters: { type: 'object', additionalProperties: false,
-        properties: student ? { name: { type: 'string' }, grade: { type: 'string' }, source: { type: 'string' }, stageGoal: { type: 'string' } }
+        properties: student ? { name: { type: 'string' }, grade: { type: 'string' }, source: { type: 'string' }, stageGoal: { type: 'string' }, namesakeDecision: { type: 'string', enum: ['new'], description: '仅教师明确选择新学生后填写' } }
           : schedule ? {
-          day: { type: 'string', description: '北京时间 YYYY-MM-DD；单次必填，每周可省略由可信时钟计算最近一次' }, start: { type: 'string', description: 'HH:mm' }, end: { type: 'string', description: 'HH:mm' },
+          day: { type: 'string', description: '北京时间 YYYY-MM-DD；单次必填，每周可省略由可信时钟计算最近一次' }, start: { type: 'string', description: 'HH:mm' }, end: { type: 'string', description: 'HH:mm；未说结束时间按产品默认2小时计算，并在回执说明' },
           location: { type: 'string', description: '未提供可省略，显示待补充，不阻塞排课' }, participants: { type: 'array', description: '本教师的学生 ID 数组，必须先调用 students.list/get 获取 id，不能传姓名或编造编号', items: { type: 'string' } }, format: { type: 'string', enum: ['一对一', '小班'], description: '教师明确形式时保留；小班可暂时只有一人。未明确时，一人默认一对一，多人默认小班' },
           recurrence: { type: 'string', enum: ['once', 'weekly'] },
           weekdays: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 }, description: '每周的星期，周一1至周日7；未传时从明确day推定' },
           endDate: { type: 'string', description: '每周重复的可选结束日期 YYYY-MM-DD；未提供不要追问或编造' }, note: { type: 'string' },
         } : { title: { type: 'string' }, content: { type: 'string' }, dueAt: { type: 'string', description: '带时区的明确时间，未明确时不要编造' } },
-        required: student ? ['name', 'grade'] : schedule ? ['start', 'end', 'participants', 'recurrence'] : ['title', 'content'],
+        required: student ? ['name'] : schedule ? ['start', 'participants', 'recurrence'] : ['title', 'content'],
       },
     }, async (args, context) => {
       if (context.teacherId !== teacherId) return err(notFound('会话不存在'));
@@ -243,8 +228,8 @@ export function registerTeachingProposals(registry: ToolRegistry, options: Optio
     // the successful command itself created that student. New proposals still
     // require duplicate checking, and confirmation rechecks atomically.
     if (parsed.value.kind === 'student' && reusable?.status !== 'consumed') {
-      const duplicate = await db.student.findFirst({ where: { teacherId, name: parsed.value.name, grade: parsed.value.grade }, select: { id: true } });
-      if (duplicate) return err(notFound('已有同名同年级学生，请先查看并核对现有档案'));
+      const duplicate = await db.student.findFirst({ where: { teacherId, name: parsed.value.name }, select: { id: true } });
+      if (duplicate && parsed.value.namesakeDecision !== 'new') return err(notFound('已有同名学生：是同一个人、新学生，还是取消？'));
     }
     const toolCallId = reusable?.toolCallId ?? `${candidateKey}:${previous.length}`;
     const value = parsed.value;

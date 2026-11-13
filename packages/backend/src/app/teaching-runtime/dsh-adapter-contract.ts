@@ -72,6 +72,7 @@ export interface DshHostRunRequest {
   resume: boolean;
   message: string;
   model: string;
+  baseUrl?: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   tools: ToolDefinition[];
   budget: DshHostBudgetPolicy;
@@ -108,7 +109,7 @@ export interface DshHostBudgetCall {
   sessionId: string;
   executionId: string;
   callId: number;
-  usage?: { promptTokens: number; completionTokens: number } | null;
+  usage?: { promptTokens: number; completionTokens: number; cacheHitTokens?: number } | null;
 }
 export interface DshHostBudgetResult {
   type: 'budget_result'; phase: 'reserve' | 'settle'; sessionId: string; executionId: string; callId: number;

@@ -1,0 +1,13 @@
+// Content-free per-provider-call usage log; null counters mean unknown usage.
+model AiModelCall {
+  id String @id
+  requestId String
+  teacherHash String
+  round Int
+  inputTokens Int?
+  cacheHitTokens Int?
+  outputTokens Int?
+  toolNames Json
+  createdAtTs DateTime @default(now()) @db.Timestamptz(3)
+  @@index([requestId, teacherHash])
+}

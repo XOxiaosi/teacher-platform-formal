@@ -45,8 +45,8 @@ before(async () => {
     `INSERT INTO "Student" ("id","teacherId","name","grade","currentStatus","createdAtTs","updatedAtTs")
        VALUES ('stu_1','${TEACHER_ID}','Export A','grade-1','active',now(),now()),
               ('stu_2','${TEACHER_ID}','Export B','grade-2','active',now(),now())`,
-    `INSERT INTO "Payment" ("id","teacherId","studentId","amount","lessonCount","paidAtTs","createdAtTs","updatedAtTs")
-       VALUES ('pay_1','${TEACHER_ID}','stu_1',100,10,'2026-01-01T00:00:00.000Z',now(),now())`,
+    `INSERT INTO "Payment" ("id","teacherId","studentId","amount","amountCents","lessonCount","paidAtTs","createdAtTs","updatedAtTs")
+       VALUES ('pay_1','${TEACHER_ID}','stu_1',100,10000,10,'2026-01-01T00:00:00.000Z',now(),now())`,
     `INSERT INTO "Schedule" ("id","teacherId","title","type","scheduledStartTs","scheduledEndTs","createdAtTs","updatedAtTs")
        VALUES ('sch_1','${TEACHER_ID}','lesson-prep','lesson','2026-01-01T00:00:00.000Z','2026-01-01T01:00:00.000Z',now(),now())`,
     // P12 t4：媒体证据链元数据行（MediaAsset，教师库表）
@@ -106,8 +106,9 @@ test('parseArgs：三种身份互斥，缺一或多一均报错', () => {
   assert.throws(() => parseArgs(['--bogus']), /未知参数/);
 });
 
-test('BUSINESS_TABLES：58 个业务表固定清单（教师库 48 + 共享库 10）', () => {
-  assert.equal(BUSINESS_TABLES.length, 58);
+test('BUSINESS_TABLES：59 个业务表固定清单（含写入回执）', () => {
+  assert.equal(BUSINESS_TABLES.length, 59);
+  assert.ok(BUSINESS_TABLES.includes('AiWriteReceipt'));
   assert.ok(BUSINESS_TABLES.includes('Student'));
   assert.ok(BUSINESS_TABLES.includes('FeedbackEvidence'));
   // P12 t4：P8+ 新增表全部纳入
@@ -218,9 +219,9 @@ test('end-to-end：--teacher-id 导出 → account.json 无 passwordHash + manif
   assert.equal(account.email, TEACHER_EMAIL);
   assert.equal('passwordHash' in account, false);
 
-  // manifest：58 表 + 行数正确 + sha256 存在 + 来源库标注
+  // manifest：59 表 + 行数正确 + sha256 存在 + 来源库标注
   const manifest = JSON.parse(await readFile(join(outDir, 'manifest.json'), 'utf8'));
-  assert.equal(manifest.tables.length, 58);
+  assert.equal(manifest.tables.length, BUSINESS_TABLES.length);
   assert.equal(manifest.teacherId, TEACHER_ID);
   const studentEntry = manifest.tables.find((t) => t.table === 'Student');
   assert.equal(studentEntry.rows, 2);
@@ -256,7 +257,7 @@ test('end-to-end：--teacher-id 导出 → account.json 无 passwordHash + manif
   assert.equal(identityJsonl.trim().split('\n').length, 1);
   assert.equal(JSON.parse(identityJsonl.trim()).externalUserId, 'wxid_export_test');
   const files = await readdir(join(outDir, 'tables'));
-  assert.equal(files.length, 58);
+  assert.equal(files.length, BUSINESS_TABLES.length);
 
   // P13 t2：媒体文件本体——manifest.media 条目 {path,sha256,sizeBytes} + 副本逐字节一致 + 源未删
   assert.equal(manifest.media.length, 1);
@@ -333,9 +334,9 @@ test('P14 t5 e2e：--zip 输出单包（manifest+account+tables+media）→ 解�
     `Expand-Archive -Path '${zipPath}' -DestinationPath '${unzipDir}' -Force`,
   ], { stdio: 'pipe' });
 
-  // 结构：manifest.json / account.json / tables/*.jsonl（58）/ media/*
+  // 结构：manifest.json / account.json / tables/*.jsonl（59）/ media/*
   const manifest = JSON.parse(await readFile(join(unzipDir, 'manifest.json'), 'utf8'));
-  assert.equal(manifest.tables.length, 58);
+  assert.equal(manifest.tables.length, BUSINESS_TABLES.length);
   assert.equal(manifest.media.length, 1);
   assert.deepEqual(manifest.media[0], {
     path: mediaKey,
@@ -346,7 +347,7 @@ test('P14 t5 e2e：--zip 输出单包（manifest+account+tables+media）→ 解�
   assert.equal(account.email, TEACHER_EMAIL);
   assert.equal('passwordHash' in account, false);
   const unzipTables = await readdir(join(unzipDir, 'tables'));
-  assert.equal(unzipTables.length, 58);
+  assert.equal(unzipTables.length, BUSINESS_TABLES.length);
   const studentLines = await readFile(join(unzipDir, 'tables', 'student.jsonl'), 'utf8');
   assert.equal(studentLines.trim().split('\n').length, 2);
 

@@ -32,7 +32,7 @@ describe('review reproducer: explicit deduction survives attendance correction r
       scheduledStartTs: new Date('2032-02-03T04:00:00Z'), scheduledEndTs: new Date('2032-02-03T05:00:00Z'), status: 'planned',
       participants: { create: [{ teacherId, studentId: student.id }] },
     } });
-    await prisma.payment.create({ data: { teacherId, studentId: student.id, amount: 10000, lessonCount: 10, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
+    await prisma.payment.create({ data: { teacherId, studentId: student.id, amount: 10000, amountCents: 1000000, lessonCount: 10, paidAtTs: new Date('2032-02-01T00:00:00Z') } });
 
     const completion = await createLessonCompletionUseCase({ getClient: async () => prisma, cipher }).completeLesson({
       teacherId, scheduleId: schedule.id,

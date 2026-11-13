@@ -1,3 +1,5 @@
+import type { ToolRegistry } from '../../shared/tool-registry/types.js';
+import { workspaceReceiptRegistry } from './workspace-receipts.js';
 import type { PrismaClient } from '@prisma/client';
 import { err, validationError } from '@teacher-platform/contracts';
 import { createToolRegistry } from '../../shared/tool-registry/tool-registry.js';
@@ -22,8 +24,11 @@ import { registerTeachingContentTools } from '../../features/teaching-content/in
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import type { Prisma } from '@prisma/client';
 import type { ContentServiceOptions } from '../../features/teaching-content/types.js';
+import { registerLessonLedgerTools } from './lesson-ledger-tools.js';
+import { registerDebtTool } from './debt-tool.js';
 
 export interface CreateTeachingRegistryOptions {
+  reversibleWrites?: boolean;
   contentAccess?: Pick<ContentServiceOptions, 'registryClient' | 'getOwnerClient'>;
   cipher?: FieldCipher;
   requestScope?: string;
@@ -38,8 +43,13 @@ function isFeedbackStatus(value: unknown): value is FeedbackStatus {
 
 /** Independently assembled teaching registry. It contains teacher-scoped reads;
  * every business write is exposed separately through confirmation proposals. */
-export function createTeachingRegistry(getClient: () => Promise<PrismaClient>, options: CreateTeachingRegistryOptions = {}) {
-  const registry = createToolRegistry();
+export function createTeachingRegistry(getClient: () => Promise<PrismaClient>, options: CreateTeachingRegistryOptions = {}): ToolRegistry {
+  const base = createToolRegistry();
+  const registry: ToolRegistry = options.cipher && options.writeGuard && options.reversibleWrites !== false
+    ? workspaceReceiptRegistry(base, { getClient, cipher: options.cipher, writeGuard: options.writeGuard, requestScope: options.requestScope,
+      nested: client => createTeachingRegistry(async () => client, { ...options, reversibleWrites: false }) }) : base;
+  if (options.cipher && options.writeGuard && options.requestScope) registerLessonLedgerTools(registry, getClient, options.cipher, options.requestScope);
+  if (options.cipher && options.writeGuard) registerDebtTool(registry, getClient, options.cipher);
   registerFeedbackV2Tools(registry, { getClient, cipher: options.cipher, requestScope: options.requestScope, writeGuard: options.writeGuard });
   registerTeachingContentTools(registry, { getClient, ...options.contentAccess, cipher: options.cipher, requestScope: options.requestScope, writeGuard: options.writeGuard });
   if (options.memoryScope) registerConversationMemoryTool(registry, getClient, options.memoryScope);

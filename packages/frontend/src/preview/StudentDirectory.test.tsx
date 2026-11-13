@@ -4,18 +4,25 @@ import type { PreviewActions } from './PreviewApp';
 import { createDemoData } from './data';
 import { StudentDirectory } from './StudentDirectory';
 
-function setup() {
+function setup(emptyGrade = false) {
   const data = createDemoData();
   data.students[0] = { ...data.students[0], currentStatus: 'active', stageGoal: '函数基础', unitPriceCents: 0 };
   data.students[1] = { ...data.students[1], balance: -2, currentStatus: 'active', unitPriceCents: 55000 };
   data.students[2] = { ...data.students[2], balance: 0, currentStatus: 'paused' };
   data.students[3] = { ...data.students[3], balance: 0, currentStatus: 'finished' };
+  if (emptyGrade) data.students[0].grade = '';
   const actions: PreviewActions = { data, setData: vi.fn(), open: vi.fn(), close: vi.fn(), toast: vi.fn(), complete: vi.fn(), saveSchedule: vi.fn(), cancelSchedule: vi.fn(), saveRule: vi.fn(), replaceRuleFrom: vi.fn(), setRuleEnabled: vi.fn(), addPayment: vi.fn() };
   const onCreate = vi.fn(), onEdit = vi.fn(), onPayment = vi.fn();
   render(<StudentDirectory actions={actions} onCreate={onCreate} onEdit={onEdit} onPayment={onPayment} />);
   return { actions, onCreate, onEdit, onPayment };
 }
 describe('student directory', () => {
+  it('displays and filters a missing grade without blank options or sorting errors', () => {
+    setup(true);
+    expect(within(screen.getByRole('row', { name: /李雨桐/ })).getByText('年级待补全')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('年级'), { target: { value: '年级待补全' } });
+    expect(screen.getByRole('status')).toHaveTextContent('显示 1 / 4');
+  });
   it('filters real renewal balances without mixing paused or finished students', () => {
     setup();
     fireEvent.click(screen.getByRole('button', { name: '待续费 1' }));

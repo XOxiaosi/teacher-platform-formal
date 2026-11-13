@@ -51,6 +51,10 @@ const C31_TIME_FIELDS = [
 ] as const satisfies readonly D47AuditTimeFieldEvidence[];
 
 export const D47_AUDIT_TIME_FIELD_MATRIX = [
+  { key: 'AiModelCall.createdAtTs', semantics: 'INSTANT', currentSource: 'DDL_DEFAULT_PENDING_QUERY_EVIDENCE', newWriteRisk: 'MEDIUM', migrationRisk: 'LOW' },
+  { key: 'AiWriteReceipt.createdAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
+  { key: 'AiWriteReceipt.undoneAtTs', semantics: 'INSTANT', currentSource: 'TRUSTED_DB', newWriteRisk: 'LOW', migrationRisk: 'LOW' },
+  { key: 'LessonLedgerEntry.occurredAtTs', semantics: 'INSTANT', currentSource: 'INPUT', newWriteRisk: 'MEDIUM', migrationRisk: 'LOW' },
   ...C31_TIME_FIELDS.map(entry => ({ key: entry.key, semantics: 'INSTANT' as const,
     currentSource: entry.source, newWriteRisk: 'LOW' as const, migrationRisk: 'LOW' as const })),
   ...A04_TIME_FIELDS.map(entry => ({ key: entry.key, semantics: 'INSTANT' as const,

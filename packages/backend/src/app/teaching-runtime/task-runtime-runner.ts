@@ -1,3 +1,6 @@
+import { createAiOperations } from './ai-operations.js';
+import { avoidUnsupportedDebtSettlement } from './debt-reply-safety.js';
+import { registerOperationTools } from './operation-tools.js';
 import { deferredIntentRegistry } from './deferred-intent.js';
 import { workspaceWriteGuard } from './workspace-write-guard.js';
 import { registerTeachingProposals } from './teaching-proposals.js';
@@ -5,21 +8,11 @@ import type { ActionTokenSigner } from '../../features/pending-action/index.js';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
-import {
-  decryptFieldValue,
-  decryptJsonFieldValue,
-  encryptJsonFieldValue,
-  type FieldCipher,
-} from '../../shared/field-encryption/index.js';
+import { decryptFieldValue, decryptJsonFieldValue, encryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import type { TeachingTaskLease, TeachingTaskService } from '../../features/teaching-tasks/types.js';
 import { createTeachingQueryTools, type TeachingQueryTools } from './teaching-query-tools.js';
 import { createTeachingRegistry } from './create-teaching-registry.js';
-import {
-  toTaskRuntimeAvailability,
-  type TeachingRuntimeCheckpoint,
-  type TeachingRuntimeDriver,
-  type TeachingRuntimeError,
-} from './runtime-driver.js';
+import { toTaskRuntimeAvailability, type TeachingRuntimeCheckpoint, type TeachingRuntimeDriver, type TeachingRuntimeError } from './runtime-driver.js';
 import { sourceRefsFromQuery } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { createTeacherPreferencesService } from '../../features/teacher-preferences/teacher-preferences-service.js';
 import { classifyTeachingFunction, resolveTeachingUsageChannel } from '../../features/usage-reporting/usage-metadata.js';
@@ -142,6 +135,7 @@ function validCheckpoint(
  * Prisma, credentials, arbitrary DSH plugins, or another task's conversation.
  */
 export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunnerOptions): TeachingTaskRuntimeRunner {
+  const operations = createAiOperations(options.prisma);
   const getClient = options.getClient ?? (async () => options.prisma);
   const heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
   const scheduler = options.scheduler ?? { setTimeout, clearTimeout };
@@ -153,6 +147,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
     error: TeachingRuntimeError,
   ): Promise<Result<RunValue, CommonError>> {
     try {
+      await operations.report({ teacherId: claimed.lease.teacherId, requestId: claimed.executionId, kind: /timeout|超时/iu.test(error.message) ? 'timeout' : 'runtime_failed' }).catch(() => undefined);
       const finished = await options.tasks.finish({
         ...claimed.lease,
         executionId: claimed.executionId,
@@ -169,10 +164,12 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
     base: TeachingQueryTools,
     claimed: ClaimedExecution,
   ): TeachingQueryTools {
+    let readEpoch = 0;
     return {
       definitions: base.definitions,
       async execute(name, args) {
-        const fingerprint = hash({ name, args });
+        const read = base.definitions.find(tool => tool.name === name)?.sideEffect === 'read';
+        const fingerprint = hash({ name, args, ...(read && readEpoch > 0 ? { readEpoch } : {}) });
         // Fresh teaching facts are scoped to one execution. A process retry
         // within that execution reuses the receipt; a later user message gets
         // a new execution and must query the current source of truth again.
@@ -186,13 +183,14 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           sourceRefs: [],
         });
         if (!prepared.ok) return err(prepared.error);
-        if (prepared.value.status === 'succeeded') return ok(prepared.value.result);
+        if (prepared.value.status === 'succeeded') { if (!read) readEpoch++; return ok(prepared.value.result); }
         if (prepared.value.status !== 'running') {
           return err(internalError('查询步骤不能在当前租约内执行'));
         }
         let committed: Record<string, unknown> | null = null;
         try {
           const result = await base.execute(name, args);
+          if (result.ok && !read) readEpoch++;
           if (!result.ok) {
             const failed = await options.tasks.failStep({
               ...claimed.lease,
@@ -371,6 +369,10 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         if (options.actionTokenSigner) registerTeachingProposals(executionRegistry, { getClient, teacherId: input.teacherId,
           conversationId: snapshot.conversationId, signer: options.actionTokenSigner, cipher: options.cipher,
           taskId: snapshot.id, executionId: execution.id, deferIntent: true });
+        registerOperationTools(registry, { getClient, cipher: options.cipher, teacherId: input.teacherId,
+          conversationId: snapshot.conversationId, requestId: userTurn.id, report: operations.report,
+          writeGuard: workspaceWriteGuard({ teacherId: input.teacherId, conversationId: snapshot.conversationId,
+            taskId: snapshot.id, executionId: execution.id, leaseToken: claimed.lease.leaseToken, leaseEpoch: claimed.lease.leaseEpoch }, options.sourceAccess) });
         const preferences = await createTeacherPreferencesService({ getClient, cipher: options.cipher }).get(input.teacherId);
         if (!preferences.ok) return failed(runtimeFailure('教学偏好暂时无法读取，请稍后重试', true));
         if (monitor.lost) return failed(runtimeFailure('教学任务租约已丢失，拒绝启动运行器', false));
@@ -380,8 +382,10 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         const preparedIds = new Set<string>();
         const directResults = new Map<string, string>();
         let hadToolError = false;
+        let correctionNeedsTeacherCount = false;
         let savedStepSyncFailed = false;
         const finishSavedPartial = async (error: TeachingRuntimeError): Promise<Result<RunValue, CommonError>> => {
+          await operations.report({ teacherId: input.teacherId, requestId: userTurn.id, kind: /timeout|超时/iu.test(error.message) ? 'timeout' : 'runtime_failed' }).catch(() => undefined);
           if (!directResults.size) return finishFailure(claimed, error);
           const partial = await options.tasks.finish({ ...claimed.lease, executionId: claimed.executionId, status: 'partial',
             reply: [...directResults.values(), `以上内容已保存；后续操作未完成：${error.message}`].join('\n'), error: asTaskError(error) });
@@ -394,6 +398,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           taskId: snapshot.id,
           executionId: execution.id,
           message,
+          requestId: userTurn.id,
           usageChannel,
           functionCategory,
           teacherPreferences: preferences.value,
@@ -404,8 +409,22 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           tools: { definitions: recordIntent ? taskTools.definitions.filter(tool => recordTools.has(tool.name)) : taskTools.definitions,
             async execute(name, args) {
             if (recordIntent && !recordTools.has(name)) return err(validationError('本次只整理所选学生的教学记录', 'tool'));
+            if (correctionNeedsTeacherCount && name !== 'support.reportAnomaly'
+              && !taskTools.definitions.some(tool => tool.name === name && tool.sideEffect === 'read'))
+              return err(validationError('原扣课次数未确定，本轮不能继续写入；请先向老师询问本次扣几节', 'deductionUnits'));
+            if (name === 'writes.undo' && !explicitUndoRequest(message)) return err(validationError('请先明确说明要撤回哪项操作', 'tool'));
+            if (['lessons.statusCorrection.prepare', 'lessons.correctAttendance'].includes(name) && !correctionDeductionMatchesMessage(message, args)) {
+              correctionNeedsTeacherCount = true;
+              return err(validationError('扣课次数无法从本轮指令核对，请向老师确认；如历史记录可确定，请省略扣课次数字段', 'deductionUnits'));
+            }
             const result = await taskTools.execute(name, args);
-            if (!result.ok) hadToolError = true;
+            if (!result.ok) {
+              if (['lessons.statusCorrection.prepare', 'lessons.correctAttendance'].includes(name)
+                && result.error.field === 'deductionUnits') correctionNeedsTeacherCount = true;
+              hadToolError = true;
+              await operations.report({ teacherId: input.teacherId, requestId: userTurn.id,
+                kind: result.error.code === 'NOT_FOUND' || /authorization|teacher|permission/iu.test(result.error.field ?? '') ? 'access_denied' : 'write_failed', toolName: name }).catch(() => undefined);
+            }
             if (result.ok && result.value && typeof result.value === 'object'
               && 'executionSource' in result.value && result.value.executionSource === 'agent-autosave'
               && 'saved' in result.value && result.value.saved === true
@@ -428,6 +447,13 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         if (!output.ok) {
           return finishSavedPartial(output.error);
         }
+        if (correctionNeedsTeacherCount && directResults.size === 0 && preparedIds.size === 0) {
+          output.value.status = 'waiting_input';
+          output.value.reply = '无法从历史记录确定这节课应扣几次。本次更正尚未保存，请告诉我需要扣几节。';
+        }
+        const singleUndoPartial = output.value.status === 'waiting_input' && hadToolError
+          && directResults.size === 1 && directResults.has('writes.undo') && preparedIds.size === 0
+          && singleLatestUndoRequest(message);
         if (preparedIds.size && ['succeeded', 'waiting_input'].includes(output.value.status)) {
           // The real persisted intent determines the write state, never an AI
           // sentence such as "already saved". Reads do not enter this branch.
@@ -445,10 +471,12 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
               : '本次意图状态已变化，请查看确认卡与执行回执。';
           }
         }
+        output.value.reply = avoidUnsupportedDebtSettlement(output.value.reply);
         if (directResults.size) {
           const saved = [...directResults.values()].join('\n');
-          output.value.reply = !preparedIds.size && !hadToolError && output.value.status === 'succeeded' ? saved
-            : [saved, output.value.reply].join('\n');
+          output.value.reply = singleUndoPartial ? `${saved}\n撤回已完成，后续查询有步骤失败；如需进一步查询请重试。`
+            : !preparedIds.size && !hadToolError && output.value.status === 'succeeded' ? saved
+              : [saved, output.value.reply].join('\n');
         }
         const outputCheckpoint = validCheckpoint(
           output.value.checkpoint,
@@ -465,13 +493,16 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         }
         const persisted = await persistCheckpoint(claimed, output.value);
         if (!persisted.ok) return finishSavedPartial({ ...persisted.error, retryable: true });
-        const finishStatus = savedStepSyncFailed ? 'partial' : output.value.status;
+        const partialToolFailure = hadToolError && output.value.status === 'succeeded';
+        const finishStatus = savedStepSyncFailed || partialToolFailure || singleUndoPartial ? 'partial' : output.value.status;
         const finished = await options.tasks.finish({
           ...claimed.lease,
           executionId: claimed.executionId,
           status: finishStatus,
-          reply: savedStepSyncFailed ? `${output.value.reply}\n上述内容已保存，结果显示同步未完成，可查看相关资料。` : output.value.reply,
-          ...(savedStepSyncFailed ? { error: { code: 'SAVED_RESULT_SYNC_FAILED', message: '业务已保存，结果显示同步未完成', retryable: true } } : {}),
+          reply: savedStepSyncFailed ? `${output.value.reply}\n上述内容已保存，结果显示同步未完成，可查看相关资料。`
+            : partialToolFailure ? `${output.value.reply}\n部分步骤未完成，请核对已保存结果后再继续。` : output.value.reply,
+          ...(savedStepSyncFailed ? { error: { code: 'SAVED_RESULT_SYNC_FAILED', message: '业务已保存，结果显示同步未完成', retryable: true } }
+            : partialToolFailure ? { error: { code: 'TOOL_STEP_FAILED', message: '部分步骤未完成，请核对已保存结果后再继续', retryable: true } } : {}),
         });
         return finished.ok
           ? ok({ status: finishStatus, executionId: claimed.executionId })
@@ -484,4 +515,29 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
       }
     },
   };
+}
+
+/** Undo is an independent business write, never an automatic repair step. */
+export function explicitUndoRequest(message: string): boolean {
+  const text = message.trim();
+  if (/(?:不要|不必|无需|别|不能|禁止|不允许).{0,8}(?:撤回|撤销|撤消|撤掉|回滚|回退|还原|undo)/iu.test(text)) return false;
+  return /撤回|撤销|撤消|撤掉|回滚|回退|还原|undo|恢复.{0,8}(?:原状|原来|之前|上次)|取消.{0,8}(?:刚才|上次|之前)/iu.test(text);
+}
+
+/** Do not let the model invent an explicit correction quantity. Omission still
+ * lets the business use case derive the historical quantity from the ledger. */
+export function correctionDeductionMatchesMessage(message: string, args: unknown): boolean {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return true;
+  const value = (args as Record<string, unknown>).deductionUnits;
+  if (value === undefined) return true;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return false;
+  const match = message.match(/(?:扣|按|计|算|补)(?:课时|课|费)?\s*([0-9]+|零|一|二|两|三|四|五|六|七|八|九|十)\s*(?:节|次|课时)/u);
+  if (!match) return false;
+  const digit: Record<string, number> = {零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10};
+  return (digit[match[1]] ?? Number(match[1])) === value;
+}
+
+/** Only a single, unambiguous request to undo the latest write qualifies. */
+export function singleLatestUndoRequest(message: string): boolean {
+  return /^(?:请|帮我|麻烦)?(?:(?:把)?(?:刚才|上次|上一条|刚刚)(?:那条|那笔|这条|这笔|那次|这次)?(?:操作|写入)?(?:撤回|撤销|撤消|撤掉)|(?:撤回|撤销|撤消|撤掉)(?:刚才|上次|上一条|刚刚)?(?:那条|那笔|这条|这笔|那次|这次)?(?:操作|写入)?)[。！!\s]*$/u.test(message.trim());
 }

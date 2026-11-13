@@ -9,6 +9,9 @@ type Capability = Readonly<{ name: string; kind: 'query' | 'proposal' | 'direct'
   sideEffect?: string; confirmation?: string }>;
 
 export const TEACHING_CAPABILITIES: readonly Capability[] = Object.freeze([
+  { name: 'writes.list', kind: 'query', domain: 'teacher' },
+  { name: 'writes.undo', kind: 'workspace', domain: 'teacher' },
+  { name: 'support.reportAnomaly', kind: 'workspace', domain: 'teacher' },
   { name: 'content.list', kind: 'query', domain: 'content' },
   { name: 'content.get', kind: 'query', domain: 'content' },
   { name: 'content.context', kind: 'query', domain: 'content' },
@@ -24,6 +27,10 @@ export const TEACHING_CAPABILITIES: readonly Capability[] = Object.freeze([
   { name: 'students.get', kind: 'query', domain: 'students' },
   { name: 'students.list', kind: 'query', domain: 'students' },
   { name: 'students.balance', kind: 'query', domain: 'payments' },
+  { name: 'lessons.adjustBalance', kind: 'workspace', domain: 'payments', sideEffect: 'create' },
+  { name: 'lessons.correctAttendance', kind: 'workspace', domain: 'scheduling', sideEffect: 'update' },
+  { name: 'lessons.complete', kind: 'workspace', domain: 'scheduling', sideEffect: 'create' },
+  { name: 'payments.recordDebt', kind: 'workspace', domain: 'payments', sideEffect: 'create' },
   { name: 'scheduling.list', kind: 'query', domain: 'scheduling' },
   { name: 'scheduling.rules.list', kind: 'query', domain: 'scheduling' },
   { name: 'lessons.list', kind: 'query', domain: 'records' },

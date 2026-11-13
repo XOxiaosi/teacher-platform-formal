@@ -8,10 +8,10 @@ type Db = PrismaClient | Prisma.TransactionClient;
 /** A model-provided ID is not evidence that a teacher selected between namesakes. */
 export async function validateIntakeIdentities(db: Db, teacherId: string, request: StudentIntakeRequest, grant: StudentIntakeAuthorization): Promise<Result<void, CommonError>> {
   for (const s of request.students) {
-    const matches = await db.student.findMany({ where: { teacherId, name: s.name, grade: s.grade }, select: { id: true } });
+    const matches = await db.student.findMany({ where: { teacherId, name: s.name }, select: { id: true } });
     if (s.studentId && !matches.some(r => r.id === s.studentId)) return err(notFound('所选学生与老师或姓名年级不符'));
     if (matches.length > 1 && (!s.studentId || grant.students.find(r => r.name === s.name && r.grade === s.grade)?.studentId !== s.studentId)) {
-      return invalidIntake(`${s.name}有多个同名同年级档案，请由教师明确选择，不能由助手猜测学生ID`);
+      return invalidIntake(`${s.name}有多个同名档案，请由教师明确选择，不能由助手猜测学生ID`);
     }
   }
   return ok(undefined);

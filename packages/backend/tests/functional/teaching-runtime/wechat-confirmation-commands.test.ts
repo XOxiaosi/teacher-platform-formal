@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { err, ok } from '@teacher-platform/contracts';
+import { err, ok, validationError } from '@teacher-platform/contracts';
 import { createWechatConfirmationCommands } from '../../../src/app/teaching-runtime/wechat-confirmation-commands.js';
 import { formatTextChunks } from '../../../src/features/wechat/outbound.js';
 
@@ -10,6 +10,33 @@ const pending = (status: string, conversationId = 'conversation-1') => ({
 });
 
 describe('WeChat D07 confirmation commands', () => {
+  it.each(['name', 'grade'])('offers a mobile recovery path when an old student intent fails %s validation', async field => {
+    const action = { ...pending('pending').pendingAction, actionName: 'assistant.intent',
+      parameters: { toolName: 'students.create.prepare', args: { name: '学生甲' } } };
+    const failure = validationError(field === 'grade' ? '请补充学生年级（1 至 40 字）' : '请补充学生姓名（1 至 80 字）', field);
+    const confirm = vi.fn(async () => err(failure));
+    const commands = createWechatConfirmationCommands({ pendingActions: { getPendingAction: async () => ok({ pendingAction: action, actionToken: 'synthetic-token' }) } as never,
+      confirmPendingAction: { confirm } as never, clock: { now: async () => ok(new Date()) } as never });
+    const result = await commands.confirm({ teacherId: 'teacher-1', conversationId: 'conversation-1', pendingActionId: action.id });
+    expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', field, message: expect.stringContaining(failure.message) } });
+    if (!result.ok) {
+      expect(result.error.message).toContain('尚未保存');
+      expect(result.error.message).toContain('年级可稍后补充');
+    }
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(action.status).toBe('pending');
+  });
+  it.each([
+    { actionName: 'assistant.intent', toolName: 'students.create.prepare', field: 'authorization' },
+    { actionName: 'assistant.intent', toolName: 'students.updateProfile.prepare', field: 'grade' },
+    { actionName: 'memos.updateStatus', toolName: 'students.create.prepare', field: 'grade' },
+  ])('preserves unrelated confirmation failures: %j', async ({ actionName, toolName, field }) => {
+    const action = { ...pending('pending').pendingAction, actionName, parameters: { toolName } };
+    const failure = err(validationError('合成确认失败', field));
+    const commands = createWechatConfirmationCommands({ pendingActions: { getPendingAction: async () => ok({ pendingAction: action, actionToken: 'synthetic-token' }) } as never,
+      confirmPendingAction: { confirm: async () => failure } as never, clock: { now: async () => ok(new Date()) } as never });
+    expect(await commands.confirm({ teacherId: 'teacher-1', conversationId: 'conversation-1', pendingActionId: action.id })).toEqual(failure);
+  });
   it('requires complete delivery evidence and a unique current revision for natural confirmation', async () => {
     const action = pending('pending').pendingAction;
     const list = vi.fn(async () => ok([action]));

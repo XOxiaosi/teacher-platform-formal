@@ -65,7 +65,6 @@ describe('review reproducer: student creation proposals require complete explici
     '新增学生，姓名张三，年级不是高一',
     '新增学生张三年级不是高一',
     '新增学生',
-    '新增学生小明',
   ])('does not expose student creation for negated, conditional, relayed, quoted, incomplete, or placeholder requests: %s', message => {
     const policy = assessTeachingRequest(message);
     expect(policy.writes).not.toContain('students.create');

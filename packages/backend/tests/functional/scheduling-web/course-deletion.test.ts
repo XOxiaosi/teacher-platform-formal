@@ -51,7 +51,7 @@ describe('course detail deletion', () => {
     const state = await request(app).get('/api/v1/scheduling-web/state').set('Cookie', cookie);
     expect(state.body.data.schedules.find((s: { id: string }) => s.id === row.id)).toMatchObject({ voided: true, recurrenceRuleId: row.recurrenceRuleId, recurrenceDay: '2026-10-03' });
     expect(state.body.data.completionRecords).toEqual([]);
-    await db.payment.create({ data: { teacherId, studentId: students[0].id, amount: 100, lessonCount: 1, paidAtTs: new Date() } });
+    await db.payment.create({ data: { teacherId, studentId: students[0].id, amount: 100, amountCents: 10000, lessonCount: 1, paidAtTs: new Date() } });
     const replay = await command(body);
     expect(replay.status).toBe(200); expect(replay.body.data).toEqual(result.body.data);
     expect(await db.lessonLedgerEntry.count({ where: { teacherId, entryType: 'attendance_reversal' } })).toBe(1);

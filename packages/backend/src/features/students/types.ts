@@ -4,7 +4,7 @@ export type { StudentStatus } from './state-machine.js';
 export interface CreateStudentInput {
   teacherId: string;
   name: string;
-  grade: string;
+  grade?: string;
   source?: string;
   stageGoal?: string;
   unitPriceCents?: number | null;

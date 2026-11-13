@@ -92,6 +92,23 @@ export function createLessonLedgerService(
   }
 
   return {
+    async recordDebt(input) {
+      const { prisma, clock } = await client();
+      if (!input.teacherId?.trim() || !input.studentId?.trim()) return err(validationError('需要明确学生和老师身份', 'studentId'));
+      if (!Number.isInteger(input.amountCents) || input.amountCents <= 0 || input.amountCents > 2147483647) return err(validationError('欠费金额必须是有效的正整数分', 'amountCents'));
+      if (input.occurredAt && (!(input.occurredAt instanceof Date) || Number.isNaN(input.occurredAt.getTime()))) return err(validationError('欠费日期不合法', 'occurredAt'));
+      if (input.note !== undefined && typeof input.note !== 'string') return err(validationError('说明不合法', 'note'));
+      const student = await prisma.student.findFirst({ where: { id: input.studentId, teacherId: input.teacherId }, select: { id: true } });
+      if (!student) return err(notFound('学生不存在'));
+      const now = await clock.now();
+      if (!now.ok) return now;
+      try {
+        const row = await prisma.lessonLedgerEntry.create({ data: { teacherId: input.teacherId, studentId: input.studentId,
+          entryType: 'debt', lessonDelta: 0, amountCents: input.amountCents, occurredAtTs: input.occurredAt ?? now.value,
+          reasonCiphertext: input.note ? encryptFieldValue(cipher, input.note) : null, createdAtTs: now.value } });
+        return ok(toEntry(row, cipher));
+      } catch { return err(internalError('欠费记录未保存')); }
+    },
     async listEntries(input: { teacherId: string; studentId?: string; from?: Date; to?: Date }) {
       const { prisma } = await client();
       if (input.studentId) {
@@ -231,10 +248,11 @@ export function createLessonLedgerService(
       if (lesson.status !== 'attended' || lesson.billingExempt) {
         return err(validationError('仅已确认出勤且需要扣课的课次可以写入扣课流水', 'lessonId'));
       }
-      const existing = await prisma.lessonLedgerEntry.findFirst({
+      const existing = await prisma.lessonLedgerEntry.aggregate({
         where: { teacherId, lessonId, entryType: { in: ['attendance_deduction', 'attendance_reversal'] } },
+        _sum: { lessonDelta: true },
       });
-      if (existing) return err(versionConflict());
+      if ((existing._sum.lessonDelta ?? 0) !== 0) return err(versionConflict());
       const now = await clock.now();
       if (!now.ok || !(now.value instanceof Date) || Number.isNaN(now.value.getTime())) {
         return now.ok ? err(internalError('TrustedClock返回无效时间')) : now;

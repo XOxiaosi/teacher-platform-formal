@@ -8,6 +8,10 @@ const allWrites = ['students.create.prepare', 'payments.create.prepare', 'schedu
 const user = (content: string) => ({ role: 'user' as const, content });
 const assistant = (content: string) => ({ role: 'assistant' as const, content });
 
+it.each(['加两个学生一个小a一个小吧，年级待定', '加两个学生一个小a一个小吧，不是高二新生'])('creates name-only students while leaving an unknown or denied grade empty: %s', message => {
+  expect(assessCompositeStudentIntake(message)).toMatchObject({ students: [{ name: '小a', grade: '' }, { name: '小吧', grade: '' }] });
+});
+
 describe('explicit composite student intake proposal scope', () => {
   const naturalRoster = '添加六个学生甲、乙、林黎、林梨、丙、丁，前两人是高一物理，周六10-12；其中第二人9月20日缴10次，每次300元，历史上过五次：9月第二、第四个周六及10月1/3/5日10-12。另四人高三物理，周日14-16。';
   it('derives the complete natural timetable scope from the formal entry without requiring 每周 or 上课', () => {
@@ -110,7 +114,6 @@ describe('explicit composite student intake proposal scope', () => {
     '加两个学生一个小a一个某某，都是高二新生', '加两个学生一个小a一个未命名，都是高二新生',
     '加两个学生一个小a一个待填写，都是高二新生', '加两个学生一个小a一个不知道，都是高二新生',
     '加两个学生一个小a一个小a，都是高二新生', '加三个学生一个小a一个小吧，都是高二新生',
-    '加两个学生一个小a一个小吧，年级待定', '加两个学生一个小a一个小吧，不是高二新生',
   ])('does not convert denial, reads, sources or unresolved identities into authority: %s', message => {
     expect(assessCompositeStudentIntake(message)).toBeNull();
   });

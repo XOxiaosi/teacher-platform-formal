@@ -45,8 +45,13 @@ export function createLessonCompletionUseCase(options: LessonCompletionUseCaseOp
         }
         if (schedule.status !== 'planned' && schedule.status !== 'extra') return err(validationError('仅待上课课程可以确认完课', 'scheduleId'));
         if (schedule.type !== 'lesson' || schedule.participantIds.length === 0) return err(validationError('课程缺少有效参与人', 'scheduleId'));
-        const priorLessons = await tx.lesson.findMany({ where: { teacherId: input.teacherId, scheduleId: schedule.id }, select: { id: true } });
-        if (priorLessons.length > 0) return err(validationError('课程已有出勤记录，未执行完课；请刷新后核对', 'scheduleId'));
+        const priorLessons = await tx.lesson.findMany({ where: { teacherId: input.teacherId, scheduleId: schedule.id },
+          include: { lessonLedgerEntries: true } });
+        if (priorLessons.some(lesson => lesson.status !== 'pending' || !schedule.participantIds.includes(lesson.studentId)
+          || lesson.lessonLedgerEntries.length === 0 || lesson.lessonLedgerEntries.some(entry => entry.teacherId !== input.teacherId || entry.studentId !== lesson.studentId
+            || !['attendance_deduction', 'attendance_reversal'].includes(entry.entryType))
+          || lesson.lessonLedgerEntries.reduce((sum, entry) => sum + entry.lessonDelta, 0) !== 0))
+          return err(validationError('课程已有出勤记录，未执行完课；请刷新后核对', 'scheduleId'));
 
         const attendance = validateAttendance(input.attendance, schedule.participantIds);
         if (!attendance.ok) return attendance;
@@ -74,7 +79,9 @@ export function createLessonCompletionUseCase(options: LessonCompletionUseCaseOp
 
         const participantResults: LessonCompletionOutput['participants'] = [];
         for (const item of attendance.value) {
-          const lesson = await lessons.createLesson({
+          const prior = priorLessons.find(row => row.studentId === item.studentId);
+          if (prior) await tx.lesson.update({ where: { id: prior.id }, data: { status: item.status, billingExempt: item.status === 'attended' && item.deductionUnits === 0 } });
+          const lesson = prior ? await lessons.getOwnedLesson({ teacherId: input.teacherId, lessonId: prior.id }) : await lessons.createLesson({
             teacherId: input.teacherId,
             studentId: item.studentId,
             scheduleId: schedule.id,

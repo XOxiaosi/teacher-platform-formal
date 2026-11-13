@@ -1,0 +1,12 @@
+// One encrypted, reversible business mutation. Operational audit remains append-only.
+model AiWriteReceipt {
+  id String @id @default(cuid())
+  teacherId String
+  requestKey String
+  summary String
+  patch Json
+  createdAtTs DateTime @default(now()) @db.Timestamptz(3)
+  undoneAtTs DateTime? @db.Timestamptz(3)
+  @@unique([teacherId, requestKey])
+  @@index([teacherId, createdAtTs])
+}

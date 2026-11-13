@@ -22,11 +22,11 @@ export function validateBudgetPolicy(value: unknown): AiBudgetPolicyInput {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AiBudgetError('invalid', '额度配置不完整');
   const data = value as Record<string, unknown>;
   if (Object.keys(data).some(key => !['model', ...NUMBER_KEYS].includes(key))
-    || typeof data.model !== 'string' || !/^[a-zA-Z0-9_.-]{1,100}$/.test(data.model)
+    || typeof data.model !== 'string' || !/^[a-zA-Z0-9_./:-]{1,160}$/.test(data.model)
     || NUMBER_KEYS.some(key => !Number.isSafeInteger(data[key]) || Number(data[key]) < 0 || Number(data[key]) > 1_000_000_000_000)
     || Number(data.maxInputTokens) < 1 || Number(data.maxInputTokens) > 1_000_000_000
     || Number(data.maxOutputTokens) < 1 || Number(data.maxOutputTokens) > 1_000_000_000
-    || Number(data.inputMicroCnyPerMillion) + Number(data.outputMicroCnyPerMillion) === 0) {
+) {
     throw new AiBudgetError('invalid', '请填写有效模型、整数额度和供应商计价，0额度表示暂停新调用');
   }
   return Object.fromEntries(['model', ...NUMBER_KEYS].map(key => [key, data[key]])) as unknown as AiBudgetPolicyInput;

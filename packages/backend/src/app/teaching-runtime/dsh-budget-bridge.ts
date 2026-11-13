@@ -1,3 +1,4 @@
+import type { ModelCallLog } from './ai-operations.js';
 import { randomUUID } from 'node:crypto';
 import { AiBudgetError } from '../../features/provider-usage/ai-budget-policy.js';
 import type { AiBudgetReservationMetadata, AiBudgetService } from '../../features/provider-usage/ai-budget-service.js';
@@ -7,10 +8,14 @@ export type DshBudgetService = Pick<AiBudgetService, 'policy' | 'reserve' | 'set
 
 /** Owns call IDs in the parent process. A killed host deliberately leaves its
  * durable reservation held; only an acknowledged settlement can lower it. */
-export function createDshBudgetBridge(input: { service: DshBudgetService; teacherId: string; sessionId: string; executionId: string; policy: DshHostBudgetPolicy; metadata?: AiBudgetReservationMetadata }) {
+export function createDshBudgetBridge(input: { service: DshBudgetService; teacherId: string; sessionId: string; executionId: string; policy: DshHostBudgetPolicy; metadata?: AiBudgetReservationMetadata; requestId?: string; onCall?: (call: ModelCallLog) => Promise<void> }) {
   const invocation = randomUUID(); let expected = 1; let current: number | null = null; let failed = false;
   let reservedCalls = 0; let reportedCalls = 0; let inputTokens = 0; let outputTokens = 0;
+  let latest: ModelCallLog | undefined;
   return {
+    async recordTool(name: string) {
+      if (latest) { latest.toolNames.push(name); await input.onCall?.(latest); }
+    },
     get pending() { return current !== null; },
     /** Parent-observed durable calls, including unknown settlements across retries. */
     get usage() {
@@ -38,16 +43,23 @@ export function createDshBudgetBridge(input: { service: DshBudgetService; teache
             ...(input.metadata ? { metadata: input.metadata } : {}) });
           reservedCalls += 1;
           current = frame.callId; expected += 1;
+          latest = { id, requestId: input.requestId ?? input.executionId, teacherId: input.teacherId, round: frame.callId, inputTokens: null, cacheHitTokens: null, outputTokens: null, toolNames: [] };
+          await input.onCall?.(latest);
         } else {
           const usage = frame.usage;
           if (usage !== null && (!usage || typeof usage !== 'object' || Array.isArray(usage)
-            || Object.keys(usage).some(key => !['promptTokens', 'completionTokens'].includes(key))
-            || ![usage.promptTokens, usage.completionTokens].every(count => Number.isSafeInteger(count) && count >= 0))) {
+            || Object.keys(usage).some(key => !['promptTokens', 'completionTokens', 'cacheHitTokens'].includes(key))
+            || ![usage.promptTokens, usage.completionTokens].every(count => Number.isSafeInteger(count) && count >= 0)
+            || usage.cacheHitTokens !== undefined && (!Number.isSafeInteger(usage.cacheHitTokens) || usage.cacheHitTokens < 0 || usage.cacheHitTokens > usage.promptTokens))) {
             throw new AiBudgetError('invalid', 'AI 用量无法核验，额度继续保留');
           }
           const settled = await input.service.settle(id, input.teacherId, usage);
           if (usage !== null && ['reported', 'overrun', 'reconciled'].includes(settled.state)) {
             reportedCalls += 1; inputTokens += usage.promptTokens; outputTokens += usage.completionTokens;
+          }
+          if (latest) {
+            latest.inputTokens = usage?.promptTokens ?? null; latest.outputTokens = usage?.completionTokens ?? null;
+            latest.cacheHitTokens = usage?.cacheHitTokens ?? null; await input.onCall?.(latest);
           }
           current = null;
           if (settled.state === 'overrun') throw new AiBudgetError('unknown', '供应商用量超出本次预占，已暂停后续 AI 调用，请核对用量');

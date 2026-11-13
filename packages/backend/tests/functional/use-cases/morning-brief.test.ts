@@ -67,10 +67,10 @@ describe('morningBriefUseCase.sendMorningBrief', () => {
       },
     });
     await prisma.payment.create({
-      data: { teacherId: TEACHER_ID, studentId: studentA.id, amount: 1200, lessonCount: 8, paidAtTs: new Date('2025-03-20T11:00:00+08:00') },
+      data: { teacherId: TEACHER_ID, studentId: studentA.id, amount: 1200, amountCents: 120000, lessonCount: 8, paidAtTs: new Date('2025-03-20T11:00:00+08:00') },
     });
     await prisma.payment.create({
-      data: { teacherId: TEACHER_ID, studentId: studentB.id, amount: 900, lessonCount: 6, paidAtTs: new Date('2025-03-19T11:00:00+08:00') },
+      data: { teacherId: TEACHER_ID, studentId: studentB.id, amount: 900, amountCents: 90000, lessonCount: 6, paidAtTs: new Date('2025-03-19T11:00:00+08:00') },
     });
     const pushAdapter = createPushAdapter();
     const weather = createWeatherAdapter();

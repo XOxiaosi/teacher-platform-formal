@@ -149,10 +149,10 @@ describe('P0 只读工具注册契约（Phase 4.1-A 红灯）', () => {
     const studentA = await createStudentFixture(TEACHER_A, '学生A');
     const studentB = await createStudentFixture(TEACHER_B, '学生B');
     await prisma.payment.create({
-      data: { teacherId: TEACHER_A, studentId: studentA.id, amount: 1200, lessonCount: 10, paidAtTs: new Date('2026-07-01T10:00:00.000Z'), note: 'A 付款' },
+      data: { teacherId: TEACHER_A, studentId: studentA.id, amount: 1200, amountCents: 120000, lessonCount: 10, paidAtTs: new Date('2026-07-01T10:00:00.000Z'), note: 'A 付款' },
     });
     await prisma.payment.create({
-      data: { teacherId: TEACHER_B, studentId: studentB.id, amount: 9999, lessonCount: 99, paidAtTs: new Date('2026-07-02T10:00:00.000Z'), note: 'B 秘密付款' },
+      data: { teacherId: TEACHER_B, studentId: studentB.id, amount: 9999, amountCents: 999900, lessonCount: 99, paidAtTs: new Date('2026-07-02T10:00:00.000Z'), note: 'B 秘密付款' },
     });
     const registry = requireRegistryFactory()({ prisma });
 

@@ -3,6 +3,10 @@
 import { Prisma } from '@prisma/client';
 
 export const EXPORT_POLICY = {
+  AiModelCall: { source: 'excluded', fields: [],
+    exclude: ['id','requestId','teacherHash','round','inputTokens','cacheHitTokens','outputTokens','toolNames','createdAtTs'], relations: [] },
+  AiWriteReceipt: { source: 'teacher_db',
+    fields: ['id','teacherId','summary','patch','createdAtTs','undoneAtTs'], exclude: ['requestKey'], relations: [] },
   TeacherRegistry: { source: 'account',
     fields: ["id","email","displayName","teachingSubject","status","databaseName","createdAtTs","updatedAtTs"],
     exclude: ["passwordHash"], relations: ["sessions","requirements","providerConfigs","providerUsages","channelIdentities"],
@@ -100,11 +104,11 @@ export const EXPORT_POLICY = {
     exclude: ["batchTaskId", "batchExecutionId", "batchParentId", "autoSaveOnly"], relations: ["conversation"],
   },
   Payment: { source: 'teacher_db',
-    fields: ["id","teacherId","studentId","amount","lessonCount","clientRequestId","paidAtTs","note","createdAtTs","updatedAtTs"],
+    fields: ["id","teacherId","studentId","amount","amountCents","status","lessonCount","clientRequestId","paidAtTs","note","createdAtTs","updatedAtTs"],
     exclude: [], relations: ["student","lessonLedgerEntries"],
   },
   LessonLedgerEntry: { source: 'teacher_db',
-    fields: ["id","teacherId","studentId","entryType","lessonDelta","amount","reasonCiphertext","paymentId","lessonId","adjustmentConfirmationId","statusCorrectionConfirmationId","clientRequestId","createdAtTs"],
+    fields: ["id","teacherId","studentId","entryType","lessonDelta","amount","amountCents","occurredAtTs","reasonCiphertext","paymentId","lessonId","adjustmentConfirmationId","statusCorrectionConfirmationId","clientRequestId","createdAtTs"],
     exclude: [], relations: ["student","payment","lesson","adjustmentConfirmation","statusCorrectionConfirmation","completionSnapshot"],
   },
   LessonLedgerAdjustmentConfirmation: { source: 'teacher_db',

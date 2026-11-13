@@ -287,7 +287,7 @@ describe('assistant turn presentation', () => {
     expect(content).toHaveTextContent('教师原文：尚未保存，请先检查。');
     expect(content).not.toHaveTextContent('尚未保存。请核对后确认；修改内容后需重新确认。');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.getByText('核对附注')).toBeInTheDocument();
+    expect(content).not.toHaveTextContent('核对附注（系统定位信息）');
     expect(document.body.textContent).not.toContain('private-token');
   });
   it('shows the memo completion text and its saved destination', () => {

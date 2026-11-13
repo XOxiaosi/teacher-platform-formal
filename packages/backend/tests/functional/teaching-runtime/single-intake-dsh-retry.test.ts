@@ -103,7 +103,7 @@ async function serializedDriver(proposal: unknown = {
 describe('single intake retry through serialized real DSH requests', () => {
   it('admits a name-last student and Sunday afternoon range through the real host, then confirms exactly once', async () => {
     const teacherId = `dsh-name-last-${randomUUID()}`;
-    const message = '新增一个学生，周日下午4-6，高三，林安';
+    const message = '新增一个学生，每周日下午4-6，高三，林安';
     const proposal = { students: [{ key: 'first', name: '林安', grade: '高三' }],
       weeklySchedule: { weekdays: [7], start: '16:00', end: '18:00', participants: ['first'], format: '一对一' } };
     const tasks = createTeachingTaskService({ prisma, cipher, runtimeAvailability: 'test_only' });
@@ -240,12 +240,10 @@ describe('single intake retry through serialized real DSH requests', () => {
     const definition = real.observed[0]!.request.tools.find(tool => tool.name === 'students.create.prepare');
     expect(definition).toBeDefined();
     expect((definition!.parameters as { required?: string[] }).required ?? []).not.toContain('grade');
-    expect(real.results[0]).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+    expect(real.results[0]).toMatchObject({ ok: true, value: { status: 'saved', saved: true } });
     const pending = await prisma.pendingAction.findMany({ where: { teacherId } });
-    expect(pending).toHaveLength(1);
-    expect(pending[0]).toMatchObject({ actionName: 'assistant.intent', status: 'pending' });
-    expect(decryptJsonFieldValue(cipher, pending[0]!.parameters)).toMatchObject({ toolName: 'students.create.prepare', args: { name: '合成缺年级' } });
-    expect(await prisma.student.count({ where: { teacherId } })).toBe(0);
+    expect(pending.filter(action => action.status === 'pending')).toHaveLength(0);
+    expect(await prisma.student.count({ where: { teacherId } })).toBe(1);
     expect(spawn).toHaveBeenCalledTimes(1);
   });
 });

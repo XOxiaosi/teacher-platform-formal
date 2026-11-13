@@ -47,9 +47,7 @@ export function createStudentService(
       if (!input.name || input.name.trim() === '') {
         return err(validationError('学生姓名不能为空', 'name'));
       }
-      if (!input.grade || input.grade.trim() === '') {
-        return err(validationError('年级不能为空', 'grade'));
-      }
+      if (input.grade !== undefined && typeof input.grade !== 'string') return err(validationError('年级须为文字', 'grade'));
 
       const { prisma, trustedClock } = await resolve();
       const now = await trustedClock.now();
@@ -62,7 +60,7 @@ export function createStudentService(
         data: {
           teacherId: input.teacherId,
           name: input.name,
-          grade: input.grade,
+          grade: input.grade?.trim() ?? '',
           source: input.source ?? null,
           stageGoal: input.stageGoal ?? null,
           unitPriceCents: input.unitPriceCents ?? null,

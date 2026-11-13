@@ -6,6 +6,7 @@ export interface TeachingRuntimeInput {
   taskId: string;
   executionId: string;
   message: string;
+  requestId?: string;
   /** Trusted platform classifications; no user content is stored in the budget ledger. */
   usageChannel?: string;
   functionCategory?: string;

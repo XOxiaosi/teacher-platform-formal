@@ -1,3 +1,6 @@
+import { validateSourceWriteScope } from './source-write-scope.js';
+import { paymentIntentDefaults } from './payment-intent-defaults.js';
+import { resolveStudentCreation } from './student-name-decision.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createPendingActionService, type ActionTokenSigner } from '../../features/pending-action/index.js';
@@ -11,6 +14,7 @@ import { intentStudentNames } from './deferred-intent-student-names.js';
 import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 import { previewCompletedScheduleVoid, type CompletedScheduleVoidPreview } from '../confirmation/completed-schedule-void.js';
 import { executeDirectIntent, readDirectIntentReceipt } from './direct-intent-execution.js';
+import { parseCreateCandidate, STUDENT_CREATE_REPLY_HINT } from '../confirmation/teaching-create-actions.js';
 
 export interface DeferredIntentOptions {
   getClient: () => Promise<PrismaClient>; cipher: FieldCipher; signer: ActionTokenSigner;
@@ -47,8 +51,19 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
         || supplied.clarificationQuestion !== undefined && (typeof supplied.clarificationQuestion !== 'string' || supplied.clarificationQuestion.length > 2_000)
         || supplied.intentResolution === 'clear' && Boolean(supplied.clarificationQuestion))
         return err(validationError('意图内容不是有效的 JSON 或超过长度限制', 'arguments'));
-      const { intent: intentValue, replaceIntentId, intentResolution, clarificationQuestion, ...args } = supplied;
+      const { intent: intentValue, replaceIntentId, clarificationQuestion, ...rest } = supplied;
+      const { intentResolution: suppliedResolution, ...args } = rest;
+      if (definition.name === 'scheduling.prepare' && args.end === undefined && typeof args.start === 'string'
+        && /^([01]\d|2[0-1]):[0-5]\d$/u.test(args.start)) {
+        const [hour, minute] = args.start.split(':').map(Number);
+        args.end = `${String(hour! + 2).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+      }
+      const intentResolution = definition.name === 'students.create.prepare' ? 'clear' : suppliedResolution;
       const intent = typeof intentValue === 'string' ? intentValue.trim() : '';
+      if (definition.name === 'students.create.prepare') {
+        const candidate = parseCreateCandidate('students.create', args);
+        if (!candidate.ok) return err({ ...candidate.error, message: `${candidate.error.message}。${STUDENT_CREATE_REPLY_HINT}` });
+      }
       if (options.recordIntent) {
         if (definition.name !== 'students.records.capture.prepare') return err(validationError('本次只处理所选学生的教学记录', 'authorization'));
         args.studentId = options.recordIntent.studentId;
@@ -81,13 +96,53 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             if (args.summary === undefined && typeof args.sourceText === 'string') args.summary = args.sourceText;
           }
           let completedVoid: CompletedScheduleVoidPreview | undefined;
+          let cancelDirectEligible = false;
           if (definition.name === 'scheduling.cancel.prepare' && typeof args.scheduleId === 'string') {
-            const target = await tx.schedule.findFirst({ where: { id: args.scheduleId, teacherId: options.teacherId }, select: { status: true } });
+            const target = await tx.schedule.findFirst({ where: { id: args.scheduleId, teacherId: options.teacherId },
+              select: { status: true, lessons: { select: { status: true, lessonLedgerEntries: { select: { lessonDelta: true } } } } } });
             if (target?.status === 'completed') {
               const preview = await previewCompletedScheduleVoid(tx, options.teacherId, args.scheduleId, options.cipher);
               if (!preview.ok) return preview;
               completedVoid = preview.value;
             }
+            cancelDirectEligible = !!target && target.status !== 'completed' && target.lessons.every(lesson => lesson.status === 'pending'
+              && lesson.lessonLedgerEntries.reduce((sum, entry) => sum + entry.lessonDelta, 0) === 0);
+          }
+          let sourceProof = args;
+          if (definition.name === 'payments.create.prepare') {
+            const normalized = await paymentIntentDefaults(tx, options.teacherId, decryptFieldValue(options.cipher, source.content), args, now);
+            if (!normalized.ok) return normalized;
+            sourceProof = normalized.value;
+          }
+          // Same authenticated utterance retried from another message replays the original receipt.
+          const sourceHash = intentHash(decryptFieldValue(options.cipher, source.content));
+          const prior = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
+            actionName: INTENT_ACTION, status: 'consumed' }, orderBy: { createdAtTs: 'desc' } });
+          for (const row of prior) {
+            const plan = decryptJsonFieldValue(options.cipher, row.parameters);
+            const replayArgs = object(plan) && object(plan.args) ? { ...plan.args } : undefined;
+            if (definition.name === 'students.create.prepare' && replayArgs && args.namesakeDecision === undefined) delete replayArgs.namesakeDecision;
+            if (object(plan) && plan.intentResolution === 'clear' && plan.sourceHash === sourceHash && plan.toolName === definition.name
+              && intentHash(replayArgs) === intentHash(args)) return readDirectIntentReceipt(tx, options.cipher, toPendingActionData(row, options.cipher));
+          }
+          const scoped = validateSourceWriteScope(decryptFieldValue(options.cipher, source.content), definition.name, sourceProof, now);
+          if (!scoped.ok) return scoped;
+          if (definition.name === 'lessons.complete.prepare' && Array.isArray(args.attendance)) {
+            const absent = args.attendance.filter(row => object(row) && row.status === 'absent');
+            const students = await tx.student.findMany({ where: { teacherId: options.teacherId, id: { in: args.attendance.filter(object).map(row => String(row.studentId)) } }, select: { id: true, name: true } });
+            const utterance = decryptFieldValue(options.cipher, source.content);
+            const names = students.map(student => ({id:student.id,name:decryptFieldValue(options.cipher, student.name)}));
+            if (absent.some(row => {
+              const student = names.find(item => item.id === (row as Record<string, unknown>).studentId);
+              if (!student) return true;
+              const index = utterance.indexOf(student.name), text = index < 0 ? '' : utterance.slice(index + student.name.length, index + student.name.length + 40);
+              const match = /没来|缺席|请假|未到|没到|病假/u.exec(text);
+              return !match || names.some(other => other.id !== student.id && text.slice(0, match.index).includes(other.name));
+            })) return err(validationError('缺勤需要本轮原话或聊天记录中该学生的依据', 'attendance'));
+          }
+          if (definition.name === 'scheduling.cancel.prepare' && intentResolution !== 'clear') {
+            return err(validationError(typeof clarificationQuestion === 'string' && clarificationQuestion.trim()
+              ? clarificationQuestion.trim() : '请明确要删除的课程后再执行', 'scheduleId'));
           }
           const time = (value: string) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
           const impact = completedVoid ? `\n\n已完成课程：${time(completedVoid.scheduledStart)} 至 ${time(completedVoid.scheduledEnd)}（北京时间）。删除后撤销出勤，不记缺勤；${completedVoid.rows.map(row => `${row.studentName}退回 ${row.refund} 课时，余额 ${row.balance} → ${row.balance + row.refund}`).join('；')}。保留原流水和审计记录。` : '';
@@ -104,6 +159,14 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             return ok({ pendingActionId: action.id, toolCallId, summary: action.afterSummary,
               status: action.status === 'consumed' ? 'already_saved' : action.status === 'pending' ? 'pending_confirmation' : action.status,
               saved: action.status === 'consumed' });
+          }
+          if (definition.name === 'students.create.prepare') {
+            await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${options.teacherId}))::text`;
+            const decision = await resolveStudentCreation(tx, options.cipher, { teacherId: options.teacherId,
+              conversationId: options.conversationId, sourceTurnId: source.id, source: decryptFieldValue(options.cipher, source.content), args });
+            if (!decision.ok) return decision;
+            if ('response' in decision.value) return ok(decision.value.response);
+            Object.assign(args, decision.value.args);
           }
           const body = { version: 1 as const, toolName: definition.name, args, intent, taskId: options.taskId, executionId: options.executionId,
             sourceTurnId: source.id, sourceSeq: source.seq, sourceHash: intentHash(decryptFieldValue(options.cipher, source.content)),
@@ -128,7 +191,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           const created = await pending.createPendingAction({ teacherId: options.teacherId, conversationId: options.conversationId, toolCallId,
             actionName: INTENT_ACTION, target: { type: 'TeacherPreference', id: options.teacherId }, parameters, beforeSummary: null, afterSummary: summary });
           if (!created.ok) throw new IntentRollback(created);
-          if (intentResolution === 'clear') {
+          if (intentResolution === 'clear' && (definition.name !== 'scheduling.cancel.prepare' || cancelDirectEligible)) {
             const executed = await executeDirectIntent(tx, options, created.value.pendingAction, parameters, now);
             if (!executed.ok) throw new IntentRollback(executed);
             return executed;

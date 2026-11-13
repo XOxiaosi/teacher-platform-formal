@@ -64,7 +64,7 @@ async function createFixture(teacherId = TEACHER_A) {
     data: {
       teacherId,
       studentId: student.id,
-      amount: 3000,
+      amount: 3000, amountCents: 300000,
       lessonCount: 20,
       paidAtTs: INITIAL_PAID_AT,
       note: '首次缴费',

@@ -140,7 +140,6 @@ describe('StudentProfileEditor owner CAS', () => {
 
   it.each([
     { changes: { name: '   ' }, field: 'name' },
-    { changes: { grade: '' }, field: 'grade' },
     { changes: {}, field: 'changes' },
     { changes: { currentStatus: 'paused' }, field: 'changes' },
   ])('版本通过后拒绝非法领域修改：$field/$changes', async ({ changes, field }) => {
@@ -161,6 +160,15 @@ describe('StudentProfileEditor owner CAS', () => {
     expect(clock.now).not.toHaveBeenCalled();
     const persisted = await prisma.student.findUniqueOrThrow({ where: { id: student.id } });
     expect(persisted.updatedAtTs).toEqual(BASE_TOKEN);
+  });
+
+  it('允许清空年级并保留待补全状态', async () => {
+    const student = await createStudent();
+    const editor = requireFactory()({ prisma, trustedClock: trustedClock() });
+    const result = await editor.updateStudentProfile({ teacherId: TEACHER_A, studentId: student.id,
+      expectedUpdatedAt: student.updatedAtTs, changes: { grade: '' } });
+    expect(result.ok).toBe(true);
+    expect((await prisma.student.findUniqueOrThrow({ where: { id: student.id } })).grade).toBe('');
   });
 
   it('事实no-op不调用clock、不推进token且不写日志', async () => {

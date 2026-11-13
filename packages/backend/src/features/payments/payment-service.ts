@@ -1,3 +1,4 @@
+import { paymentAmountCents } from './payment-amount.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { ok, err, internalError, notFound, validationError, type CommonError } from '@teacher-platform/contracts';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
@@ -43,6 +44,40 @@ function isPaymentServiceOptions(
   return typeof value === 'object'
     && value !== null
     && typeof (value as PaymentServiceOptions).getClient === 'function';
+}
+
+/** Infer only whole lessons from the owned student's configured price or latest payment. */
+export async function inferPaymentLessons(prisma: PrismaClient, teacherId: string, studentId: string, amount: number) {
+  if (paymentAmountCents(amount) === undefined) return err(validationError('缴费金额必须是有效的正整数分', 'amount'));
+  const student = await prisma.student.findFirst({ where: { id: studentId, teacherId }, select: { unitPriceCents: true } });
+  if (!student) return err(notFound('学生不存在'));
+  const decimal = (value: number): [bigint, bigint] => {
+    const [coefficient, exponentText] = value.toString().split('e');
+    const [integer, fraction = ''] = coefficient!.split('.');
+    const exponent = Number(exponentText ?? 0) - fraction.length;
+    const digits = BigInt(integer! + fraction);
+    return exponent >= 0 ? [digits * 10n ** BigInt(exponent), 1n] : [digits, 10n ** BigInt(-exponent)];
+  };
+  const wholeLessons = (price: number, units: number) => {
+    const [amountNumerator, amountDenominator] = decimal(amount);
+    const [priceNumerator, priceDenominator] = decimal(price);
+    const numerator = amountNumerator * priceDenominator * BigInt(units);
+    const denominator = amountDenominator * priceNumerator;
+    if (denominator <= 0n || numerator % denominator !== 0n) return undefined;
+    const count = Number(numerator / denominator);
+    return Number.isSafeInteger(count) && count > 0 ? count : undefined;
+  };
+  if (student.unitPriceCents && student.unitPriceCents > 0) {
+    const count = wholeLessons(student.unitPriceCents / 100, 1);
+    if (count !== undefined) return ok({ lessonCount: count, explanation: `按单价${student.unitPriceCents / 100}元/节算出${count}节` });
+  }
+  const previous = await prisma.payment.findFirst({ where: { teacherId, studentId, status: 'normal' },
+    orderBy: [{ paidAtTs: 'desc' }, { createdAtTs: 'desc' }, { id: 'desc' }], select: { amountCents: true, lessonCount: true } });
+  if (previous && previous.amountCents > 0 && Number.isSafeInteger(previous.lessonCount) && previous.lessonCount > 0) {
+    const count = wholeLessons(previous.amountCents / 100, previous.lessonCount);
+    if (count !== undefined) return ok({ lessonCount: count, explanation: `按上次${previous.amountCents / 100}元/${previous.lessonCount}节算出${count}节` });
+  }
+  return err(validationError('无法根据单价或上次缴费换算整数节数，请问老师购买多少节；尚未写入', 'lessonCount'));
 }
 
 export function createPaymentService(
@@ -94,7 +129,8 @@ export function createPaymentService(
             teacherId: input.teacherId,
             clientRequestId,
             studentId: input.studentId,
-            amount: input.amount,
+            amountCents: paymentAmountCents(input.amount)!,
+            amount: paymentAmountCents(input.amount)! / 100,
             lessonCount: input.lessonCount,
             paidAtTs: input.paidAt,
             note: input.note === undefined || input.note === null
@@ -195,7 +231,7 @@ export function createPaymentService(
       const existing = await prisma.payment.findUnique({ where: { id: input.paymentId } });
       if (!existing) return err(notFound('缴费记录不存在'));
 
-      const amount = input.amount ?? existing.amount;
+      const amount = input.amount ?? existing.amountCents / 100;
       const lessonCount = input.lessonCount ?? existing.lessonCount;
       const validation = validatePaymentFields(amount, lessonCount);
       if (!validation.ok) return validation;
@@ -219,7 +255,7 @@ export function createPaymentService(
         const updated = await prisma.payment.update({
           where: { id: input.paymentId },
           data: {
-            ...(input.amount !== undefined && { amount: input.amount }),
+            ...(input.amount !== undefined && { amountCents: paymentAmountCents(input.amount)!, amount: paymentAmountCents(input.amount)! / 100 }),
             ...(input.lessonCount !== undefined && { lessonCount: input.lessonCount }),
             ...(input.paidAt !== undefined && { paidAtTs: input.paidAt }),
             ...(input.note !== undefined && {
@@ -291,7 +327,7 @@ async function findMatchingReplay(
 }
 
 function validatePaymentFields(amount: number, lessonCount: number) {
-  if (!Number.isFinite(amount) || amount <= 0) return err(validationError('缴费金额必须大于 0', 'amount'));
+  if (paymentAmountCents(amount) === undefined) return err(validationError('缴费金额必须是有效的正整数分', 'amount'));
   if (!Number.isInteger(lessonCount)) return err(validationError('购买课时数必须为整数', 'lessonCount'));
   if (lessonCount <= 0) return err(validationError('购买课时数必须大于 0', 'lessonCount'));
   return ok(true);
@@ -300,6 +336,7 @@ function validatePaymentFields(amount: number, lessonCount: number) {
 function buildPaymentWhere(input: ListPaymentsInput) {
   return {
     teacherId: input.teacherId,
+    status: 'normal',
     ...(input.studentId && { studentId: input.studentId }),
     ...(input.paidAtFrom || input.paidAtTo ? { paidAtTs: buildPaidAtRange(input) } : {}),
   };
@@ -317,7 +354,7 @@ function toPaymentData(r: any, cipher: FieldCipher | undefined): PaymentData {
     id: r.id,
     teacherId: r.teacherId,
     studentId: r.studentId,
-    amount: r.amount,
+    amount: r.amountCents / 100,
     lessonCount: r.lessonCount,
     paidAt: r.paidAtTs,
     note: r.note === null ? null : decryptFieldValue(cipher, r.note),

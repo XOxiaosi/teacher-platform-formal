@@ -151,7 +151,7 @@ export function createEditActionExecutorsWithCommands(
           'Student',
           'studentId',
           'changes',
-          ['name', 'grade', 'stageGoal'],
+          ['name', 'grade', 'stageGoal', 'unitPriceCents'],
         );
         if (!parsed.ok) return parsed;
         const result = await commands.students.updateStudentProfile({

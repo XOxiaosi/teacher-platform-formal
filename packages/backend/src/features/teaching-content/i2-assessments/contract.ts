@@ -25,6 +25,9 @@ async function pythonCall(input: Buffer | string, python: string, mode: string):
   try {
     const args=mode==='validate'?['-X','utf8','-c',"import pypdf,lxml,matplotlib,numpy,runpy; runpy.run_module('validator.i2',run_name='__main__')",mode]:['-X','utf8','-m','validator.i2',mode];
     const process = exec(python, args, { cwd: validatorRoot(), windowsHide: true, encoding: 'buffer', timeout: 300000, maxBuffer: MAX_BYTES + 1024 });
+    // A missing or failed interpreter can close stdin before the payload is written.
+    // execFile's promise reports the process failure; prevent a second unhandled pipe error.
+    process.child.stdin?.on('error', () => {});
     process.child.stdin?.end(input);
     return Buffer.from((await process).stdout);
   } catch (error) {

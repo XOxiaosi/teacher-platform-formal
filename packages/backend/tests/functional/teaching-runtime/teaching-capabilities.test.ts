@@ -9,10 +9,12 @@ import { parseHostRequest } from '../../../../../scripts/dsh-teaching-host.js';
 import { createToolRegistry } from '../../../src/shared/tool-registry/tool-registry.js';
 import { createActionTokenSigner } from '../../../src/features/pending-action/action-token-signer.js';
 import { createFieldCipher } from '../../../src/shared/field-encryption/index.js';
+import { registerOperationTools } from '../../../src/app/teaching-runtime/operation-tools.js';
 import { resolve } from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 
-const AUTOMATIC_DRAFT_WRITES = ['content.save', 'content.update', 'feedback.saveDraft', 'feedback.reviseDraft'];
+const AUTOMATIC_DRAFT_WRITES = ['content.save', 'content.update', 'feedback.saveDraft', 'feedback.reviseDraft',
+  'writes.undo', 'support.reportAnomaly', 'lessons.adjustBalance', 'lessons.correctAttendance', 'lessons.complete', 'payments.recordDebt'];
 function expectOnlyProposalsAndDraftWrites(definitions: Array<{ name: string; sideEffect: string; confirmation?: string }>) {
   const writes = definitions.filter(tool => tool.sideEffect !== 'read');
   expect(writes.filter(tool => !tool.name.endsWith('.prepare')).map(tool => tool.name).sort()).toEqual([...AUTOMATIC_DRAFT_WRITES].sort());
@@ -24,10 +26,13 @@ function registeredTools() {
   const getClient = vi.fn(async () => { throw new Error('This test must not access a database'); });
   const teacherServiceQueries = { providerUsage: { summary: vi.fn(async () => null) } } as unknown as TeacherServiceQueryDependencies;
   const cipher = createFieldCipher(Buffer.alloc(32, 7));
-  const registry = createTeachingRegistry(getClient, { teacherServiceQueries,
+  const registry = createTeachingRegistry(getClient, { teacherServiceQueries, cipher, writeGuard: async () => undefined, requestScope: 'synthetic-execution:synthetic-current-turn',
     memoryScope: { conversationId: 'synthetic-conversation', currentTurnId: 'synthetic-current-turn',
       currentSeq: 1, currentCreatedAtTs: new Date('2026-10-16T00:00:00Z'), cipher },
   });
+  registerOperationTools(registry, { getClient, cipher, teacherId: 'synthetic-teacher', conversationId: 'synthetic-conversation',
+    requestId: 'synthetic-request', writeGuard: async () => undefined,
+    report: vi.fn(async () => ({ reportId: 'synthetic-report', saved: true, summary: '已登记' })) });
   registerTeachingProposals(registry, {
     getClient, teacherId: 'synthetic-teacher', conversationId: 'synthetic-conversation',
     signer: createActionTokenSigner({ secret: 'synthetic-capability-test-secret-32-bytes' }),
@@ -87,7 +92,7 @@ describe('single teaching capability catalogue admission', () => {
       const definitions = safeToolDefinitions({ tools, message, history: [] });
       expect(definitions.map(tool => tool.name).sort()).toEqual(expected);
       expectOnlyProposalsAndDraftWrites(definitions);
-      for (const direct of ['students.create', 'lessons.complete', 'lessons.backfillComplete', 'payments.create']) {
+      for (const direct of ['students.create', 'lessons.backfillComplete', 'payments.create']) {
         expect(definitions.map(tool => tool.name)).not.toContain(direct);
         expect(await tools.execute(direct, {})).toMatchObject({ ok: false });
       }

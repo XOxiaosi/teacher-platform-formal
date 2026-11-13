@@ -25,7 +25,7 @@ export async function calculateBalanceFor(
 ): Promise<LessonLedgerBalance> {
   const [entries, legacyPayments, legacyLessons] = await Promise.all([
     prisma.lessonLedgerEntry.findMany({ where: { teacherId, studentId }, select: { entryType: true, lessonDelta: true } }),
-    prisma.payment.aggregate({ where: { teacherId, studentId, lessonLedgerEntries: { none: {} } }, _sum: { lessonCount: true } }),
+    prisma.payment.aggregate({ where: { teacherId, studentId, status: 'normal', lessonLedgerEntries: { none: {} } }, _sum: { lessonCount: true } }),
     prisma.lesson.count({ where: { teacherId, studentId, status: 'attended', billingExempt: false,
       lessonLedgerEntries: { none: {} } } }),
   ]);
@@ -115,7 +115,7 @@ export function attendanceTransitionPlan(input: RecordLessonStatusTransitionInpu
 
 export function toEntry(row: any, cipher: FieldCipher | undefined): LessonLedgerEntryData {
   return { id: row.id, teacherId: row.teacherId, studentId: row.studentId, entryType: row.entryType,
-    lessonDelta: row.lessonDelta, amount: row.amount ?? null,
+    lessonDelta: row.lessonDelta, amount: row.amount ?? null, amountCents: row.amountCents ?? null, occurredAt: row.occurredAtTs ?? null,
     reason: row.reasonCiphertext == null ? null : decryptFieldValue(cipher, row.reasonCiphertext),
     paymentId: row.paymentId ?? null, lessonId: row.lessonId ?? null,
     adjustmentConfirmationId: row.adjustmentConfirmationId ?? null,

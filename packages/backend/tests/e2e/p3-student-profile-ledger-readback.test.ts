@@ -79,7 +79,7 @@ describe('P3 学生画像课时账本认证只读 HTTP 合成闭环', () => {
       data: {
         teacherId: teacherAId,
         studentId: studentA.id,
-        amount: 800,
+        amount: 800, amountCents: 80000,
         lessonCount: 8,
         clientRequestId: `p3-profile-payment-${suffix}`,
         paidAtTs: paidAt,

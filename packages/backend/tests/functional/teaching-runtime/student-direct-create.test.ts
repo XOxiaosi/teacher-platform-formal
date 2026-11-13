@@ -39,26 +39,31 @@ function grant(s: Awaited<ReturnType<typeof setupCurrentExecution>>, name: strin
 }
 
 describe('A04 assistant student creation direct authorization boundary', () => {
-  it('retires direct student creation even with a complete explicit request', async () => {
+  it('saves an explicitly requested student once without a pending card', async () => {
     const s = await setupCurrentExecution('新增学生合成确认甲，年级初二', false);
     let offeredTools: string[] = [];
+    let rawResult: unknown, preparedResult: unknown;
     const driver: TeachingRuntimeDriver = { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
       offeredTools = safeToolDefinitions(input).map(tool => tool.name);
-      expect((await input.tools.execute('students.create', { name: '合成确认甲', grade: '初二' })).ok).toBe(false);
-      const prepared = await input.tools.execute('students.create.prepare', { name: '合成确认甲', grade: '初二' });
-      expect(prepared).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
-      return { ok: true, value: { reply: '请确认学生建档', sessionRef: `synthetic:${input.taskId}`,
-        status: 'waiting_input', checkpoint: null,
+      rawResult = await input.tools.execute('students.create', { name: '合成确认甲', grade: '初二' });
+      preparedResult = await input.tools.execute('students.create.prepare', { name: '合成确认甲', grade: '初二' });
+      return { ok: true, value: { reply: '学生已建档', sessionRef: `synthetic:${input.taskId}`,
+        status: 'succeeded', checkpoint: null,
         cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 2, synthetic: true } } };
     } };
     const result = await createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, driver, actionTokenSigner: signer })
       .run({ teacherId: s.teacherId, taskId: s.taskId });
-    expect(result.ok).toBe(true);
+    expect(result, JSON.stringify({ result, rawResult, preparedResult })).toMatchObject({ ok: true, value: { status: 'partial' } });
+    expect(rawResult).toMatchObject({ ok: false });
+    expect(preparedResult).toMatchObject({ ok: true, value: { saved: true } });
     expect(offeredTools).not.toContain('students.create');
     expect(offeredTools).toContain('students.create.prepare');
-    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(0);
-    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, status: 'pending', actionName: 'assistant.intent' } })).toBe(1);
-    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'students.create' } })).toBe(0);
+    expect(await prisma.student.count({ where: { teacherId: s.teacherId } })).toBe(1);
+    expect(await s.tasks.getTask({ teacherId: s.teacherId, taskId: s.taskId })).toMatchObject({ ok: true, value: { task: { status: 'partial' } } });
+    const assistantTurn = await prisma.conversationTurn.findFirstOrThrow({ where: { teacherId: s.teacherId, conversationId: s.conversationId, role: 'assistant' }, orderBy: { seq: 'desc' } });
+    expect(cipher.decrypt(assistantTurn.content)).toContain('部分步骤未完成');
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, status: 'pending', actionName: 'assistant.intent' } })).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'students.create', status: 'pending' } })).toBe(0);
   });
 
   it('replays the same transaction receipt after an outer step receipt failure without creating twice', async () => {

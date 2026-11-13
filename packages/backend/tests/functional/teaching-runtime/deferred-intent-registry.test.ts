@@ -70,7 +70,7 @@ describe('deferred intent replacements preserve exactly the confirmed operation'
     expect(await prisma.memo.count({ where: { teacherId: s.teacherId } })).toBe(2);
   });
   it('replaces a complete intake within one source without cancelling an independent memo', async () => {
-    const s = await setup(); const source = await s.source();
+    const s = await setup(); const source = await s.source('新增学生林安，年级高三');
     const old = await source.card('students.intake.prepare', { students: [{ key: 'one', name: '林安', grade: '高二' }] });
     const memo = await source.card('memos.prepare', { title: '独立备忘', content: '不要被建档修订撤销' });
     const current = await source.card('students.intake.prepare', { students: [{ key: 'one', name: '林安', grade: '高三' }] });
@@ -139,12 +139,15 @@ describe('deferred intent replacements preserve exactly the confirmed operation'
       location: '合成教室', scheduledStart: new Date('2090-09-23T02:00:00Z'), scheduledEnd: new Date('2090-09-23T04:00:00Z') });
     expect(scheduled).toMatchObject({ ok: true }); if (!scheduled.ok) throw new Error('synthetic schedule');
     const args = { scheduleId: scheduled.value.schedule.id, attendance: [{ studentId: student.id, status: 'attended', deductionUnits: 0 }] };
-    const first = await (await s.source()).card('lessons.complete.prepare', args);
+    const first = await (await s.source('这节课上完了，不扣课')).card('lessons.complete.prepare', args);
     expect(await s.confirm(first)).toMatchObject({ ok: true });
     const count = async () => Promise.all([prisma.lesson.count({ where: { teacherId: s.teacherId } }),
       prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId } }), prisma.pendingAction.count({ where: { teacherId: s.teacherId, actionName: 'scheduling.complete' } })]);
     const before = await count();
-    const second = await (await s.source('核对已完成的相同课程')).card('lessons.complete.prepare', args);
+    const readOnly = await (await s.source('核对已完成的相同课程')).run('lessons.complete.prepare', args);
+    expect(readOnly).toMatchObject({ ok: false });
+    expect(await count()).toEqual(before);
+    const second = await (await s.source('这节课上完了，不扣课')).card('lessons.complete.prepare', args);
     const confirmed = await s.confirm(second);
     expect(confirmed).toMatchObject({ ok: true, value: { result: { summary: expect.stringContaining('未重复写入') } } });
     expect(await count()).toEqual(before);

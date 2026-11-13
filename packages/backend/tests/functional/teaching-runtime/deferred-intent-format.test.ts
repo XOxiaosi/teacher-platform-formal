@@ -4,6 +4,20 @@ import { intentStudentNames } from '../../../src/app/teaching-runtime/deferred-i
 import { createFieldCipher } from '../../../src/shared/field-encryption/index.js';
 
 describe('deferred intent protocol and execution guidance', () => {
+  it('keeps all ten student details without exposing internal references in the reusable card text', () => {
+    const args = { students: Array.from({ length: 10 }, (_, index) => ({ key: `s${index + 1}`, name: `学生甲${index + 1}`, grade: '初三' })), note: '学校信息写在备注' };
+    const original = structuredClone(args);
+    const text = intentSummary('students.intake.prepare', args, '为名单中的10位学生建档，本次不排课、不登记缴费');
+    args.students.forEach((student, index) => {
+      expect(text).toContain(`学生 ${index + 1} · 姓名：${student.name}`);
+      expect(text).toContain(`学生 ${index + 1} · 年级：初三`);
+    });
+    expect(text).toContain('备注：学校信息写在备注');
+    expect(text).toContain('本次不排课、不登记缴费');
+    expect(text).toContain('尚未保存。请核对后确认；修改内容后需重新确认。');
+    expect(text).not.toMatch(/核对附注|系统定位信息|本卡引用|\bs\d+\b/u);
+    expect(args).toEqual(original);
+  });
   it('looks up owned student identities for display and makes unresolved references visible', async () => {
     const cipher = createFieldCipher(Buffer.alloc(32, 3));
     const findMany = vi.fn(async () => [{ id: 'student-known', name: cipher.encrypt('合成甲'), grade: cipher.encrypt('高二') }]);
@@ -14,7 +28,7 @@ describe('deferred intent protocol and execution guidance', () => {
     const text = intentSummary('scheduling.prepare', args, '排课', names);
     expect(text).toContain('学生：合成甲（高二）');
     expect(text).toContain('上课学生：新学生、合成甲（高二）、未找到对应学生，请修改后确认');
-    expect(text).toContain('student-missing');
+    expect(text).not.toContain('student-missing');
   });
   it('keeps enum and format guidance as descriptions without imposing business validation before confirmation', () => {
     const result = deferredDefinition({ name: 'students.records.capture.prepare', description: '保存学生档案内的自由文字记录，不创建课程或扣课流水。', sideEffect: 'none', confirmation: 'none',
@@ -55,7 +69,7 @@ describe('deferred intent protocol and execution guidance', () => {
     expect(text).toContain('上课日：周五'); expect(text).toContain('上课学生：合成学生');
     expect(text).toContain('上课形式：一对一'); expect(text).toContain('可见范围：仅教师可见');
     expect(text).toContain('内容：one_to_one 是原文，不应被翻译');
-    expect(text.split('核对附注')[0]).not.toContain('s1'); expect(args).toEqual(frozen);
+    expect(text).not.toContain('s1'); expect(args).toEqual(frozen);
     expect(text).toContain('尚未保存');
   });
   it('does not hide unknown values, empty fields or zero prices', () => {

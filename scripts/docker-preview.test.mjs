@@ -99,7 +99,7 @@ try { $output = @(Start-DockerPreview -Build:$${build} -NoOpen:$${noOpen}); $sta
 catch { $output=@($_.Exception.Message); $status='failed' }
 @{status=$status;output=$output;calls=@($script:calls.ToArray());opened=$script:opened;started=@($script:started.ToArray());http=@($script:http.ToArray())} | ConvertTo-Json -Depth 8 -Compress
 `;
-  const result = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(program, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 20_000 });
+  const result = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(program, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(result.status, 0, result.stderr); assert.ok(result.stdout.trim(), result.stderr); return JSON.parse(result.stdout.trim());
 }
 const windows = process.platform === 'win32';

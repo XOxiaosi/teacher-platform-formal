@@ -6,7 +6,7 @@ export const MAX_INTENT_ARGUMENTS = 65_536;
 export const MAX_INTENT_SUMMARY = 131_072;
 export const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-/** Protocol validation only. Missing or invalid business fields reach the real executor after confirmation. */
+/** Protocol validation only; required student fields are checked by the intent registry. */
 export function jsonArguments(value: unknown): Record<string, unknown> | null {
   const seen = new Set<object>(); let nodes = 0;
   const valid = (item: unknown, depth: number): boolean => {
@@ -47,9 +47,9 @@ export function deferredDefinition(definition: ToolDefinition): ToolDefinition {
   return { ...definition,
     parameters: { ...parameters, required: ['intentResolution'], properties: { ...(object(parameters.properties) ? parameters.properties : {}),
       intentResolution: { type: 'string', enum: ['clear', 'needs_clarification'] },
-      clarificationQuestion: { type: 'string', description: '待澄清问题' },
-      intent: { type: 'string', description: '本次操作意图' },
-      replaceIntentId: { type: 'string', description: '修订待确认项的pendingActionId' } } } };
+      clarificationQuestion: { type: 'string' },
+      intent: { type: 'string' },
+      replaceIntentId: { type: 'string' } } } };
 }
 
 const TITLES: Record<string, string> = {
@@ -89,7 +89,7 @@ const VALUES: Record<string, string> = {
 };
 
 export function intentSummary(toolName: string, args: Record<string, unknown>, intent: string, entityNames: Record<string, string> = {}): string {
-  const rows: string[] = [], references: string[] = [];
+  const rows: string[] = [];
   const students = Array.isArray(args.students) ? args.students.filter(object) : [];
   const names = new Map(students.filter(student => typeof student.key === 'string' && typeof student.name === 'string')
     .map(student => [student.key as string, student.name as string]));
@@ -103,15 +103,15 @@ export function intentSummary(toolName: string, args: Record<string, unknown>, i
   const show = (value: unknown, path: string, key = '') => {
     if (key === 'studentId' && typeof value === 'string') {
       rows.push(`${path.replace(/学生编号$/u, '学生')}：${entityNames[value] ?? '未找到本账号下的学生，请修改后确认'}`);
-      references.push(`${path}：${value}`); return;
+      return;
     }
     if (key === 'key' || key.endsWith('Id') || ['expectedRevision', 'expectedUpdatedAt'].includes(key)) {
-      references.push(`${path}：${scalar(value, key)}`); return;
+      return;
     }
     if ((key === 'participants' || key === 'studentKey') && (typeof value === 'string' || Array.isArray(value))) {
       const values = Array.isArray(value) ? value : [value];
       rows.push(`${path}：${values.map(item => names.get(String(item)) ?? entityNames[String(item)] ?? '未找到对应学生，请修改后确认').join('、') || '未指定'}`);
-      references.push(`${path}对应关系：${values.map(String).join('、') || '无'}`); return;
+      return;
     }
     if (key === 'weekdays' && Array.isArray(value)) {
       rows.push(`${path}：${value.map(day => Number.isInteger(day) && Number(day) >= 1 && Number(day) <= 7
@@ -148,6 +148,5 @@ export function intentSummary(toolName: string, args: Record<string, unknown>, i
   if (Array.isArray(args.historySessions) && args.historySessions.length)
     rows.push('历史未注明扣减次数时：出勤 1 次，缺勤 0 次；课酬按确认执行时适用的学生单价计算。');
   return [`${TITLES[toolName] ?? toolName}`, ...(intent ? [`事项：${intent}`] : []), ...rows,
-    ...(references.length ? ['核对附注（系统定位信息）：', ...references] : []),
     '尚未保存。请核对后确认；修改内容后需重新确认。'].join('\n');
 }

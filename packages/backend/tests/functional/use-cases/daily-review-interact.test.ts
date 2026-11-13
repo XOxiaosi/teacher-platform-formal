@@ -41,7 +41,7 @@ describe('dailyReviewInteractUseCase.interactDailyReview', () => {
     await prisma.payment.create({ data: {
       teacherId: TEACHER_ID,
       studentId: student.id,
-      amount: 100,
+      amount: 100, amountCents: 10000,
       lessonCount: 1,
       paidAtTs: new Date('2025-04-01T00:00:00Z'),
     } });

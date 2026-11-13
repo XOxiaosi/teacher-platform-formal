@@ -1,3 +1,4 @@
+import { paymentAmountCents } from '../../features/payments/payment-amount.js';
 import type { Prisma } from '@prisma/client';
 import {
   err,
@@ -81,7 +82,7 @@ function parseParameters(
   if (typeof studentId !== 'string' || studentId === '' || studentId !== input.target.id) {
     return invalidParameters('待确认操作 target 与 parameters 不一致');
   }
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
+  if (typeof amount !== 'number' || paymentAmountCents(amount) === undefined) {
     return invalidParameters('待确认操作 amount 不合法');
   }
   if (typeof lessonCount !== 'number' || !Number.isInteger(lessonCount) || lessonCount <= 0) {
@@ -158,7 +159,8 @@ export function createPaymentsCreateActionExecutor(
           teacherId: input.teacherId,
           clientRequestId: `agent-confirmed:${input.pendingActionId.trim()}`,
           studentId,
-          amount,
+          amountCents: paymentAmountCents(amount)!,
+          amount: paymentAmountCents(amount)! / 100,
           lessonCount,
           paidAtTs: paidAt,
           note: note === undefined ? null : encryptFieldValue(cipher, note),
@@ -213,7 +215,7 @@ export function createPaymentsCreateActionExecutor(
       if (!ledgerAudit.ok) return err(internalError('变更记录写入失败'));
 
       return ok<ConfirmableActionExecutionResult>({
-        summary: `已为学生创建缴费记录：金额 ${amount} 元、课时 ${lessonCount} 节`,
+        summary: `已为学生创建缴费记录：金额 ${amount} 元、课时 ${lessonCount} 节${note ? `；备注：${note}` : ''}`,
         references: [{ type: 'Payment', id: payment.id }],
       });
     },

@@ -1,3 +1,4 @@
+import { captureBusiness, writeReversibleReceipt } from './reversible-write.js';
 import type { Prisma } from '@prisma/client';
 import { err, internalError, ok } from '@teacher-platform/contracts';
 import type { PendingActionData } from '../../features/pending-action/index.js';
@@ -15,6 +16,8 @@ export function executeDirectIntent(tx: Prisma.TransactionClient, options: Defer
   return runWithAutomaticChangelogSuppressed(async () => {
     await tx.pendingAction.update({ where: { id: action.id }, data: { status: 'executing',
       batchTaskId: options.taskId, batchExecutionId: options.executionId, autoSaveOnly: true, updatedAtTs: now } });
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${options.teacherId}))::text`;
+    const before = await captureBusiness(tx, options.teacherId);
     const executor = createDatabaseConfirmableActionRegistry(tx, { cipher: options.cipher, sourceAccess: options.sourceAccess }).get('assistant.intent');
     if (!executor.ok) return executor;
     const result = await executor.value.execute({ pendingActionId: action.id, teacherId: options.teacherId,
@@ -25,7 +28,9 @@ export function executeDirectIntent(tx: Prisma.TransactionClient, options: Defer
       before: null, after: { toolName: plan.toolName, sourceTurnId: plan.sourceTurnId, taskId: plan.taskId,
         pendingActionId: action.id, references: result.value.references }, source: 'agent-autosave' });
     if (!audit.ok) return audit;
-    const saved = { pendingActionId: action.id, toolCallId: action.toolCallId, toolName: plan.toolName,
+    const receipt = await writeReversibleReceipt(tx, options.cipher, { teacherId: options.teacherId, requestKey: action.id, summary: result.value.summary, before, now });
+    result.value.summary = receipt.summary;
+    const saved = { writeId: receipt.writeId, pendingActionId: action.id, toolCallId: action.toolCallId, toolName: plan.toolName,
       status: 'saved', saved: true, executionSource: 'agent-autosave', ...result.value };
     await tx.pendingAction.update({ where: { id: action.id }, data: { status: 'consumed', consumedAtTs: now,
       updatedAtTs: now, afterSummary: encryptFieldValue(options.cipher, result.value.summary) } });
@@ -38,6 +43,8 @@ export function executeDirectIntent(tx: Prisma.TransactionClient, options: Defer
 }
 
 export async function readDirectIntentReceipt(tx: Prisma.TransactionClient, cipher: FieldCipher, action: PendingActionData) {
+  const write = await tx.aiWriteReceipt.findUnique({ where: { teacherId_requestKey: { teacherId: action.teacherId, requestKey: action.id } } });
+  if (write?.undoneAtTs) return ok({ saved: false, status: 'undone', summary: '这次写入已撤回，未重复执行', writeId: write.id });
   const receipt = await tx.conversationTurn.findFirst({ where: { teacherId: action.teacherId,
     conversationId: action.conversationId, eventKey: `agent-autosave:${action.id}`, eventKind: 'agent_auto_save_receipt' } });
   const saved = receipt && decryptJsonFieldValue(cipher, receipt.toolResults);
