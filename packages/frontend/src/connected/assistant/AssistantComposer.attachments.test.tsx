@@ -21,6 +21,17 @@ function setup() {
   return { send, trigger };
 }
 describe('composer attachment integration', () => {
+  it('opens Excel import from the plus menu without sending the draft', async () => {
+    const onExcelOpen = vi.fn(); const send = vi.fn();
+    render(<AssistantComposer teacherId="teacher-a" draftScope="conversation-a" available onSend={send}
+      attachments={<MaterialUpload compact inAssistant teacherId="teacher-a" conversationId="conversation-a" onExcelOpen={onExcelOpen} />} />);
+    fireEvent.change(screen.getByLabelText('交给教学助手的工作'), { target: { value: '保留草稿' } });
+    fireEvent.click(screen.getByRole('button', { name: '上传图片、语音或 Excel' }));
+    fireEvent.click(screen.getByRole('button', { name: '上传 Excel 表格' }));
+    await waitFor(() => expect(onExcelOpen).toHaveBeenCalledTimes(1));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('交给教学助手的工作')).toHaveValue('保留草稿');
+  });
   it('opens an accessible dialog from the composer and returns focus without sending its draft', async () => {
     const { send, trigger } = setup();
     const dialog = screen.getByRole('dialog', { name: '上传图片或语音' });

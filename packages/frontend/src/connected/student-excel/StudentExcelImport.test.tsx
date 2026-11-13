@@ -18,13 +18,17 @@ describe('Excel 导入入口', () => {
     ] }] as never);
     vi.mocked(recognizeColumns).mockResolvedValue({ headerRow: 0, columns: { name: 0, grade: 1, paymentAmount: 2, purchasedLessons: 3, paidDate: 4, lessonDate: 5, lessonStart: 6, lessonEnd: 7, lessonFormat: 8, lessonStatus: 9, lessonDeduction: 10, balance: 11 } });
     vi.mocked(workspaceCommand).mockResolvedValue([{ row: 2, status: 'created', payment: 'created', lesson: 'created', balance: 'mismatch' }]);
-    const onImported = vi.fn().mockResolvedValue(undefined);
-    render(<StudentExcelImport teacherId="fake-teacher" onImported={onImported} />);
+    const onImported = vi.fn().mockResolvedValue(undefined); const onBusyChange = vi.fn(); const onViewStudents = vi.fn();
+    render(<StudentExcelImport teacherId="fake-teacher" onImported={onImported} onBusyChange={onBusyChange} onViewStudents={onViewStudents} />);
     fireEvent.change(screen.getByLabelText('选择 Excel 学生表格'), { target: { files: [new File(['fake'], 'students.xlsx')] } });
     await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/已新增 1 位学生/)).toBeInTheDocument();
     expect(screen.getByText(/联系方式/)).toBeInTheDocument();
     expect(screen.getByText(/表格课时余额无效或与流水不一致/)).toBeInTheDocument();
+    await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(false));
+    expect(onBusyChange).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole('link', { name: '查看学生名单' }));
+    expect(onViewStudents).toHaveBeenCalledTimes(1);
     expect(workspaceCommand).toHaveBeenCalledWith('student-excel-import', expect.objectContaining({ rows: [expect.objectContaining({ name: '小甲', payment: expect.objectContaining({ amount: 2000, lessonCount: 10 }), lesson: expect.objectContaining({ day: '2026-01-03', deduction: 1 }), balance: 8 })] }));
   });
   it('分批时把相同小班的成员放入同一批', async () => {

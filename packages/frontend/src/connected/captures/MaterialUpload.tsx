@@ -7,8 +7,8 @@ import { Plus } from 'lucide-react';
 import { AudioRecorder } from './AudioRecorder';
 
 interface Entry { file: File; type: 'image' | 'audio'; requestId: string; asset?: MaterialAsset }
-interface Props { compact?: boolean; teacherId: string; conversationId?: string; inAssistant?: boolean; onSaved?: (conversationId?: string) => void | Promise<void> }
-export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved, compact = false }: Props) {
+interface Props { compact?: boolean; teacherId: string; conversationId?: string; inAssistant?: boolean; onSaved?: (conversationId?: string) => void | Promise<void>; onExcelOpen?: () => void }
+export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved, compact = false, onExcelOpen }: Props) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const entriesRef = useRef<Entry[]>([]);
@@ -70,6 +70,7 @@ export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved
     finally { lock.current = false; if (active.current) setBusy(false); }
   }
   const content = <div className="material-upload-content">
+      {onExcelOpen && <div className="button-row"><button type="button" className="button secondary" disabled={busy || recording || awaitingReceipt || entries.length > 0} onClick={() => { setOpen(false); requestAnimationFrame(onExcelOpen); }}>上传 Excel 表格</button></div>}
       <p>一次提交一组 JPG、PNG、HEIC 图片，或一段 M4A、MP3、WAV 音频。图片可在待核对材料中逐张发起识别，结果需人工核对且不会自动写入档案；音频识别目前暂不可用，可补充文字后人工核对。</p>
       <label>选择图片或音频<input type="file" multiple accept=".jpg,.jpeg,.png,.heic,.m4a,.mp3,.wav" disabled={busy || awaitingReceipt || recording} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void select(files); }} /></label>
       <AudioRecorder disabled={busy || awaitingReceipt || entries.length > 0} onActiveChange={setRecording} onRecorded={file => { void select([file]); }} />
@@ -82,7 +83,7 @@ export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved
       {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
     </div>;
   return <section className={`material-upload${compact ? ' material-upload-compact' : ''}`} aria-label="提交图片或语音">
-    <button type="button" className="button secondary" aria-label="图片与语音" title="上传图片或语音" onClick={() => setOpen(value => !value)} aria-expanded={open}>{compact ? <Plus size={20} aria-hidden="true" /> : '图片与语音'}</button>
-    {open && (compact ? <Dialog title="上传图片或语音" closeDisabled={busy || recording} onClose={() => { if (!busy && !recording) setOpen(false); }}>{content}</Dialog> : content)}
+    <button type="button" className="button secondary" aria-label={onExcelOpen ? '上传图片、语音或 Excel' : '图片与语音'} title={onExcelOpen ? '上传图片、语音或 Excel' : '上传图片或语音'} onClick={() => setOpen(value => !value)} aria-expanded={open}>{compact ? <Plus size={20} aria-hidden="true" /> : '图片与语音'}</button>
+    {open && (compact ? <Dialog title={onExcelOpen ? '上传图片、语音或 Excel' : '上传图片或语音'} closeDisabled={busy || recording} onClose={() => { if (!busy && !recording) setOpen(false); }}>{content}</Dialog> : content)}
   </section>;
 }

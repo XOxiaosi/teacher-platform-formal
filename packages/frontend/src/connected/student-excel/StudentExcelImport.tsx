@@ -13,12 +13,12 @@ const str = (value: unknown) => value instanceof Date && !Number.isNaN(value.get
 const digest = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))).map(x => x.toString(16).padStart(2, '0')).join('');
 const groupKey = (row: PendingRow) => row.lesson?.format === '小班' && row.lesson.day && row.lesson.start && row.lesson.end ? JSON.stringify([row.lesson.day, row.lesson.start, row.lesson.end]) : null;
 
-export function StudentExcelImport({ teacherId, onImported }: { teacherId: string; onImported: () => Promise<void> }) {
+export function StudentExcelImport({ teacherId, onImported, onBusyChange, onViewStudents }: { teacherId: string; onImported: () => Promise<void>; onBusyChange?: (busy: boolean) => void; onViewStudents?: () => void }) {
   const [busy, setBusy] = useState(false), [status, setStatus] = useState(''), [issues, setIssues] = useState<SheetIssue[]>([]), [receipts, setReceipts] = useState<Receipt[]>([]);
   const input = useRef<HTMLInputElement>(null);
   async function importFile(file: File) {
     if (busy) return;
-    setBusy(true); setStatus('正在读取 Excel 表格…'); setIssues([]); setReceipts([]);
+    setBusy(true); onBusyChange?.(true); setStatus('正在读取 Excel 表格…'); setIssues([]); setReceipts([]);
     const problems: SheetIssue[] = [], saved: Receipt[] = []; let created = 0, total = 0;
     try {
       if (!file.name.toLowerCase().endsWith('.xlsx')) throw new Error('请选择 .xlsx 格式的 Excel 文件。');
@@ -82,12 +82,12 @@ export function StudentExcelImport({ teacherId, onImported }: { teacherId: strin
       }
       if (created) await onImported();
       setIssues(problems); setReceipts(saved);
-      setStatus(`已新增 ${created} 位学生。${total >= 20 ? '表格较长，请到下方学生名单逐项核对。' : '请核对学生名单。'}${problems.length ? `另有 ${problems.length} 项需处理，见下方。` : ''}`);
+      setStatus(`已新增 ${created} 位学生。${total >= 20 ? '表格较长，请到学生名单逐项核对。' : '请核对学生名单。'}${problems.length ? `另有 ${problems.length} 项需处理，见下方。` : ''}`);
     } catch (error) {
       if (created) { try { await onImported(); } catch { /* tell the user to refresh below */ } }
       setIssues(problems); setReceipts(saved);
       setStatus(`已收到 ${created} 位学生的保存回执。${error instanceof Error ? error.message : '导入未完成。'}请先刷新学生名单核对，勿重复提交。`);
-    } finally { setBusy(false); if (input.current) input.current.value = ''; }
+    } finally { setBusy(false); onBusyChange?.(false); if (input.current) input.current.value = ''; }
   }
   return <section aria-label="Excel 学生导入" className="student-excel-import">
     <input ref={input} hidden type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择 Excel 学生表格" disabled={busy} onChange={event => { const file = event.target.files?.[0]; if (file) void importFile(file); }} />
@@ -95,6 +95,7 @@ export function StudentExcelImport({ teacherId, onImported }: { teacherId: strin
     {status && <p role="status">{status}</p>}
     {receipts.length > 0 && receipts.length < 20 && <ul aria-label="本次导入回执">{receipts.map((item, index) => <li key={index}>{item.name} · {item.grade || '年级待补全'}{item.payment === 'created' ? ' · 缴费已导入' : ''}{item.lesson === 'created' ? ' · 上课记录已导入' : ''}{item.balance === 'created' ? ' · 期初课时已导入' : ''}</li>)}</ul>}
     {issues.length > 0 && <details open><summary>需要处理（{issues.length}）</summary><ul>{issues.map((issue, index) => <li key={index}>{issue.sheet}{issue.row ? ` 第 ${issue.row} 行` : ''}：{issue.reason}</li>)}</ul></details>}
+    {status && !busy && <p><a href="#/students" onClick={onViewStudents}>查看学生名单</a></p>}
     {!busy && <Button type="button" variant="outline" onClick={() => input.current?.click()}>选择 Excel 表格</Button>}
   </section>;
 }

@@ -21,6 +21,7 @@ interface Props {
   presentationMode?: 'formal' | 'sample';
   send: (conversationId: string, draft: AssistantDraft) => Promise<void>;
   onWorkspaceRefresh?: () => Promise<void>;
+  onExcelOpen?: () => void;
 }
 
 function mergePendingTurn(turns: AgentTurnDto[], pendingTurn: UserTurnDto | undefined): AgentTurnDto[] {
@@ -60,7 +61,7 @@ function collapseExecutionErrors(turns: AgentTurnDto[]): AgentTurnDto[] {
 
 const WORKSPACE_REFRESH_TERMINAL_STATUSES = new Set(['succeeded', 'partial', 'failed']);
 
-export function ConversationPanel({ teacherId, conversationId, transport, presentationMode = 'formal', messageState, send, onWorkspaceRefresh }: Props) {
+export function ConversationPanel({ teacherId, conversationId, transport, presentationMode = 'formal', messageState, send, onWorkspaceRefresh, onExcelOpen }: Props) {
   const session = useConversation(teacherId, conversationId, transport, messageState?.acceptedRequestId);
   const conversationBodyRef = useRef<HTMLDivElement>(null);
   const scrollIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -352,6 +353,6 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
         }}><ArrowDown size={15} />回到底部</Button>}
       </>}
     </div>
-    {session.conversation?.status === 'active' && <AssistantComposer teacherId={teacherId} draftScope={conversationId} messageState={messageState} available={Boolean(transport) && transport?.runtimeAvailability !== 'unavailable'} busy={session.busy} suggestedDraft={suggestedDraft} onSend={draft => send(conversationId, draft)} placeholder="继续交代要处理的教学工作…" attachments={presentationMode === 'formal' && <MaterialUpload teacherId={teacherId} conversationId={conversationId} inAssistant compact onSaved={async () => { await session.refresh(); }} />} />}
+    {session.conversation?.status === 'active' && <AssistantComposer teacherId={teacherId} draftScope={conversationId} messageState={messageState} available={Boolean(transport) && transport?.runtimeAvailability !== 'unavailable'} busy={session.busy} suggestedDraft={suggestedDraft} onSend={draft => send(conversationId, draft)} placeholder="继续交代要处理的教学工作…" attachments={presentationMode === 'formal' && <MaterialUpload teacherId={teacherId} conversationId={conversationId} inAssistant compact onSaved={async () => { await session.refresh(); }} onExcelOpen={onExcelOpen} />} />}
   </section>;
 }

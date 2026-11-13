@@ -18,6 +18,14 @@ const snapshot = () => ({ data: createDemoData(), studentVersions: { s1: 'v1', s
 beforeEach(() => { vi.clearAllMocks(); clearPendingPaymentRequests('teacher-a'); mock.availability.mockResolvedValue({ runtimeAvailability: 'unavailable' }); location.hash = '#/students'; mock.load.mockResolvedValue(snapshot()); mock.command.mockResolvedValue({}); mock.schedule.mockResolvedValue({}); mock.balance.mockResolvedValue({ purchased: 8, attended: 1, adjustments: 2, remaining: 9 }); mock.ledger.mockResolvedValue([]); mock.timeline.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50, hasMore: false }); mock.listDraftTasks.mockResolvedValue({ items: [] }); mock.prepareCorrection.mockResolvedValue({ confirmation: { id: 'correction-1', status: 'pending', lessonId: 'lesson-1', studentId: 's1', fromStatus: 'attended', toStatus: 'absent', reason: '签到复核' }, balanceBefore: { purchased: 10, attended: 1, adjustments: 0, remaining: 9 }, balanceAfter: { purchased: 10, attended: 0, adjustments: 0, remaining: 10 }, plannedLedgerEntry: null }); mock.confirmCorrection.mockResolvedValue({ confirmation: { id: 'correction-1', status: 'confirmed' }, lesson: { id: 'lesson-1', studentId: 's1', status: 'absent', updatedAt: 'v2' }, balance: { purchased: 10, attended: 0, adjustments: 0, remaining: 10 } }); });
 
 describe('connected workspace server-backed writes', () => {
+  it('opens Excel import directly on the today page', async () => {
+    location.hash = '#/today'; render(<ConnectedWorkspace />);
+    fireEvent.click(await screen.findByRole('button', { name: '＋ 导入 Excel' }));
+    expect(screen.getByRole('dialog', { name: '导入 Excel 表格' })).toBeInTheDocument();
+    expect(screen.getByLabelText('选择 Excel 学生表格')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(screen.queryByRole('dialog', { name: '导入 Excel 表格' })).not.toBeInTheDocument();
+  });
   async function preparePayment(amount = '200') {
     fireEvent.click(screen.getByRole('button', { name: '登记缴费' }));
     fireEvent.change(screen.getByLabelText('学生', { selector: 'select' }), { target: { value: 's1' } });

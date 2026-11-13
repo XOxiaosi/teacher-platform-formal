@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useState, type ReactNode } from 'react';
 import { PreviewActions } from './PreviewApp';
 import { Schedule, today as fallbackToday } from './data';
 import { scheduleObjectLabel, schedulesInRange } from './recurrence';
@@ -29,7 +29,7 @@ function weeklyFeeNote(fee: NonNullable<PreviewActions['data']['weeklyTeachingFe
   return `本周已计价 ${fee.attendedLessonCount} 节`;
 }
 
-export function TodayPage({ actions }: { actions: PreviewActions }) {
+export function TodayPage({ actions, excelUpload }: { actions: PreviewActions; excelUpload?: ReactNode }) {
   const today = actions.data.businessDate || fallbackToday;
   const [memo, setMemo] = useState('');
   const allSchedules = schedulesInRange(actions.data, today, today);
@@ -42,7 +42,7 @@ export function TodayPage({ actions }: { actions: PreviewActions }) {
   const toggleMemo = (id: string) => actions.toggleMemo ? commitAction(actions, () => actions.toggleMemo!(id, !actions.data.memos.find((item) => item.id === id)?.done)) : actions.setData((old) => ({ ...old, memos: old.memos.map((item) => item.id === id ? { ...item, done: !item.done } : item) }));
   const readableToday = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(`${today}T12:00:00+08:00`));
   return <section className="page preview-page today-page">
-    <header className="page-header today-page-header"><div><h1>今日工作台</h1><p>{readableToday} · 今天有 {schedules.length} 项排期</p></div></header>
+    <header className="page-header today-page-header"><div><h1>今日工作台</h1><p>{readableToday} · 今天有 {schedules.length} 项排期</p></div>{excelUpload}</header>
     <div className="today-overview" aria-label="今日重点">
       <div className="today-kpi today-kpi-courses"><span>今日排期</span><strong>{schedules.length}</strong><small>含待上课与已完成</small></div>
       <div className="today-kpi today-kpi-pending"><span>待完成</span><strong>{pending}</strong><small>{pending > 0 ? '今天尚待处理' : '今天的课程已处理'}</small><a className="today-kpi-action" href="#/schedules" onClick={showPending}>{pending > 0 ? '查看并处理排期' : '打开日程安排'}</a></div>
