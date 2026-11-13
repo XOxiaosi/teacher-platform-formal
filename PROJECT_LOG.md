@@ -1286,3 +1286,6 @@ root在无PG进程窗口正常生成binary Prisma Client，包含Student.ledgerR
 ### ANSWER-BOOK-20261114：语音错误定位
 
 用户在手机自带浏览器遇到“语音识别暂不可用”。原网页依赖浏览器 SpeechRecognition，未接独立 ASR，且将多种失败合并；具体原因尚未确认。answer-book:20261114-diagnose-v3 已部署，分别显示网络、权限、麦克风、语言与浏览器服务错误。脚本语法和模拟语音交互通过，线上新提示已回读；等待手机重试，不宣称语音已修复。
+### ANSWER-BOOK-20261114：Vosk 浏览器本地语音测试版
+
+用户授权单独接入 Vosk 测试版，路径 /answer-book/vosk-test/。使用 vosk-browser 0.0.8 和 Apache-2.0 Vosk 中文小模型，音频在浏览器内识别，识别文字发送给 DeepSeek；首次加载约 42 MiB 模型且服务器带宽较低。独立服务镜像 answer-book:vosk-build-6，原版入口和现有用量限制保留。本机以系统合成语音“明天吃啥”检验中文模型，结果为“明天 吃 啥”，模型加载界面通过；公网测试页已返回 200，公网模型下载校验及用户手机麦克风实际测试状态以交付说明为准。模型源和测试材料在 D:/xiaosi/answer-art/vosk-test，模型仅供测试，暂无安卓原生小组件。
