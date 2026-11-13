@@ -8,6 +8,7 @@ import { createFeedbackService } from '../../features/feedback/index.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { createFieldCipherFromEnv, decryptFieldValue, encryptFieldValue } from '../../shared/field-encryption/index.js';
 import { executeWorkspaceNote } from '../use-cases/workspace-notes.js';
+import { importStudentRows } from './student-excel-import.js';
 
 class Rejected extends Error { constructor(readonly detail: CommonError) { super(detail.message); } }
 function unwrap<T>(result: Result<T, CommonError>): T { if (!result.ok) throw new Rejected(result.error); return result.value; }
@@ -32,6 +33,11 @@ export function createWorkspaceWebService(options: { getClient: () => Promise<Pr
   const cipher = createFieldCipherFromEnv();
   async function execute(tx: Prisma.TransactionClient, teacherId: string, operation: string, body: Record<string, unknown>): Promise<unknown> {
     if (operation === 'memo-save' || operation === 'review-save') return unwrap(await executeWorkspaceNote(tx, teacherId, operation, body));
+    if (operation === 'student-excel-import') {
+      if (body.expectedTeacherId !== teacherId) throw new Rejected(validationError('登录账号已变化，请重新选择表格'));
+      if (!Array.isArray(body.rows) || body.rows.length < 1 || body.rows.length > 100) throw new Rejected(validationError('每批须包含 1 至 100 行学生资料'));
+      return importStudentRows(tx, teacherId, body.rows, text(body, 'clientRequestId', 128));
+    }
     if (operation === 'students') return unwrap(await createStudentService(tx).createStudent({ teacherId, name: text(body, 'name', 120), grade: text(body, 'grade', 120), ...(Object.hasOwn(body, 'unitPriceCents') ? { unitPriceCents: body.unitPriceCents as number | null } : {}) }));
     if (operation === 'feedback') return unwrap(await createFeedbackService({ prisma: tx, cipher }).createFeedback({ teacherId, studentId: text(body, 'studentId', 128), title: text(body, 'title', 300), content: text(body, 'content') }));
     if (operation === 'memos') return unwrap(await createMemoService({ prisma: tx, cipher }).createMemo({ teacherId, title: text(body, 'text', 1000), content: text(body, 'text', 1000), source: 'manual' }));

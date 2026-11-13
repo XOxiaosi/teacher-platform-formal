@@ -46,6 +46,10 @@ export function createTeachingConversation(teacherId: string): Promise<{ id: str
   return apiRequest('/teaching-conversations/current', { method: 'POST', teacherId });
 }
 
+export function createNewTeachingConversation(teacherId: string): Promise<{ id: string; createdAt: string }> {
+  return apiRequest('/teaching-conversations', { method: 'POST', teacherId });
+}
+
 export function sendTeachingTaskMessage(
   teacherId: string,
   input: { conversationId: string; clientRequestId: string; message: string },

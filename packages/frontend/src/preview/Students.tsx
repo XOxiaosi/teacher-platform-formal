@@ -21,16 +21,16 @@ import './student-directory.css';
 
 function inStudentProjection(item: Schedule, studentId: string) { return item.participants.includes(studentId); }
 
-export function StudentPages({ actions, studentId, recordPanel, timelinePanel, ledgerPanel, communicationPanel }: { actions: PreviewActions; studentId?: string; recordPanel?: (studentId: string) => ReactNode; timelinePanel?: (studentId: string) => ReactNode; ledgerPanel?: (studentId: string) => ReactNode; communicationPanel?: (studentId: string) => ReactNode }) { const student = actions.data.students.find((item) => item.id === studentId); return student ? <StudentDetail key={student.id} actions={actions} student={student} recordPanel={recordPanel} timelinePanel={timelinePanel} ledgerPanel={ledgerPanel} communicationPanel={communicationPanel} /> : <StudentList actions={actions} />; }
+export function StudentPages({ actions, studentId, recordPanel, timelinePanel, ledgerPanel, communicationPanel, importPanel }: { actions: PreviewActions; studentId?: string; recordPanel?: (studentId: string) => ReactNode; timelinePanel?: (studentId: string) => ReactNode; ledgerPanel?: (studentId: string) => ReactNode; communicationPanel?: (studentId: string) => ReactNode; importPanel?: ReactNode }) { const student = actions.data.students.find((item) => item.id === studentId); return student ? <StudentDetail key={student.id} actions={actions} student={student} recordPanel={recordPanel} timelinePanel={timelinePanel} ledgerPanel={ledgerPanel} communicationPanel={communicationPanel} /> : <StudentList actions={actions} importPanel={importPanel} />; }
 
-function StudentList({ actions }: { actions: PreviewActions }) {
+function StudentList({ actions, importPanel }: { actions: PreviewActions; importPanel?: ReactNode }) {
   const newStudent = () => actions.open('新增学生', <StudentForm onCancel={actions.close} onSave={(name, grade, unitPriceCents) => {
     if (actions.saveStudent) return commitAction(actions, () => actions.saveStudent!(name, grade, undefined, unitPriceCents), () => { actions.close(); actions.toast('学生已添加'); });
     actions.setData(old => ({ ...old, students: [...old.students, { id: `s-${Date.now()}`, name, grade, unitPriceCents, balance: 0, notes: [] }] }));
     actions.close(); actions.toast('学生已添加');
   }} />);
   const editStudent = (student: Student) => actions.open(`编辑学生 · ${student.name}`, <StudentForm student={student} onCancel={actions.close} onSave={(name, grade, unitPriceCents) => saveStudent(actions, student, name, grade, unitPriceCents)} />);
-  return <StudentDirectory actions={actions} onCreate={newStudent} onEdit={editStudent} onPayment={student => openPaymentRegistration(actions, student.id)} />;
+  return <StudentDirectory actions={actions} onCreate={newStudent} onEdit={editStudent} onPayment={student => openPaymentRegistration(actions, student.id)} importPanel={importPanel} />;
 }
 function saveStudent(actions: PreviewActions, student: Student, name: string, grade: string, unitPriceCents: number | null) { if (actions.saveStudent) return commitAction(actions, () => actions.saveStudent!(name, grade, student.id, unitPriceCents), () => { actions.close(); actions.toast('学生资料已更新'); }); actions.setData((old) => ({ ...old, students: old.students.map((item) => item.id === student.id ? { ...item, name, grade, unitPriceCents } : item) })); actions.close(); actions.toast('学生资料已更新'); }
 

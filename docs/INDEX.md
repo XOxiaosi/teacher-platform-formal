@@ -1,5 +1,9 @@
 # 教师 AI 工作平台项目索引
 
+## A31 Excel 自动导入（开发中）
+
+需求见 [PRODUCT A31](../PRODUCT.md#a31excel-学生资料缴费和课时导入2026-11-13)；学生名单入口及识别在 `packages/frontend/src/connected/student-excel/`，教师隔离和逐批事务在 `packages/backend/src/app/routes/student-excel-import.ts`。支持范围及未完成项见 PROJECT_LOG 的 `EXCEL-IMPORT-20261113`，不能仅凭代码入口认定全部记录已支持。
+
 本索引只回答“需求由哪些模块、文件、接口和验证承担”。现行需求在 [PRODUCT.md](../PRODUCT.md)，动态状态、问题和交接在 [PROJECT_LOG.md](../PROJECT_LOG.md)，协作边界在 [AGENTS.md](../AGENTS.md)。历史材料不能覆盖这三个入口。
 
 ## A30 当前设计入口：Windows桌面与排课站整合

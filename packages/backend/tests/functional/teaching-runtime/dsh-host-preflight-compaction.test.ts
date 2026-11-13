@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { compactionSourceDigest, compatibleHistory, deriveCompactionSources, hasVerifiedCompactionSources, splitUtf8Source } from '../../../../../scripts/dsh-teaching-host.js';
 import type { DshHostRunRequest } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 

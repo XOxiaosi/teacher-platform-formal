@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { PreviewActions } from './PreviewApp';
 import type { Student } from './data';
 import { today as fallbackToday } from './data';
@@ -13,7 +13,7 @@ import { Card } from '@/components/ui/card';
 export const studentStatusLabel = (student: Student) => ({ active: '在读', paused: '已暂停', finished: '已结课' })[student.currentStatus ?? 'active'] ?? '待核对';
 export const needsRenewal = (student: Student) => (!student.currentStatus || student.currentStatus === 'active') && student.balance <= 3;
 
-export function StudentDirectory({ actions, onCreate, onEdit, onPayment }: { actions: PreviewActions; onCreate: () => void; onEdit: (student: Student) => void; onPayment: (student: Student) => void }) {
+export function StudentDirectory({ actions, onCreate, onEdit, onPayment, importPanel }: { actions: PreviewActions; onCreate: () => void; onEdit: (student: Student) => void; onPayment: (student: Student) => void; importPanel?: ReactNode }) {
   const { students } = actions.data;
   const [query, setQuery] = usePreviewState(actions, 'students.query', '');
   const [grade, setGrade] = usePreviewState(actions, 'students.grade', '');
@@ -38,6 +38,7 @@ export function StudentDirectory({ actions, onCreate, onEdit, onPayment }: { act
   const renewalCount = students.filter(needsRenewal).length;
   return <section className="page preview-page students-page student-directory">
     <header className="page-header"><div><h1>我的学生</h1><p>学生名单、课程安排与课时情况</p></div><Button onClick={onCreate}>+ 新增学生</Button></header>
+    {importPanel}
     <div className="student-directory-overview" aria-label="学生概览"><div><span>学生总数</span><strong>{students.length}<small>人</small></strong></div><div><span>在读学生</span><strong>{activeCount}<small>人</small></strong></div><div className={renewalCount ? 'is-warning' : ''}><span>待续费</span><strong>{renewalCount}<small>人</small></strong><p>在读且剩余不超过 3 课时</p></div></div>
     <Card className="student-directory-card" role="region" aria-label="学生名单">
       <div className="student-directory-tabs" aria-label="学生范围">{[['all', '全部学生', students.length], ['renewal', '待续费', renewalCount], ['paused', '已暂停', students.filter(student => student.currentStatus === 'paused').length], ['finished', '已结课', students.filter(student => student.currentStatus === 'finished').length]].map(([key, label, count]) => <button type="button" key={key} aria-pressed={filter === key} aria-label={`${label} ${count}`} onClick={() => setFilter(String(key))}>{label}<span>{count}</span></button>)}</div>

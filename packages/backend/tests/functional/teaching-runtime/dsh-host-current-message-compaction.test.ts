@@ -28,6 +28,7 @@ describe('DSH oversized current user-message recovery', () => {
         import { join } from 'node:path';
         import { readdir, readFile } from 'node:fs/promises';
         import { pathToFileURL } from 'node:url';
+        process.stdin.setEncoding('utf8');
         let input = '';
         for await (const chunk of process.stdin) input += chunk;
         const { hostPath, runtimeRoot, request } = JSON.parse(input);

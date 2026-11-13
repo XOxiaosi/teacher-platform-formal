@@ -36,6 +36,8 @@ export interface ConfirmableActionExecutorInput {
   pendingActionId: string;
   /** Trusted runtime metadata, never a model argument. */
   executionSource?: 'agent-autosave';
+  /** Trusted internal import source; not provided by a model. */
+  importSource?: 'excel';
   teacherId: string;
   target: {
     type: PendingActionTargetType;

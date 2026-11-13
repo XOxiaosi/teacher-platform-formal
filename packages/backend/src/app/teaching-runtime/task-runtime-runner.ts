@@ -1,3 +1,5 @@
+import { createLeaseMonitor, type RuntimeLeaseScheduler } from './runtime-lease-monitor.js';
+export type { RuntimeLeaseScheduler } from './runtime-lease-monitor.js';
 import { createAiOperations } from './ai-operations.js';
 import { avoidUnsupportedDebtSettlement } from './debt-reply-safety.js';
 import { registerOperationTools } from './operation-tools.js';
@@ -9,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { decryptFieldValue, decryptJsonFieldValue, encryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
-import type { TeachingTaskLease, TeachingTaskService } from '../../features/teaching-tasks/types.js';
+import type { TeachingTaskLease, TeachingTaskService, TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 import { createTeachingQueryTools, type TeachingQueryTools } from './teaching-query-tools.js';
 import { createTeachingRegistry } from './create-teaching-registry.js';
 import { toTaskRuntimeAvailability, type TeachingRuntimeCheckpoint, type TeachingRuntimeDriver, type TeachingRuntimeError } from './runtime-driver.js';
@@ -18,7 +20,6 @@ import { createTeacherPreferencesService } from '../../features/teacher-preferen
 import { classifyTeachingFunction, resolveTeachingUsageChannel } from '../../features/usage-reporting/usage-metadata.js';
 import type { TeacherServiceQueryDependencies } from './teacher-service-query-tools.js';
 import type { ContentServiceOptions } from '../../features/teaching-content/types.js';
-import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.js';
 export interface TeachingTaskRuntimeRunnerOptions {
   contentAccess?: Pick<ContentServiceOptions, 'registryClient' | 'getOwnerClient'>;
   sourceAccess?: TeachingSourceAccess;
@@ -34,10 +35,6 @@ export interface TeachingTaskRuntimeRunnerOptions {
   heartbeatMs?: number;
   scheduler?: RuntimeLeaseScheduler;
 }
-export interface RuntimeLeaseScheduler {
-  setTimeout(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
-  clearTimeout(handle: ReturnType<typeof setTimeout>): void;
-}
 export interface TeachingTaskRuntimeRunner {
   run(input: { teacherId: string; taskId: string; recovery?: boolean }): Promise<Result<RunValue, CommonError>>;
 }
@@ -48,50 +45,6 @@ type ClaimedExecution = {
   executionId: string;
 };
 const DEFAULT_HEARTBEAT_MS = 15_000;
-function createLeaseMonitor(
-  tasks: TeachingTaskService,
-  lease: TeachingTaskLease,
-  heartbeatMs: number,
-  scheduler: RuntimeLeaseScheduler,
-) {
-  const controller = new AbortController();
-  let stopped = false;
-  let lost = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let inFlight: Promise<void> | undefined;
-  const schedule = () => {
-    if (stopped || lost) return;
-    timer = scheduler.setTimeout(() => {
-      inFlight = heartbeat().finally(() => { inFlight = undefined; });
-    }, heartbeatMs);
-  };
-  const heartbeat = async () => {
-    if (stopped || lost) return;
-    try {
-      const result = await tasks.heartbeat(lease);
-      if (!result.ok) {
-        lost = true;
-        controller.abort();
-        return;
-      }
-    } catch {
-      lost = true;
-      controller.abort();
-      return;
-    }
-    schedule();
-  };
-  schedule();
-  return {
-    signal: controller.signal,
-    get lost() { return lost; },
-    async stop() {
-      stopped = true;
-      if (timer !== undefined) scheduler.clearTimeout(timer);
-      await inFlight;
-    },
-  };
-}
 function stableJson(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
@@ -406,8 +359,9 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           contextEpoch: snapshot.contextEpoch,
           checkpoint,
           history,
-          tools: { definitions: recordIntent ? taskTools.definitions.filter(tool => recordTools.has(tool.name)) : taskTools.definitions,
+          tools: { definitions: message.startsWith('[EXCEL_STRUCTURE_ONLY_V1]\n') ? [] : recordIntent ? taskTools.definitions.filter(tool => recordTools.has(tool.name)) : taskTools.definitions,
             async execute(name, args) {
+            if (message.startsWith('[EXCEL_STRUCTURE_ONLY_V1]\n')) return err(validationError('表格结构识别不能调用业务工具', 'tool'));
             if (recordIntent && !recordTools.has(name)) return err(validationError('本次只整理所选学生的教学记录', 'tool'));
             if (correctionNeedsTeacherCount && name !== 'support.reportAnomaly'
               && !taskTools.definitions.some(tool => tool.name === name && tool.sideEffect === 'read'))
