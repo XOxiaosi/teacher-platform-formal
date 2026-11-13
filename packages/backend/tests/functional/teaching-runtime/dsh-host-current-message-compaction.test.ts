@@ -33,6 +33,7 @@ describe('DSH oversized current user-message recovery', () => {
         const { hostPath, runtimeRoot, request } = JSON.parse(input);
         const { runDshHost, createHostToolBridge } = await import(pathToFileURL(hostPath).href);
         const observedRequests = [];
+        let providerMainCalls = 0;
         const moduleCache = new Map();
         const load = async relativePath => {
           if (relativePath === 'packages/llm/llm-deepseek/src/index.ts') {
@@ -41,6 +42,10 @@ describe('DSH oversized current user-message recovery', () => {
               class OfflineAdapter extends llm.LlmAdapter {
                 async *stream(options) {
                   observedRequests.push(options);
+                  if (options.purpose !== 'compaction' && providerMainCalls++ === 0) {
+                    yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'synthetic provider context limit' } } };
+                    return;
+                  }
                   const source = options.messages.flatMap(message => message.content
                     .flatMap(block => block.type === 'text' ? [block.text] : [])).join('\\n');
                   const retained = ['前两人是高一物理', '周六10-12', '后两人是高三物理', '周日14-16', '第二人9月20日', '缴10次2600元', '每次260元', '只登记她的五次出勤',
@@ -79,7 +84,8 @@ describe('DSH oversized current user-message recovery', () => {
           const main = observedRequests.filter(options => options.purpose !== 'compaction');
           const sourceInput = compaction.flatMap(options => options.messages.flatMap(message =>
             message.content.flatMap(block => block.type === 'text' ? [block.text] : []))).join('\\n');
-          const mainInput = main.flatMap(options => options.messages.flatMap(message =>
+          const firstMainInput = main[0].messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\\n');
+          const mainInput = main.slice(1).flatMap(options => options.messages.flatMap(message =>
             message.content.flatMap(block => block.type === 'text' ? [block.text] : []))).join('\\n');
           const walk = async dir => (await Promise.all((await readdir(dir, { withFileTypes: true })).map(entry =>
             entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]))).flat();
@@ -104,7 +110,7 @@ describe('DSH oversized current user-message recovery', () => {
             .flatMap(block => block.type === 'text' ? [block.text] : [])).join('\\n') ?? '';
           process.stdout.write(JSON.stringify({ result, resumed, resumePrompt, resumeVisibleTools: resumeMain?.tools?.map(tool => tool.name) ?? [],
             admittedToolNames: request.tools.map(tool => tool.name.replaceAll('.', '_')), compactionCalls: compaction.length, mainCalls: main.length,
-            sourceInput, mainInput, rawAppendPreserved: rawText === request.message, sourceSummaryIncludesCurrent: Boolean(summary),
+            sourceInput, mainInput, firstMainInput, rawAppendPreserved: rawText === request.message, sourceSummaryIncludesCurrent: Boolean(summary),
             checkpointIncludesCurrent: Boolean(checkpoint), visibleTools: main[0]?.tools?.map(tool => tool.name) ?? [], budgetFrames }));
         } finally { bridge.close(); }
       `;
@@ -122,7 +128,8 @@ describe('DSH oversized current user-message recovery', () => {
       expect(output.resumePrompt).toContain('weeklySchedules数组');
       expect(output.resumeVisibleTools.sort()).toEqual(output.admittedToolNames.sort());
       expect(output.compactionCalls).toBeGreaterThan(1);
-      expect(output.mainCalls).toBe(1);
+      expect(output.mainCalls).toBe(2);
+      expect(output.firstMainInput).toContain(message);
       expect(output.sourceInput).toContain('原始任务开头');
       expect(output.sourceInput).toContain('原始任务结尾');
       expect(output.sourceInput).toContain('前两人是高一物理');
@@ -155,7 +162,8 @@ describe('DSH oversized current user-message recovery', () => {
       const settlements = output.budgetFrames.filter((frame: any) => frame.type === 'budget_settle');
       expect(reservations.length).toBeGreaterThan(1);
       expect(settlements).toHaveLength(reservations.length);
-      expect(settlements.every((frame: any) => frame.usage?.promptTokens === 80 && frame.usage?.completionTokens === 20)).toBe(true);
+      expect(settlements.filter((frame: any) => frame.usage === null)).toHaveLength(1);
+      expect(settlements.filter((frame: any) => frame.usage !== null).every((frame: any) => frame.usage?.promptTokens === 80 && frame.usage?.completionTokens === 20)).toBe(true);
     } finally {
       await rm(sessionRoot, { recursive: true, force: true });
     }

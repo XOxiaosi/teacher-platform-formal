@@ -182,28 +182,6 @@ export function compactionSourceDigest(events: any[], seqs: number[]): string | 
   return createHash('sha256').update(stableJson(records), 'utf8').digest('hex');
 }
 
-function preflightFailure(code: string, message: string) {
-  return { type: 'finish', reason: { kind: 'error', failure: { code, message } } };
-}
-
-/** Exact provider-wire preflight. Oversize turns enter DSH's normal request-error
- * path so old history can be compacted before any budget reservation/provider call. */
-export function createBudgetPreflight(policy: HostRequest['budget'], serialize: (options: any) => any,
-  onOversize: (options: any) => void,
-  measure = (options: any) => measureTextRequest(options, policy, serialize)) {
-  return (options: any, next: () => AsyncIterable<any>): AsyncIterable<any> => {
-    let measurement;
-    try { measurement = measure(options); }
-    catch { return next(); }
-    if (measurement.fits) return next();
-    onOversize(options);
-    return (async function* () {
-      yield preflightFailure('CONTEXT_WINDOW_EXCEEDED',
-        `单次请求的保守输入预检超过本次预算（${measurement.maxInputTokens} tokens）；平台未截断原文，这次超限请求未提交。请稍后重试，或联系平台支持检查本次请求容量。`);
-    })();
-  };
-}
-
 export function deriveCompactionSources(session: any, range: { start: number; end: number }, input: any): Array<{ seq: number; role: string; sourceType: string; text: string }> {
   const nodes: number[] = session.surface.nodes;
   const start = nodes.indexOf(range.start);

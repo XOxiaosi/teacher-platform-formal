@@ -58,6 +58,7 @@ function requestFor(sessionRoot: string, patch: Partial<DshHostRunRequest> = {})
     history: patch.history ?? [],
     tools: patch.tools ?? [],
     budget,
+    ...(patch.teacherPreferences ? { teacherPreferences: patch.teacherPreferences } : {}),
   };
 }
 
@@ -196,7 +197,7 @@ describe('pinned DSH input-budget recovery integration', () => {
 
   afterAll(() => vi.unstubAllGlobals());
 
-  it('fits the full production directory on a fresh request and lets the agent retrieve memory before preparing', async () => {
+  it('allows full production directory and teacher preferences past the old byte estimate', async () => {
     const sessionRoot = await newSessionRoot();
     const cipher = createFieldCipher(Buffer.alloc(32, 7));
     const getClient = async (): Promise<never> => { throw new Error('NO_DATABASE_CALLS_FOR_DEFINITIONS'); };
@@ -213,76 +214,47 @@ describe('pinned DSH input-budget recovery integration', () => {
     const message = '给他安排周五晚上7点到9点，高三一对一，每节550元。';
     const outcome = await runWithFakeProvider(requestFor(sessionRoot, {
       sessionId: 'synthetic-fresh-full-directory', message, history: [{ role: 'user', content: message }], tools,
-      budget: { model: FAKE_MODEL, version: 1, maxInputTokens: 65_536, maxOutputTokens: 4096 },
+      teacherPreferences: { background: '合成教师偏好'.repeat(80), expression: '自然简洁', revision: 1 },
+      budget: { model: FAKE_MODEL, version: 1, maxInputTokens: 65_536, maxOutputTokens: 8192 },
     }));
     expect(outcome.ok, JSON.stringify(outcome)).toBe(true);
     expect(outcome.calls).toHaveLength(3);
     expect(outcome.calls.every((call: { purpose: string | null }) => call.purpose !== 'compaction')).toBe(true);
-    expect(outcome.measurements.every((measurement: CapturedMeasurement) => measurement.fits)).toBe(true);
+    expect(outcome.providerMeasurements.some((measurement: CapturedMeasurement) => !measurement.fits)).toBe(true);
     expect(outcome.toolFrames).toEqual(['conversation.memory.search', 'students.intake.prepare']);
     expect(outcome.result.reply).toBe(FINAL_REPLY);
     console.info('fresh production context budget', JSON.stringify({ tools: tools.length, modelCalls: outcome.calls.length,
       upperBounds: outcome.measurements.map((measurement: CapturedMeasurement) => measurement.upperBound) }));
   }, 30_000);
 
-  it('preflights the first request, source-compacts and settles summary calls, then retries with all key facts', async () => {
+  it('sends the intact original request when its conservative estimate exceeds the former cap', async () => {
     const sessionRoot = await newSessionRoot();
     const oldTask = `${FACT_LINE}\n背景资料：${'synthetic context '.repeat(4_000)}`;
     const request = requestFor(sessionRoot, {
-      sessionId: 'synthetic-budget-compaction',
-      executionId: 'synthetic-budget-compaction-exec',
-      history: [
-        { role: 'user', content: oldTask },
-        { role: 'assistant', content: '收到，已记录原始安排。' },
-        { role: 'user', content: '补充：排除条件和姓名映射状态都按教师原文保留。' },
-        { role: 'assistant', content: '已记录补充信息。' },
-      ],
+      sessionId: 'synthetic-no-local-size-review',
+      history: [{ role: 'user', content: oldTask }, { role: 'assistant', content: '收到。' }],
     });
-
-    const { ok, result, error, calls, sourceFacts, budgetCalls, measurements, providerMeasurements } = await runWithFakeProvider(request);
-    expect(ok, JSON.stringify({ result, error, calls, sourceFacts, budgetCalls, measurements })).toBe(true);
-    const summaryRequests = calls.filter((entry: any) => entry.purpose === 'compaction');
-    const conversationRequests = calls.filter((entry: any) => entry.purpose === null);
-    const settled = budgetCalls.filter((call: CapturedBudgetCall) => call.type === 'budget_settle');
-    const mainText = conversationRequests.map((entry: any) => entry.text).join('\n');
-
-    expect(result.outcome).toBe('completed');
-    expect(result.reply).toBe(FINAL_REPLY);
-    expect(summaryRequests.length).toBeGreaterThan(0);
-    expect(conversationRequests).toHaveLength(1);
-    expect(calls.at(-1).purpose).toBeNull();
-    expect(calls.slice(0, -1).every((entry: any) => entry.purpose === 'compaction')).toBe(true);
-    expect(sourceFacts.flat()).toEqual(expect.arrayContaining(FACTS));
-    expect(measurements.find((entry: CapturedMeasurement) => entry.purpose === undefined)?.fits).toBe(false);
-    // A whole-span probe may exceed the budget and fall back to complete source
-    // fragments. Probes must not be confused with paid adapter dispatches.
-    expect(measurements.some((entry: CapturedMeasurement) => entry.purpose === 'compaction' && !entry.fits)).toBe(true);
-    expect(providerMeasurements).toHaveLength(calls.length);
-    expect(providerMeasurements.every((entry: CapturedMeasurement) => entry.fits)).toBe(true);
-    expect(measurements.filter((entry: CapturedMeasurement) => entry.purpose === undefined).at(-1)?.fits).toBe(true);
-    expect(mainText).toContain('<compacted-summary>');
-    for (const fact of FACTS) expect(mainText).toContain(fact);
-    expect(mainText).toContain(request.message);
-
-    expect(budgetCalls.filter((call: CapturedBudgetCall) => call.type === 'budget_reserve')).toHaveLength(calls.length);
-    expect(settled).toHaveLength(calls.length);
-    expect(settled.every((call: CapturedBudgetCall) => call.usage?.promptTokens === 100 && call.usage.completionTokens === 20)).toBe(true);
-    expect(budgetCalls.map((call: CapturedBudgetCall) => call.type)).toEqual(calls.flatMap(() => ['budget_reserve', 'budget_settle']));
+    const output = await runWithFakeProvider(request);
+    expect(output.ok, JSON.stringify(output)).toBe(true);
+    expect(output.result.outcome).toBe('completed');
+    expect(output.calls).toHaveLength(1);
+    expect(output.providerMeasurements[0].fits).toBe(false);
+    expect(output.calls[0].text).toContain(oldTask);
+    expect(output.calls[0].text).toContain(request.message);
+    expect(output.budgetCalls.map((call: CapturedBudgetCall) => call.type)).toEqual(['budget_reserve', 'budget_settle']);
   });
 
-  it('returns a typed failure without a provider call when configured capacity cannot fit even the extraction protocol', async () => {
+  it('does not locally reject a short message based on an artificially tiny input cap', async () => {
     const sessionRoot = await newSessionRoot();
     const request = requestFor(sessionRoot, {
-      sessionId: 'synthetic-budget-below-extraction-floor',
-      executionId: 'synthetic-budget-below-extraction-floor-exec',
+      sessionId: 'synthetic-small-cap-no-review',
       message: '普通短任务',
       budget: { model: FAKE_MODEL, version: 1, maxInputTokens: 1, maxOutputTokens: 800 },
     });
-
     const output = await runWithFakeProvider(request);
-    expect(output.ok).toBe(false);
-    expect(output.error).toMatchObject({ code: 'DSH_BUDGET_INPUT_TOO_LARGE' });
-    expect(output.calls).toHaveLength(0);
-    expect(output.budgetCalls).toHaveLength(0);
+    expect(output.ok, JSON.stringify(output)).toBe(true);
+    expect(output.calls).toHaveLength(1);
+    expect(output.calls[0].text).toContain(request.message);
+    expect(output.budgetCalls.map((call: CapturedBudgetCall) => call.type)).toEqual(['budget_reserve', 'budget_settle']);
   });
 });

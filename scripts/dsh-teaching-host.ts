@@ -13,7 +13,6 @@ type HostRequest = DshHostRunRequest;
 import { startDshHostProtocol } from './dsh-teaching-host-protocol.js';
 import {
   compatibleHistory as compatibleHistoryWithSummary,
-  createBudgetPreflight,
   deriveCompactionSources,
   hasVerifiedCompactionSources,
   splitUtf8Source,
@@ -22,7 +21,7 @@ import {
   textFromMessage,
 } from './dsh-teaching-compaction.js';
 import { buildTeachingSystemPrompt, projectTeachingModelToolDefinitions } from './dsh-teaching-system-prompt.js';
-export { createBudgetPreflight, deriveCompactionSources, hasVerifiedCompactionSources, splitUtf8Source, compactionSourceDigest } from './dsh-teaching-compaction.js';
+export { deriveCompactionSources, hasVerifiedCompactionSources, splitUtf8Source, compactionSourceDigest } from './dsh-teaching-compaction.js';
 interface HostResult {
   sessionId: string;
   lastEventSeq: number;
@@ -353,12 +352,6 @@ export async function runDshHost(root: string, request: HostRequest, bridge: Ret
       maxTokens: request.budget.maxOutputTokens,
       compactionRetries: 0, maxOverflowRetries: 1,
     });
-    ctx.on('llm/stream', createBudgetPreflight(request.budget, serializeRequest, (options) => {
-      if (options.purpose === 'compaction') return;
-      const agent = ctx.agents.get(options.sessionId);
-      if (!agent) return;
-      planContextLimitRecovery(agent);
-    }, requestMeter.measure), { global: true, prepend: true });
     ctx.on('agent/request-error', async ({ agent, failure, signal }: any, next: () => Promise<any>) => {
       if (failure.code !== 'CONTEXT_WINDOW_EXCEEDED' || signal.aborted) return next();
       planContextLimitRecovery(agent);

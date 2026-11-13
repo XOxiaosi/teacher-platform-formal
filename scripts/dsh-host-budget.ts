@@ -128,7 +128,9 @@ export function boundedTextRequest(
 export function budgetedStream(policy: DshHostBudgetPolicy, bridge: ReturnType<typeof createHostBudgetBridge>, serialize: (options: any) => any,
   meter = createTextRequestMeter(policy, serialize)) {
   return async function* (options: any, next: () => AsyncIterable<any>) {
-    try { if (!meter.measure(options).fits) throw new DshBudgetHostError('DSH_BUDGET_INPUT_TOO_LARGE'); }
+    // Preserve provider/model and text-only validation without blocking on the
+    // conservative UTF-8 byte estimate; the provider enforces its context limit.
+    try { meter.measure(options); }
     catch (failure) { bridge.block(failure instanceof DshBudgetHostError ? failure.code : 'DSH_BUDGET_UNAVAILABLE'); throw failure; }
     const recordUsage = meter.capture(options);
     const id = await bridge.reserve();

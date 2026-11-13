@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { compactionSourceDigest, compatibleHistory, createBudgetPreflight, deriveCompactionSources, hasVerifiedCompactionSources, splitUtf8Source } from '../../../../../scripts/dsh-teaching-host.js';
+import { compactionSourceDigest, compatibleHistory, deriveCompactionSources, hasVerifiedCompactionSources, splitUtf8Source } from '../../../../../scripts/dsh-teaching-host.js';
 import type { DshHostRunRequest } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 
 const request: DshHostRunRequest = {
@@ -13,27 +13,7 @@ const request: DshHostRunRequest = {
   budget: { model: 'synthetic-only', version: 1, maxInputTokens: 50000, maxOutputTokens: 1000 }, tools: [],
 };
 
-describe('DSH first-request budget preflight and compaction provenance', () => {  it('preflights the exact provider serialization and never reaches budget/provider next when over limit', async () => {
-    const serialize = (options: any) => ({ messages: options.messages.map((message: any) => ({
-      role: message.role, content: message.content.map((block: any) => block.text).join(''),
-    })), tools: options.tools ?? [] });
-    const options: any = { provider: 'deepseek-official', model: 'synthetic-only', maxTokens: 1000,
-      messages: [{ role: 'user', content: [{ type: 'text', text: '正常教师请求'.repeat(200) }] }] };
-    const onOversize = vi.fn();
-    const overLimit = createBudgetPreflight({ ...request.budget, maxInputTokens: 1200 }, serialize, onOversize);
-    const providerNext = vi.fn(async function* () { yield { type: 'finish', reason: { kind: 'stop' } }; });
-    const chunks: any[] = [];
-    for await (const chunk of overLimit(options, providerNext)) chunks.push(chunk);
-    expect(providerNext).not.toHaveBeenCalled();
-    expect(onOversize).toHaveBeenCalledWith(options);
-    expect(chunks).toEqual([{ type: 'finish', reason: { kind: 'error', failure: expect.objectContaining({ code: 'CONTEXT_WINDOW_EXCEEDED' }) } }]);
-    expect(chunks[0]!.reason.failure.message).toContain('平台未截断原文');
-    expect(chunks[0]!.reason.failure.message).not.toMatch(/拆分|拆成|短任务/);
-    const fits = createBudgetPreflight({ ...request.budget, maxInputTokens: 20_000 }, serialize, vi.fn());
-    const accepted = vi.fn(async function* () { yield { type: 'finish', reason: { kind: 'stop' } }; });
-    for await (const chunk of fits(options, accepted)) expect(chunk.type).toBe('finish');
-    expect(accepted).toHaveBeenCalledOnce();
-  });
+describe('DSH compaction provenance', () => {
   it('trusts only complete compaction replacements whose raw source event sequence and bounds match', () => {
     const sourceEvents: any[] = [
       { seq: 0, type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '原始教师任务' }] } },
@@ -184,7 +164,7 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
     expect(parts.at(-1)!.end).toBe(bytes.length);
     for (const part of parts) expect(Buffer.byteLength(part.text, 'utf8')).toBeLessThanOrEqual(5);
   });
-  it('runs first-request preflight, budgeted source compaction, and one successful retry without network or database access', async () => {
+  it('preserves full input and handles a real provider context overflow without network or database access', async () => {
     const runtimeRoot = resolve(process.cwd(), '..', '..', '..', 'teacher-platform-dsh-runtime');
     await expect(stat(join(runtimeRoot, 'vendor', 'cordis', 'src', 'index.ts'))).resolves.toBeDefined();
     await expect(stat(join(runtimeRoot, 'tsconfig.json'))).resolves.toBeDefined();
@@ -277,7 +257,8 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
             const compaction = calls.filter(options => options.purpose === 'compaction');
             const extractionInputs = compaction.flatMap(options => options.messages.flatMap(message =>
               message.content.flatMap(block => block.type === 'text' ? [block.text] : []))).join('\\n');
-            outputs.push({ result, compactionCalls: compaction.length,
+            const mainInputs = calls.filter(options => options.purpose !== 'compaction').flatMap(options => options.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))).join('\\n');
+            outputs.push({ result, mainInputs, compactionCalls: compaction.length,
               mainCalls: calls.filter(options => options.purpose !== 'compaction').length, extractionInputs, budgetFrames });
           } catch (error) {
             outputs.push({ failure: { message: error.message, code: error.code },
@@ -299,22 +280,21 @@ describe('DSH first-request budget preflight and compaction provenance', () => {
       const outputs = JSON.parse(child.stdout);
       expect(outputs[0]?.failure, `${JSON.stringify(outputs, null, 2)}\n${child.stderr}`).toBeUndefined();
       expect(outputs[1]?.failure, `${JSON.stringify(outputs, null, 2)}\n${child.stderr}`).toBeUndefined();
-      for (const output of outputs.slice(0, 2)) {
-        expect(output.result.outcome).toBe('completed');
-        expect(output.result.reply).toContain('安全重试');
-        expect(output.compactionCalls).toBeGreaterThan(0);
-        expect(output.extractionInputs).toContain('2600元');
-        expect(output.extractionInputs).toContain('第二人的五次出勤');
-        expect(output.extractionInputs).toContain('排除同音写法甲和乙');
-        expect(output.extractionInputs).toContain('助手猜测的姓名映射未确认');
-        const reservations = output.budgetFrames.filter((frame: any) => frame.type === 'budget_reserve');
-        const settlements = output.budgetFrames.filter((frame: any) => frame.type === 'budget_settle');
-        expect(reservations.length).toBeGreaterThan(1);
-        expect(settlements).toHaveLength(reservations.length);
-      }
+      expect(outputs[0]!.result.outcome).toBe('completed');
+      expect(outputs[0]!.compactionCalls).toBe(0);
       expect(outputs[0]!.mainCalls).toBe(1);
-      expect(outputs[0]!.budgetFrames.filter((frame: any) => frame.type === 'budget_settle')
-        .every((frame: any) => frame.usage?.promptTokens === 60 && frame.usage?.completionTokens === 20)).toBe(true);
+      for (const fact of ['2600元', '第二人的五次出勤', '排除同音写法甲和乙', '助手猜测的姓名映射未确认'])
+        expect(outputs[0]!.mainInputs).toContain(fact);
+      const output = outputs[1]!;
+      expect(output.result.outcome).toBe('completed');
+      expect(output.result.reply).toContain('安全重试');
+      expect(output.compactionCalls).toBeGreaterThan(0);
+      for (const fact of ['2600元', '第二人的五次出勤', '排除同音写法甲和乙', '助手猜测的姓名映射未确认'])
+        expect(output.extractionInputs).toContain(fact);
+      const reservations = output.budgetFrames.filter((frame: any) => frame.type === 'budget_reserve');
+      const settlements = output.budgetFrames.filter((frame: any) => frame.type === 'budget_settle');
+      expect(reservations.length).toBeGreaterThan(1);
+      expect(settlements).toHaveLength(reservations.length);
       expect(outputs[1]!.mainCalls).toBe(2);
       expect(outputs[1]!.compactionCalls).toBe(1);
       expect(outputs[2]!.failure?.code).toBe('DSH_BUDGET_INPUT_TOO_LARGE');

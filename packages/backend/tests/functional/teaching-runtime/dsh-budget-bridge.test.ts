@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDshBudgetBridge, type DshBudgetService } from '../../../src/app/teaching-runtime/dsh-budget-bridge.js';
 import { boundedTextRequest, budgetedStream, createHostBudgetBridge, createTextRequestMeter, measureTextRequest, settledUsage } from '../../../../../scripts/dsh-host-budget.js';
 import type { DshHostBudgetCall, DshHostRunRequest } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
-import { createBudgetPreflight } from '../../../../../scripts/dsh-teaching-compaction.js';
 
 const policy = { model: 'synthetic-only', version: 1, maxInputTokens: 10000, maxOutputTokens: 800 };
 const request: DshHostRunRequest = { sessionId: 'session-a', executionId: 'execution-a', sessionRoot: '/synthetic',
@@ -61,15 +60,12 @@ describe('authoritative unchanged-prefix metering', () => {
     expect(meter.measure(original)).toEqual(measureTextRequest(original, policy, serialize));
     expect(createTextRequestMeter(policy, serialize).measure(followup()).fits).toBe(false);
   });
-  it('shares settled usage between the real reservation guard and overflow preflight', async () => {
-    const f = fixture(), meter = createTextRequestMeter(policy, serialize), overflow = vi.fn();
-    const bounded = budgetedStream(policy, f.host, serialize, meter);
-    const preflight = createBudgetPreflight(policy, serialize, overflow, meter.measure);
+  it('records settled usage for successive provider calls without rejecting byte estimates', async () => {
+    const f = fixture(), meter = createTextRequestMeter(policy, serialize);
+    const send = budgetedStream(policy, f.host, serialize, meter);
     const next = async function* () { yield { type: 'usage', usage }; yield { type: 'finish', reason: { kind: 'stop' } }; };
-    await collect(preflight(first, () => bounded(first, next)));
-    const appended = followup();
-    await collect(preflight(appended, () => bounded(appended, next)));
-    expect(overflow).not.toHaveBeenCalled();
+    await collect(send(first, next));
+    await collect(send(followup(), next));
     expect(f.reserve).toHaveBeenCalledTimes(2);
     expect(f.settle).toHaveBeenCalledTimes(2);
     f.host.close();
@@ -123,12 +119,17 @@ describe('per-provider-call durable budget bridge', () => {
     if (kind === 'throw') await expect(collect(stream)).rejects.toThrow('provider interrupted'); else await collect(stream);
     expect(f.settle).toHaveBeenCalledWith(expect.any(String), 'teacher-a', null);
   });
-  it('does not call or reserve a model for oversized input, hidden image blocks, or a forged cap', async () => {
-    const f = fixture(); const next = vi.fn(async function* () {});
-    const over = { ...options, messages: [{ role: 'user', content: [{ type: 'text', text: '字'.repeat(10000) }] }] };
-    await expect(collect(budgetedStream(policy, f.host, serialize)(over, next))).rejects.toThrow('DSH_BUDGET_INPUT_TOO_LARGE');
-    expect(f.reserve).not.toHaveBeenCalled(); expect(next).not.toHaveBeenCalled();
-    expect(over.messages[0].content[0].text.length).toBe(10000);
+  it('passes byte-estimate-over-limit text intact while retaining protocol and image validation', async () => {
+    const f = fixture(); const next = vi.fn(async function* () { yield { type: 'finish', reason: { kind: 'stop' } }; });
+    const text = '字'.repeat(10000);
+    const over = { ...options, messages: [{ role: 'user', content: [{ type: 'text', text }] }] };
+    await collect(budgetedStream(policy, f.host, serialize)(over, next));
+    expect(f.reserve).toHaveBeenCalledTimes(1); expect(next).toHaveBeenCalledTimes(1);
+    expect(over.messages[0].content[0].text).toBe(text);
+    const invalid = fixture(), forbidden = vi.fn(async function* () {});
+    const image = { ...options, messages: [{ content: [{ type: 'tool-result', content: [{ type: 'image' }] }] }] };
+    await expect(collect(budgetedStream(policy, invalid.host, serialize)(image, forbidden))).rejects.toThrow('DSH_BUDGET_TEXT_ONLY');
+    expect(invalid.reserve).not.toHaveBeenCalled(); expect(forbidden).not.toHaveBeenCalled();
     expect(() => boundedTextRequest({ ...options, maxTokens: 5000 }, policy, serialize)).toThrow();
     expect(() => boundedTextRequest({ ...options, messages: [{ content: [{ type: 'tool-result', content: [{ type: 'image' }] }] }] }, policy, serialize)).toThrow();
   });
