@@ -1,5 +1,9 @@
 # 教师 AI 工作平台项目索引
 
+## 物理题库学生账号与刷题记录
+
+需求见 [PRODUCT PHYSICS-STUDENT-20261114](../PRODUCT.md#physics-student-20261114物理题库学生账号与刷题记录)，上线和验证见 PROJECT_LOG 同编号。独立题库源码在 `D:/xiaosi/output/study-desk-physics/`：`student-account.js` 负责学生登录及待同步队列，`student-admin.html` 负责教师查看；`student-service/core.mjs`、`http.mjs`、`teacher-auth.mjs` 分别负责独立加密存储、账号/记录接口及教师身份校验，`backup.mjs` 负责在线快照，`compose.public.yaml` 定义独立数据卷和服务。学生账号与教师学生档案没有自动关联。
+
 ## A31 Excel 自动导入（已上线，有已知限制）
 
 需求见 [PRODUCT A31](../PRODUCT.md#a31excel-学生资料缴费和课时导入2026-11-13)；学生名单入口及识别在 `packages/frontend/src/connected/student-excel/`，教师隔离和逐批事务在 `packages/backend/src/app/routes/student-excel-import.ts`。支持范围及未完成项见 PROJECT_LOG 的 `EXCEL-IMPORT-20261113`，不能仅凭代码入口认定全部记录已支持。
