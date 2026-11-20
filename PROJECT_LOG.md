@@ -1306,3 +1306,7 @@ root在无PG进程窗口正常生成binary Prisma Client，包含Student.ledgerR
 ### ANSWER-BOOK-20261114：文字网页与 Android 测试包
 
 用户要求网站改为打字输入，同时制作 Android 测试 App。网页入口 /answer-book/ 已改为文本输入并实测模型回答与星空揭晓；Vosk 语音网页测试入口保留。独立 Android 工程 D:/xiaosi/answer-art/android-app，安装包 D:/xiaosi/answer-art/release/答案之书-安卓测试版.apk（debug 测试签名、约 61 MiB、最低 Android 8.0，内置 Vosk 中文模型、语音输入、星空揭晓、2×2 和 4×2 小组件）。答案服务镜像 answer-book:vosk-build-8 增加无 Origin 的 Android 客户端标识入口，保留同源网页与现有频率和每日限额；Java HTTP 真实调用返回 200，原网站与物理抢答 200。APK 编译与 v2 签名验证通过，清单含两种小组件、麦克风和网络权限，ARM 两种 ABI 和模型文件已核验；未在 Android 设备或模拟器安装，语音、画面、权限和小组件行为待用户手机实测。
+
+### ANSWER-BOOK-20261120：下线与删除
+
+用户要求删除答案之书项目。网页入口已关闭并返回 404，专用容器、用量卷及专属镜像标签已删除；本机独立目录已移除。保留教师平台与其他站点依赖的共享镜像层、数据库、文件卷、共享密钥及共享历史。下线前后五个站点页面状态和前 32 KiB 一致；数据库及后端容器未变化。手机未连接，设备内如有安装副本未处理。
