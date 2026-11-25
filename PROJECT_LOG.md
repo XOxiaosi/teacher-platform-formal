@@ -1,5 +1,11 @@
 # 项目日志
 
+## RESUME-20261125｜刘震网页简历上线
+
+- 用户确认将 Codex CLI 版简历部署到教师站。公开入口为 [刘震网页简历](https://teachercoding.work/resume/)。保留原正文、首屏动效、项目展开和板书视频。域名根路径仍提供教师工作台。
+- 基于现网网页镜像 `sha256:0aaf5a4614db2585da48ecaea8bea7cef4c212dfd574ba48161730b6a5a70faa`，第一步新增 `/resume/` 下 8 个文件，原 94 个网页文件及当时的 Nginx 配置通过镜像哈希比对。第二步只增加 `/resume` 的 HTTPS 308 跳转，最终镜像为 `sha256:5016aa20695ba8c8026ea85a496d03e583b37b9c747da803910c31366ccfd5d8`。已核对 backend、db、环境和数据卷。
+- 公网下载核验 8 个文件哈希一致，视频支持分段请求。Edge 在 1440px 和 390px 视口实测项目展开、旧锚点定位、板书播放和减少动态效果。教师主站、管理页、电路工坊、物理题库和英语闪卡返回 HTTP 200。部署证据保存在 `C:/Users/15626/.codex/local-data/teacher-platform-a18-deploy/resume-20261125-v1/` 与 `resume-20261125-v2/`。
+
 ## JUNIOR-CIRCUIT-20261114｜电路工坊独立页面上线
 
 - 用户要求发布桌面文件 `C:/Users/15626/Desktop/junior-circuit-刘老师工作室.html`，在线入口 `https://teachercoding.work/junior-circuit/`。原文件 37,669,176 字节，SHA-256 `2cf8c9a394825e523b6b231a7624351819a9d4fc197ef4484c27da55ce260742`；文件未移动或改写。页面自含素材，离线首屏无额外网络请求；浏览器本地存档不随文件转移或自动与线上同步。
