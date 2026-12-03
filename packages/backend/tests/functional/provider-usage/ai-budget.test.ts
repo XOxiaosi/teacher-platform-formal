@@ -38,6 +38,20 @@ afterAll(async () => {
 });
 
 describe('持久AI额度与费用预占', () => {
+  it('供应商附带缓存命中数时仍结算，缓存数字进入调用日志', async () => {
+    const configured = await service.configure(policy, 0, actor);
+    const teacherId = await teacher();
+    const identifiers = { sessionId: 'cache-usage', executionId: 'execution' };
+    const onCall = vi.fn(async () => {});
+    const bridge = createDshBudgetBridge({ service, teacherId, ...identifiers,
+      policy: { ...policy, version: configured.version }, onCall });
+    await bridge.handle({ type: 'budget_reserve', callId: 1, ...identifiers });
+    await bridge.handle({ type: 'budget_settle', callId: 1, ...identifiers,
+      usage: { promptTokens: 20, completionTokens: 10, cacheHitTokens: 8 } });
+    expect(bridge.usage).toMatchObject({ modelCalls: 1, inputTokens: 20, outputTokens: 10, usageStatus: 'reported' });
+    expect(onCall).toHaveBeenLastCalledWith(expect.objectContaining({ cacheHitTokens: 8 }));
+    expect(await prisma.aiBudgetReservation.findFirst({ where: { teacherId } })).toMatchObject({ state: 'reported', heldTokens: 30 });
+  });
   it('用数据库时刻结算未知和已报告消耗，不受主机时钟偏移影响', async () => {
     await service.configure(policy, 0, actor);
     const id = await teacher();

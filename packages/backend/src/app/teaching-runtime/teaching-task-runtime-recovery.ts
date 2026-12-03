@@ -13,6 +13,7 @@ export interface TeachingTaskRecovery {
 export function createTeachingTaskRuntimeRecovery(options: {
   prisma: PrismaClient;
   tasks: Pick<TeachingTaskService, 'recoverInterrupted'>;
+  runtimeVersion?: string;
   pool?: DatabaseClientPool;
   /** Only isolated synthetic fixtures may omit registry identities. */
   allowUnregisteredTeachers?: boolean;
@@ -50,7 +51,7 @@ export function createTeachingTaskRuntimeRecovery(options: {
       where: {
         ...(teacherId ? { teacherId } : {}),
         ...(cursor ? { id: { gt: cursor } } : {}),
-        runtimeVersion: 'dsh-v1', currentExecutionId: { not: null },
+        runtimeVersion: options.runtimeVersion ?? 'dsh-v1', currentExecutionId: { not: null },
         conversation: { status: 'active', runtimeOwner: 'dsh-v1' },
         OR: [{ status: 'queued' }, { status: 'running', leaseExpiresAtTs: { lte: now } }],
       },

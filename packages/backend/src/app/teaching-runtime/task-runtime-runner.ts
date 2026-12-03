@@ -274,7 +274,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         }
         let checkpoint: TeachingRuntimeCheckpoint | null;
         try {
-          if (snapshot.runtimeVersion !== 'dsh-v1' || options.driver.runtimeVersion !== snapshot.runtimeVersion) {
+          if (options.driver.runtimeVersion !== snapshot.runtimeVersion) {
             throw new Error('runtime-version');
           }
           const candidate = validCheckpoint(
@@ -351,6 +351,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           taskId: snapshot.id,
           executionId: execution.id,
           message,
+          interrupted: claimedResult.value.interrupted,
           requestId: userTurn.id,
           usageChannel,
           functionCategory,

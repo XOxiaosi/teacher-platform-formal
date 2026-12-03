@@ -117,7 +117,8 @@ export function createAiBudgetService(prisma: Pick<PrismaClient, 'aiBudgetSettin
         const clock = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
         if (!usage) return tx.aiBudgetReservation.update({ where: { id }, data: { state: 'unknown', settledAtTs: clock[0].now } });
         const overrun = usage.promptTokens > row.maxInputTokens || usage.completionTokens > row.maxOutputTokens;
-        return tx.aiBudgetReservation.update({ where: { id }, data: { ...usage,
+        return tx.aiBudgetReservation.update({ where: { id }, data: {
+          promptTokens: usage.promptTokens, completionTokens: usage.completionTokens,
           state: overrun ? 'overrun' : 'reported', heldTokens: usage.promptTokens + usage.completionTokens,
           heldCostMicroCny: budgetCost(usage.promptTokens, usage.completionTokens, row), settledAtTs: clock[0].now } });
       });

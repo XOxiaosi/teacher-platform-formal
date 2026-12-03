@@ -5,6 +5,7 @@ export interface TeachingRuntimeInput {
   teacherId: string;
   taskId: string;
   executionId: string;
+  interrupted?: boolean;
   message: string;
   requestId?: string;
   /** Trusted platform classifications; no user content is stored in the budget ledger. */
@@ -22,7 +23,7 @@ export interface TeachingRuntimeInput {
 
 export interface TeachingRuntimeCheckpoint {
   schemaVersion: 1;
-  runtimeVersion: 'dsh-v1';
+  runtimeVersion: 'dsh-v1' | 'octop-v1';
   contextEpoch: number;
   lastEventKey: string;
 }
@@ -46,9 +47,7 @@ export interface TeachingRuntimeError extends CommonError {
   retryable: boolean;
 }
 
-/** Platform port, not another agent loop. Only a verified DSH adapter implements
- * run. Tests may inject an explicitly labelled test adapter; production has no
- * fallback to the previous model/provider route. */
+/** The platform owns tasks and receipts. The configured driver runs the agent. */
 export interface TeachingRuntimeDriver {
   readonly availability: 'unavailable' | 'test' | 'ready';
   readonly runtimeVersion: string;

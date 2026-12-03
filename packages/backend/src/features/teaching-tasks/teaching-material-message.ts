@@ -49,7 +49,7 @@ export function createMaterialMessageRecorder(context: ReturnType<typeof createT
         } });
         const task = await tx.taskRuntime.create({ data: {
           teacherId: input.teacherId, conversationId: input.conversationId, originExecutionId: execution.id,
-          currentExecutionId: execution.id, status: 'waiting_input', runtimeVersion: 'dsh-v1',
+          currentExecutionId: execution.id, status: 'waiting_input', runtimeVersion: context.runtimeVersion,
           contextEpoch: 0, version: 1, leaseEpoch: 0, attemptCount: 0, createdAtTs: at, updatedAtTs: at,
         } });
         const userTurn = await context.event(tx, input.conversationId, input.teacherId, task.id, execution.id,

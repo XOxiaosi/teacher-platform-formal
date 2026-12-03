@@ -69,6 +69,7 @@ export function createTaskContext(
   const getClient = options.getClient ?? (async () => options.prisma);
   const cipher = options.cipher ?? createFieldCipherFromEnv();
   const availability = options.runtimeAvailability ?? "unavailable";
+  const runtimeVersion = options.runtimeVersion ?? 'dsh-v1';
   const leaseMs = options.leaseMs ?? LEASE_MS;
   const sourceAccess = options.sourceAccess;
   const sourceRefsCurrent = (db: Db, teacherId: string, refs: SourceRef[]) =>
@@ -214,5 +215,5 @@ export function createTaskContext(
   }
 
 
-  return { getClient, cipher, availability, leaseMs, sourceAccess, writable, now, lockConversation, lockTask, event, authorized, sourceRefsCurrent, invalidateContext };
+  return { getClient, cipher, availability, runtimeVersion, leaseMs, sourceAccess, writable, now, lockConversation, lockTask, event, authorized, sourceRefsCurrent, invalidateContext };
 }

@@ -54,7 +54,11 @@ export function buildConnectedLocalEnvironment(configuration, source = process.e
 export async function startConnectedLocal(requested = process.argv[2]) {
   const directory = validateConnectedLocalDirectory(requested);
   const marker = join(directory, 'connected-local.json');
-  const platformAI = connectedPlatformAI(directory, root);
+  const octop = process.argv[3] === '--octop';
+  const octopConfig = join(dirname(directory), 'octop-local.json');
+  if (octop && !existsSync(octopConfig)) throw new Error('缺少本地 Octop 配置。');
+  const platformAI = octop ? { TEACHER_OCTOP_LOCAL_CONFIG: octopConfig } : connectedPlatformAI(directory, root);
+  const backendPort = octop ? 17828 : 3001;
   const run = (command, args, env) => {
     const result = spawnSync(command, args, { cwd: root, env, stdio: 'inherit', windowsHide: true });
     if (result.error || result.status !== 0) throw new Error(`${command} 执行失败，数据目录保留供排查。`);
@@ -70,7 +74,7 @@ export async function startConnectedLocal(requested = process.argv[2]) {
   });
   const version = spawnSync('initdb', ['--version'], { encoding: 'utf8' });
   if (version.status !== 0 || !/PostgreSQL\) 17\./.test(version.stdout)) throw new Error('本地验收需要 PostgreSQL 17。');
-  if (await listening(3001)) throw new Error('3001 已占用，未停止或覆盖现有服务。');
+  if (await listening(backendPort)) throw new Error(`端口 ${backendPort} 已占用，未停止或覆盖现有服务。`);
   let configuration;
   if (existsSync(directory)) {
     if (!existsSync(marker)) throw new Error('已有目录没有本项目验收标记，拒绝使用。');
@@ -81,7 +85,7 @@ export async function startConnectedLocal(requested = process.argv[2]) {
     configuration = { kind: 'teacher-platform-connected-local/v1', directory: realpathSync(directory), port: await freePort(), encryptionKey: randomBytes(32).toString('hex'), actionSecret: randomBytes(32).toString('hex') };
     writeFileSync(marker, JSON.stringify(configuration), { flag: 'wx', mode: 0o600 });
   }
-  const env = { ...buildConnectedLocalEnvironment(configuration), ...connectedWechat(directory) };
+  const env = { ...buildConnectedLocalEnvironment(configuration), ...(octop ? {} : connectedWechat(directory)), PORT: String(backendPort) };
   const pgEnv = { ...env, PGHOST: '127.0.0.1', PGPORT: String(configuration.port), PGUSER: 'postgres', PGDATABASE: 'postgres' };
   const pgdata = join(directory, 'postgres');
   const fresh = !existsSync(join(pgdata, 'PG_VERSION'));
@@ -96,8 +100,9 @@ export async function startConnectedLocal(requested = process.argv[2]) {
     if (fresh) run('createdb', ['teacher_platform'], pgEnv);
     run(process.execPath, [join(root, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy', '--schema', join(root, 'packages/contracts/prisma')], env);
     run(process.execPath, [join(root, 'scripts/seed-connected-local.mjs')], env);
+    if (octop) run(process.execPath, [join(root, 'scripts/seed-octop-local-budget.mjs')], env);
     child = spawn(process.execPath, [join(root, 'packages/backend/dist/index.js')], { cwd: root, env: { ...env, ...platformAI }, stdio: 'inherit', windowsHide: true });
-    console.log(`本地实测后端：http://127.0.0.1:3001；持久数据：${directory}；${platformAI.DSH_RUNTIME_ENABLED ? '已加载平台 AI 配置，发送消息可能产生模型费用。' : '平台 AI 未启用。'}${env.WECHAT_ILINK_ENABLED === 'true' ? '微信扫码连接已启用，须教师在手机确认。' : '微信关闭。'}`);
+    console.log(`本地实测后端：http://127.0.0.1:${backendPort}；持久数据：${directory}。${octop ? '已配置 Octop，发送消息可能产生模型费用。' : platformAI.DSH_RUNTIME_ENABLED ? '已加载平台 AI 配置，发送消息可能产生模型费用。' : '平台 AI 未启用。'}${env.WECHAT_ILINK_ENABLED === 'true' ? '微信扫码连接已启用，须教师在手机确认。' : '微信关闭。'}`);
     const code = await new Promise((resolveExit, reject) => { child.once('error', reject); child.once('exit', (value) => resolveExit(value ?? 0)); });
     process.exitCode = code;
   } finally {

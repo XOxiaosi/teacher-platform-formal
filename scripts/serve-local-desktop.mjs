@@ -67,7 +67,10 @@ export function createDesktopWeb({ projectRoot = root, port = 7513, backendPort 
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const server = createDesktopWeb().listen(7513, '127.0.0.1', () => console.log('教师工作台：http://127.0.0.1:7513/#/agent'));
+  const octop = process.argv[2] === '--octop';
+  const port = octop ? 17829 : 7513;
+  const server = createDesktopWeb({ port, backendPort: octop ? 17828 : 3001 }).listen(port, '127.0.0.1',
+    () => console.log(`教师工作台：http://127.0.0.1:${port}/#/agent`));
   process.once('SIGTERM', () => server.close());
   process.once('SIGINT', () => server.close());
 }

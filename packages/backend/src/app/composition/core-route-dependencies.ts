@@ -75,7 +75,7 @@ import {
   createDatabaseConfirmableActionRegistry,
 } from '../confirmation/index.js';
 import { createAgendaQuery } from '../agenda/index.js';
-import { createConfiguredRealDshDriver } from './real-dsh-config.js';
+import { createConfiguredTeachingRuntime } from './teaching-runtime-config.js';
 import { createTeachingTaskRuntimeWorker } from '../teaching-runtime/teaching-task-runtime-worker.js';
 import { createTeachingTaskRuntimeRecovery } from '../teaching-runtime/teaching-task-runtime-recovery.js';
 import { createAppStorageForMode, createPlatformServicesForMode } from './platform-services-assembly.js';
@@ -89,7 +89,6 @@ import type {
 } from './types.js';
 
 export { createAppStorageForMode, createPlatformServicesForMode };
-
 export function createCoreRouteDependencies(
   prisma: PrismaClient,
   options?: CoreRouterOptions,
@@ -111,19 +110,19 @@ export function createCoreRouteDependencies(
   let providerUsageService: ProviderUsageService | undefined;
   const budgetService = createAiBudgetService(options?.rawPrisma ?? prisma);
   const configuredTeachingDriver = options?.teachingRuntimeDriver
-    ?? createConfiguredRealDshDriver(() => providerUsageService, process.env, budgetService, options?.rawPrisma ?? prisma);
+    ?? createConfiguredTeachingRuntime(localSafeMode, () => providerUsageService, budgetService, options?.rawPrisma ?? prisma);
   const teachingRuntimeAvailability = options?.teachingRuntimeWorker
     ? toTaskRuntimeAvailability(options.teachingRuntimeWorker.availability)
     : configuredTeachingDriver
       ? toTaskRuntimeAvailability(configuredTeachingDriver.availability)
       : 'unavailable';
-  // Persist messages independently; no HTTP request can enable a test executor.
   const teachingTasks = createTeachingTaskService({
     prisma,
     getClient: clientProvider.getClient,
     cipher: fieldCipher,
     sourceAccess,
     runtimeAvailability: teachingRuntimeAvailability,
+    runtimeVersion: configuredTeachingDriver?.runtimeVersion,
   });
   if (configuredTeachingDriver && options?.dbRouter && !options.dbPool) {
     throw new Error('教学任务恢复需要与数据库路由配套的连接池');
@@ -135,6 +134,7 @@ export function createCoreRouteDependencies(
         recovery: createTeachingTaskRuntimeRecovery({
           prisma,
           tasks: teachingTasks,
+          runtimeVersion: configuredTeachingDriver.runtimeVersion,
           pool: options?.dbRouter ? options.dbPool : undefined,
           onError: () => options?.logger?.warn('教学任务恢复扫描未能访问教师数据库'),
         }),

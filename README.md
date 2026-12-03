@@ -50,6 +50,12 @@ npm run test:governance
 
 此部署不依赖聊天执行器生命周期，但需要电脑、WSL和Docker保持运行；重启电脑后用上述入口恢复。遵循Docker官方的[重启策略](https://docs.docker.com/engine/containers/start-containers-automatically/)与[持久卷](https://docs.docker.com/engine/storage/volumes/)机制，不将自动重启表述为断电后仍在线。现网与旧本机真实数据均独立保留。
 
+### 本机 Octop 教师工作台
+
+打开 `http://127.0.0.1:17829/#/agent`，可用本机合成账号 `a@example.test` 和初始密码 `12345678` 试用。关闭浏览器后，Windows 后台仍可接受请求。重开电脑后运行 `pwsh -File scripts/start-octop-local.ps1`。新机器首次启动用 `-DeepSeekKeyFile` 指定源代码树外的已有凭据文件，启动器只保存文件路径。
+
+这一入口用 Octop Harness 运行助手，使用 DeepSeek Flash 实际计费。学生、排课、课时、确认和历史检索走教师平台原有服务，数据库独立，只含本机验收资料。后台绑定 `127.0.0.1:17828`，公网和现有 Docker 测试入口按各自配置运行。中断的 Octop 回合按已有回执核对后再发新指令。
+
 ### 历史本机教师工作台（A18后业务后台已暂停）
 
 以下为A17及更早的本机运行说明，不是当前测试入口。旧 `启动教师工作台.cmd` 对应网页 `7513`、后端 `3001`、数据库 `7435`；A18迁移后旧业务后台暂停，不能用它恢复旧副本并与现网同时写入。以后更新该常驻环境也应先按Docker方式实施，真实数据迁移须另按既有授权。

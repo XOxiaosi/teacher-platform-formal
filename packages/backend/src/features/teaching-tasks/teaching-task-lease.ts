@@ -183,7 +183,7 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
         } });
         await tx.agentExecution.update({ where: { id: updated.currentExecutionId! }, data: { status: 'running', stage: 'model', finishedAtTs: null, updatedAtTs: at } });
         await event(tx, updated, at, 'task_state', '任务开始执行');
-        return { task: taskDto(updated, cipher, availability), lease: {
+        return { task: taskDto(updated, cipher, availability), interrupted: task.status === 'running', lease: {
           taskId: task.id, teacherId: task.teacherId, leaseToken: token, leaseEpoch: updated.leaseEpoch,
         } };
       });

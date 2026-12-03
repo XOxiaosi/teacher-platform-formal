@@ -43,6 +43,7 @@ export interface CreateTeachingTaskServiceOptions {
   cipher?: FieldCipher;
   /** Internal integration/test switch. It is never derived from an HTTP request. */
   runtimeAvailability?: RuntimeAvailability;
+  runtimeVersion?: string;
   leaseMs?: number;
   sourceAccess?: TeachingSourceAccess;
 }
@@ -61,7 +62,7 @@ export interface TeachingTaskService {
   listTasks(input: { teacherId: string; conversationId?: string; cursor?: string; limit?: number }): Promise<Result<{ items: TaskDTO[]; nextCursor: string | null }, CommonError>>;
   listTaskEvents(input: { teacherId: string; taskId: string; afterSeq?: number; limit?: number }): Promise<Result<{ items: TaskEventDTO[]; nextSeq: number | null }, CommonError>>;
   resume(input: { teacherId: string; taskId: string; executionId: string; expectedVersion: number }): Promise<Result<{ task: TaskDTO; replayed: boolean }, CommonError>>;
-  claim(input: { teacherId: string; taskId: string; recovery?: boolean }): Promise<Result<{ task: TaskDTO; lease: TeachingTaskLease } | { task: TaskDTO; unavailable: true }, CommonError>>;
+  claim(input: { teacherId: string; taskId: string; recovery?: boolean }): Promise<Result<{ task: TaskDTO; lease: TeachingTaskLease; interrupted?: boolean } | { task: TaskDTO; unavailable: true }, CommonError>>;
   /** Settle superseded work or mark an interrupted run for review without tools. */
   recoverInterrupted(input: { teacherId: string; taskId: string }): Promise<Result<TaskDTO | null, CommonError>>;
   heartbeat(input: TeachingTaskLease): Promise<Result<TaskDTO, CommonError>>;

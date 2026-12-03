@@ -175,7 +175,7 @@ export function createTeachingTaskService(options: CreateTeachingTaskServiceOpti
                 originExecutionId: execution.id,
                 currentExecutionId: execution.id,
                 status: initialStatus,
-                runtimeVersion: "dsh-v1",
+                runtimeVersion: context.runtimeVersion,
                 dshSessionRef: null,
                 dshCheckpoint: Prisma.DbNull,
                 contextEpoch: 0,
@@ -201,6 +201,7 @@ export function createTeachingTaskService(options: CreateTeachingTaskServiceOpti
               where: { id: task.id },
               data: {
                 currentExecutionId: execution.id,
+                runtimeVersion: context.runtimeVersion,
                 // A new message is a fresh model context, even in an existing
                 // task. Retrying the same execution still uses its checkpoint.
                 contextEpoch: { increment: 1 },
