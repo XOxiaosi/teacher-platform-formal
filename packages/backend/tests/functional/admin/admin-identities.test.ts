@@ -17,8 +17,8 @@ const ownerEmail = `f20-owner-${suffix}@example.com`;
 const operatorEmail = `f20-operator-${suffix}@example.com`;
 const teacherInviteEmail = `f20-teacher-invite-${suffix}@example.com`;
 const bootstrapPassword = 'bootstrap-password-123';
-const ownerPassword = 'platform-owner-password-123';
-const operatorPassword = 'operations-password-123';
+const ownerPassword = 'owner-123';
+const operatorPassword = 'oper-1234';
 const ownerAuth = createAdminAuthService({
   email: bootstrapEmail,
   passwordHash: hashAdminPassword(bootstrapPassword),
@@ -70,6 +70,9 @@ describe('F20 管理员身份与角色边界', () => {
     expect((await bootstrapAgent.get('/api/v1/admin/auth/me')).body.data.role).toBe('bootstrap');
     expect((await bootstrapAgent.get('/api/v1/admin/teachers')).status).toBe(403);
     expect((await bootstrapAgent.post('/api/v1/admin/auth/bootstrap-owner').send({ email: ownerEmail, password: ownerPassword })).status).toBe(400);
+    await bootstrapAgent.post('/api/v1/admin/auth/bootstrap-owner').send({
+      confirm: true, email: ownerEmail, password: ownerPassword.slice(0, 8),
+    }).expect(400);
     expect(await prisma.adminAccount.count()).toBe(1);
     expect((await prisma.adminAccount.findUniqueOrThrow({ where: { email: ownerEmail } })).role).toBeNull();
 
@@ -98,6 +101,9 @@ describe('F20 管理员身份与角色边界', () => {
     expect(storedInvitation?.tokenHash).not.toBe(rawToken);
     expect(await prisma.adminAuditLog.count({ where: { actorEmail: ownerEmail, action: 'admin.invitation.create', objectId: invitation.id } })).toBe(1);
 
+    await request(app).post('/api/v1/admin/auth/accept-invitation').send({
+      confirm: true, token: rawToken, password: operatorPassword.slice(0, 8),
+    }).expect(400);
     const accepted = await request(app).post('/api/v1/admin/auth/accept-invitation').send({ confirm: true, token: rawToken, password: operatorPassword });
     expect(accepted.status).toBe(201);
     expect(accepted.body.data).toMatchObject({ email: operatorEmail, role: 'operations_admin', status: 'active' });

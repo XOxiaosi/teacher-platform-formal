@@ -5,7 +5,7 @@ import { err, internalError, ok, permissionDenied, validationError, type CommonE
 const DEFAULT_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_SALT_BYTES = 16;
-const MIN_ADMIN_PASSWORD_LENGTH = 12;
+export const MIN_ADMIN_PASSWORD_LENGTH = 9;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const ADMIN_ROLES = ['platform_owner', 'operations_admin'] as const;

@@ -33,8 +33,8 @@ export function AdminBootstrapPage() {
         <p className="admin-subtitle">当前环境尚无管理员账号。此引导只可成功完成一次；创建后，环境引导凭据不再作为管理员身份使用。</p>
         <form className="admin-form" onSubmit={event => void submit(event)}>
           <label htmlFor="owner-email">负责人邮箱<input id="owner-email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required /></label>
-          <label htmlFor="owner-password">设置密码（至少 12 位）<input id="owner-password" type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} minLength={12} required /></label>
-          <label htmlFor="owner-password-confirm">再次输入密码<input id="owner-password-confirm" type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} minLength={12} required /></label>
+          <label htmlFor="owner-password">设置密码（至少 9 位）<input id="owner-password" type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} minLength={9} required /></label>
+          <label htmlFor="owner-password-confirm">再次输入密码<input id="owner-password-confirm" type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} minLength={9} required /></label>
           <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />我确认创建此邮箱对应的首位平台负责人</label>
           {(error || contextError) && <p className="admin-error" role="alert">{error || contextError}</p>}
           <button className="primary-action" type="submit" disabled={!confirmed || busy}>{busy ? '正在创建…' : '创建负责人'}</button>

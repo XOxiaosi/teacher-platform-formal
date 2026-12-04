@@ -11,10 +11,9 @@ import {
   type CommonError,
   type Result,
 } from '@teacher-platform/contracts';
-import { hashAdminPassword, isAdminRole, isValidAdminEmail, normalizeAdminEmail, type AdminRole } from './admin-auth-service.js';
+import { MIN_ADMIN_PASSWORD_LENGTH, hashAdminPassword, isAdminRole, isValidAdminEmail, normalizeAdminEmail, type AdminRole } from './admin-auth-service.js';
 
 const TOKEN_BYTES = 32;
-const MIN_PASSWORD_LENGTH = 12;
 const DEFAULT_INVITE_HOURS = 24;
 const MAX_INVITE_HOURS = 168;
 
@@ -142,8 +141,8 @@ export function createAdminIdentityService(prisma: PrismaClient) {
       if (typeof input.token !== 'string' || input.token.length < 30 || input.token.length > 128) {
         return err(permissionDenied('管理员邀请无效或已过期'));
       }
-      if (typeof input.password !== 'string' || input.password.length < MIN_PASSWORD_LENGTH) {
-        return err(validationError(`密码至少 ${MIN_PASSWORD_LENGTH} 位`, 'password'));
+      if (typeof input.password !== 'string' || input.password.length < MIN_ADMIN_PASSWORD_LENGTH) {
+        return err(validationError(`密码至少 ${MIN_ADMIN_PASSWORD_LENGTH} 位`, 'password'));
       }
       try {
         const accepted = await prisma.$transaction(async tx => {

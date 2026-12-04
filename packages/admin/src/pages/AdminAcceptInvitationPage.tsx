@@ -29,10 +29,10 @@ export function AdminAcceptInvitationPage({ token, onGoToLogin }: { token: strin
     <section className="admin-card page-card" aria-label="接受管理员邀请">
       <p className="eyebrow">管理员身份设置</p><h2>接受管理员邀请</h2>
       {accepted ? <><p role="status">邀请已接受。请使用刚设置的密码登录。</p><button className="primary-action" type="button" onClick={onGoToLogin}>前往登录</button></> : <>
-        <p className="admin-subtitle">设置至少 12 位密码后，邀请令牌会立即失效。</p>
+        <p className="admin-subtitle">设置至少 9 位密码后，邀请令牌会立即失效。</p>
         <form className="admin-form" onSubmit={event => void submit(event)}>
-          <label htmlFor="invite-password">设置密码<input id="invite-password" type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} minLength={12} required /></label>
-          <label htmlFor="invite-password-confirm">再次输入密码<input id="invite-password-confirm" type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} minLength={12} required /></label>
+          <label htmlFor="invite-password">设置密码<input id="invite-password" type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} minLength={9} required /></label>
+          <label htmlFor="invite-password-confirm">再次输入密码<input id="invite-password-confirm" type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} minLength={9} required /></label>
           <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />我确认接受此管理员邀请并创建账号</label>
           {error && <p className="admin-error" role="alert">{error}</p>}
           <button className="primary-action" type="submit" disabled={!confirmed || busy}>{busy ? '正在保存…' : '接受邀请并设置密码'}</button>
