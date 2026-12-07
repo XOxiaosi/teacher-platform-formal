@@ -7,7 +7,9 @@ import { createPendingActionService, type ActionTokenSigner } from '../../featur
 import { toPendingActionData } from '../../features/pending-action/pending-action-mapper.js';
 import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
-import { isTeachingProposal } from './teaching-capabilities.js';
+import { isTeachingProposal, requiresMaterialCandidateReview } from './teaching-capabilities.js';
+import { createCaptureService } from '../../features/capture/index.js';
+import { previewMaterialCandidate } from './material-candidate-assistant.js';
 import { memorySourcesCurrent } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { deferredDefinition, intentHash, intentSummary, INTENT_ACTION, jsonArguments, MAX_INTENT_SUMMARY, object } from './deferred-intent-format.js';
 import { intentStudentNames } from './deferred-intent-student-names.js';
@@ -42,6 +44,7 @@ export const legacyIntentAction = (toolName: string) => ({
 export function deferredIntentRegistry(registry: ToolRegistry, options: DeferredIntentOptions): ToolRegistry {
   return { ...registry, register(definition, handler) {
     if (!isTeachingProposal(definition.name)) return registry.register(definition, handler);
+    const materialReview = requiresMaterialCandidateReview(definition.name);
     return registry.register(deferredDefinition(definition), async (raw, context) => {
       if (context.teacherId !== options.teacherId) return err(notFound('会话不存在'));
       const supplied = jsonArguments(raw);
@@ -117,7 +120,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           // Same authenticated utterance retried from another message replays the original receipt.
           const sourceHash = intentHash(decryptFieldValue(options.cipher, source.content));
           const prior = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
-            actionName: INTENT_ACTION, status: 'consumed' }, orderBy: { createdAtTs: 'desc' } });
+            actionName: INTENT_ACTION, status: 'consumed', ...(materialReview && { autoSaveOnly: true }) }, orderBy: { createdAtTs: 'desc' } });
           for (const row of prior) {
             const plan = decryptJsonFieldValue(options.cipher, row.parameters);
             const replayArgs = object(plan) && object(plan.args) ? { ...plan.args } : undefined;
@@ -144,22 +147,32 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             return err(validationError(typeof clarificationQuestion === 'string' && clarificationQuestion.trim()
               ? clarificationQuestion.trim() : '请明确要删除的课程后再执行', 'scheduleId'));
           }
-          const time = (value: string) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
-          const impact = completedVoid ? `\n\n已完成课程：${time(completedVoid.scheduledStart)} 至 ${time(completedVoid.scheduledEnd)}（北京时间）。删除后撤销出勤，不记缺勤；${completedVoid.rows.map(row => `${row.studentName}退回 ${row.refund} 课时，余额 ${row.balance} → ${row.balance + row.refund}`).join('；')}。保留原流水和审计记录。` : '';
-          const summary = (clarificationQuestion ? `请确认：${clarificationQuestion}\n` : '')
-            + intentSummary(definition.name, args, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args)) + impact;
-          if (summary.length > MAX_INTENT_SUMMARY) return err(validationError('确认内容过长，请分次整理', 'arguments'));
           const key = [options.executionId, options.sourceTurnId, definition.name, args];
           if (intentResolution === 'clear') key.push('clear');
           const toolCallId = `intent:${intentHash(key)}`;
           const existing = await tx.pendingAction.findUnique({ where: { teacherId_toolCallId: { teacherId: options.teacherId, toolCallId } } });
           if (existing) {
             const action = toPendingActionData(existing, options.cipher);
-            if (action.status === 'consumed' && intentResolution === 'clear') return readDirectIntentReceipt(tx, options.cipher, action);
+            if (action.status === 'consumed' && intentResolution === 'clear' && (!materialReview || existing.autoSaveOnly))
+              return readDirectIntentReceipt(tx, options.cipher, action);
             return ok({ pendingActionId: action.id, toolCallId, summary: action.afterSummary,
               status: action.status === 'consumed' ? 'already_saved' : action.status === 'pending' ? 'pending_confirmation' : action.status,
               saved: action.status === 'consumed' });
           }
+          const time = (value: string) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
+          const impact = completedVoid ? `\n\n已完成课程：${time(completedVoid.scheduledStart)} 至 ${time(completedVoid.scheduledEnd)}（北京时间）。删除后撤销出勤，不记缺勤；${completedVoid.rows.map(row => `${row.studentName}退回 ${row.refund} 课时，余额 ${row.balance} → ${row.balance + row.refund}`).join('；')}。保留原流水和审计记录。` : '';
+          let materialPreview = '';
+          if (materialReview && (intentResolution === 'clear' || typeof args.eventId === 'string' && typeof args.candidateId === 'string' && Number.isInteger(args.version))) {
+            const preview = await previewMaterialCandidate(createCaptureService({ prisma: tx as unknown as PrismaClient, cipher: options.cipher }),
+              options.teacherId, args);
+            if (!preview.ok) return preview;
+            materialPreview = `${preview.value}\n`;
+          }
+          const summaryArgs = definition.name === 'materials.candidates.archive.prepare' && args.visibility === undefined
+            ? { ...args, visibility: 'internal_only' } : args;
+          const summary = (clarificationQuestion ? `请确认：${clarificationQuestion}\n` : '') + materialPreview
+            + intentSummary(definition.name, summaryArgs, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args)) + impact;
+          if (summary.length > MAX_INTENT_SUMMARY) return err(validationError('确认内容过长，请分次整理', 'arguments'));
           if (definition.name === 'students.create.prepare') {
             await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${options.teacherId}))::text`;
             const decision = await resolveStudentCreation(tx, options.cipher, { teacherId: options.teacherId,
@@ -191,7 +204,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           const created = await pending.createPendingAction({ teacherId: options.teacherId, conversationId: options.conversationId, toolCallId,
             actionName: INTENT_ACTION, target: { type: 'TeacherPreference', id: options.teacherId }, parameters, beforeSummary: null, afterSummary: summary });
           if (!created.ok) throw new IntentRollback(created);
-          if (intentResolution === 'clear' && (definition.name !== 'scheduling.cancel.prepare' || cancelDirectEligible)) {
+          if (intentResolution === 'clear' && !materialReview && (definition.name !== 'scheduling.cancel.prepare' || cancelDirectEligible)) {
             const executed = await executeDirectIntent(tx, options, created.value.pendingAction, parameters, now);
             if (!executed.ok) throw new IntentRollback(executed);
             return executed;

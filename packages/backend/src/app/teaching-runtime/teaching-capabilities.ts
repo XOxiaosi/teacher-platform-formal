@@ -86,6 +86,10 @@ export const TEACHING_CAPABILITIES: readonly Capability[] = Object.freeze([
 const byName = new Map(TEACHING_CAPABILITIES.map(capability => [capability.name, capability]));
 export const isTeachingProposal = (name: string): boolean => byName.get(name)?.kind === 'proposal';
 export const isTeachingDirectCapability = (name: string): boolean => byName.get(name)?.kind === 'direct';
+export const requiresMaterialCandidateReview = (name: string): boolean => {
+  const capability = byName.get(name);
+  return capability?.domain === 'materials' && capability.confirmation === 'required';
+};
 
 export function teachingProposalNames(domains?: readonly TeachingCapabilityDomain[]): string[] {
   return TEACHING_CAPABILITIES.filter(capability => capability.kind === 'proposal'

@@ -79,10 +79,11 @@ const FIELDS: Record<string, string> = {
   dueAt: '提醒时间', summary: '摘要', direction: '沟通方向', channel: '渠道', background: '教学背景', expression: '表达偏好',
   expectedRevision: '原版本', expectedUpdatedAt: '原更新时间', scheduleId: '课程编号', lessonId: '课次编号',
   paymentId: '缴费编号', memoId: '备忘编号', feedbackId: '反馈编号', candidateId: '候选记录编号', changes: '修改内容',
+  version: '候选版本', text: '拟修改内容',
 };
 
 const VALUES: Record<string, string> = {
-  one_to_one: '一对一', small_group: '小班', internal_only: '仅教师可见', parent_visible: '家长可见',
+  one_to_one: '一对一', small_group: '小班', internal_only: '仅教师可见', parent_visible: '家长可见', parent_shareable: '可与家长分享',
   general_note: '一般记录', learning: '学习情况', homework: '作业', teaching_progress: '教学进度',
   attended: '出勤', absent: '缺勤', cancelled: '已取消', completed: '已完成', pending: '待处理',
   active: '启用', inactive: '停用', weekly: '每周', once: '单次', inbound: '收到', outbound: '发出',

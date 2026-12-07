@@ -6,7 +6,7 @@ import { toPendingActionData } from '../../features/pending-action/pending-actio
 import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { createToolRegistry } from '../../shared/tool-registry/index.js';
 import type { ConfirmableActionExecutor, ConfirmableActionRegistry, ConfirmableActionExecutionResult } from '../confirmation/types.js';
-import { isTeachingProposal } from './teaching-capabilities.js';
+import { isTeachingProposal, requiresMaterialCandidateReview } from './teaching-capabilities.js';
 import { memorySourcesCurrent } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { registerTeachingProposals } from './teaching-proposals.js';
 import { canonicalIntent, intentHash, INTENT_ACTION, jsonArguments, object } from './deferred-intent-format.js';
@@ -36,6 +36,7 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
     const plan = readPlan(input.parameters);
     if (!plan || input.target.type !== 'TeacherPreference' || input.target.id !== input.teacherId) return invalid('意图确认内容无效');
     if (input.executionSource === 'agent-autosave' && plan.intentResolution !== 'clear') return invalid('语义尚未明确，不能直接执行');
+    if (input.executionSource === 'agent-autosave' && requiresMaterialCandidateReview(plan.toolName)) return invalid('请先核对材料候选并确认');
     const parent = await tx.pendingAction.findFirst({ where: { id: input.pendingActionId, teacherId: input.teacherId,
       actionName: INTENT_ACTION, status: 'executing' } });
     if (!parent || canonicalIntent(decryptJsonFieldValue(cipher, parent.parameters)) !== canonicalIntent(plan)) return invalid('确认内容与保存的意图不一致');

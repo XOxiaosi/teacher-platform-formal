@@ -67,6 +67,18 @@ function canProposeWrite(context: CandidateContext): Result<CandidateContext, Co
   return ok(context);
 }
 
+export async function previewMaterialCandidate(captureService: CaptureRead, teacherId: string, args: Record<string, unknown>) {
+  if (!nonempty(args.eventId) || !nonempty(args.candidateId) || !positiveVersion(args.version))
+    return err(validationError('请先明确材料候选及其版本', 'arguments'));
+  const current = await findCandidate(captureService, teacherId, args.eventId.trim(), args.candidateId.trim());
+  if (!current.ok) return current;
+  const writable = canProposeWrite(current.value);
+  if (!writable.ok) return writable;
+  const { capture, candidate } = writable.value;
+  if (candidate.version !== args.version) return err(versionConflict());
+  return ok(`原始材料：${capture.rawText}\n当前候选：${candidate.payload.text}`);
+}
+
 function pendingBaseId(input: {
   teacherId: string;
   conversationId: string;

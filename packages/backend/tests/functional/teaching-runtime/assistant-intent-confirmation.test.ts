@@ -19,6 +19,7 @@ import { createCancelPendingActionUseCase } from '../../../src/app/use-cases/can
 import { createLessonLedgerService } from '../../../src/features/payments/index.js';
 import { intentHash } from '../../../src/app/teaching-runtime/deferred-intent-format.js';
 import { createLessonCompletionUseCase } from '../../../src/app/use-cases/lesson-completion/index.js';
+import { createCaptureService } from '../../../src/features/capture/index.js';
 
 let database: IsolatedPostgres;
 let prisma: PrismaClient;
@@ -73,6 +74,60 @@ async function setup() {
 }
 
 describe('AI write intents defer business execution until an authenticated confirmation', () => {
+  it('waits for the material review before archiving a candidate to a student', async () => {
+    const s = await setup();
+    const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: encryptFieldValue(cipher, '资料归档合成生'), grade: '高二' } });
+    const captureService = createCaptureService({ prisma, cipher });
+    const text = '合成课堂观察：已完成动量守恒练习';
+    const created = await captureService.createText({ teacherId: s.teacherId, clientRequestId: randomUUID(), text, candidates: [{ text }] });
+    if (!created.ok) throw new Error(created.error.message);
+    const { id: eventId, candidates: [candidate] } = created.value.capture;
+    const readCandidate = () => captureService.get({ teacherId: s.teacherId, eventId });
+    const records = () => prisma.studentRecord.count({ where: { teacherId: s.teacherId, studentId: student.id } });
+    const sent = await s.send('将这条已选候选归档给资料归档合成生', 'materials.candidates.archive.prepare', {
+      eventId, candidateId: candidate!.id, version: 1, studentId: student.id, intentResolution: 'clear',
+    }, true);
+    expect(sent.results).toHaveLength(2);
+    for (const result of sent.results) expect(result).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+    const card = await s.card();
+    expect(card.summary).toContain(`原始材料：${text}\n当前候选：${text}`);
+    expect(card.summary).toContain('资料归档合成生');
+    expect(card.summary).toContain('可见范围：仅教师可见');
+    expect(await records()).toBe(0);
+    expect(await readCandidate()).toMatchObject({ ok: true, value: { candidate: { version: 1, reviewStatus: 'pending' } } });
+
+    const saved = await s.confirm().confirm(card.input);
+    expect(saved, JSON.stringify(saved)).toMatchObject({ ok: true });
+    expect(await s.confirm().confirm(card.input)).toEqual(saved);
+    expect(await records()).toBe(1);
+    expect(await readCandidate()).toMatchObject({ ok: true, value: { rawText: text,
+      candidate: { version: 2, reviewStatus: 'confirmed', confirmedRecord: { studentId: student.id } } } });
+  });
+
+  it.each([
+    { operation: 'edit', args: { text: '核对后的候选内容' }, reviewStatus: 'pending', updatedText: '核对后的候选内容' },
+    { operation: 'defer', args: {}, reviewStatus: 'deferred', updatedText: '合成候选待核对' },
+    { operation: 'reject', args: {}, reviewStatus: 'rejected', updatedText: '合成候选待核对' },
+  ])('requires a material review before $operation even for a clear request', async ({ operation, args, reviewStatus, updatedText }) => {
+    const s = await setup();
+    const captureService = createCaptureService({ prisma, cipher });
+    const text = '合成候选待核对';
+    const created = await captureService.createText({ teacherId: s.teacherId, clientRequestId: randomUUID(), text, candidates: [{ text }] });
+    if (!created.ok) throw new Error(created.error.message);
+    const { id: eventId, candidates: [candidate] } = created.value.capture;
+    const readCandidate = () => captureService.get({ teacherId: s.teacherId, eventId });
+    const sent = await s.send('处理已选中的材料候选', `materials.candidates.${operation}.prepare`, {
+      eventId, candidateId: candidate!.id, version: 1, intentResolution: 'clear', ...args,
+    });
+    expect(sent.results[0]).toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+    expect(await readCandidate()).toMatchObject({ ok: true, value: { candidate: { payload: { text }, version: 1, reviewStatus: 'pending' } } });
+    const card = await s.card();
+    expect(card.summary).toContain(`当前候选：${text}`);
+    expect(await s.confirm().confirm(card.input)).toMatchObject({ ok: true });
+    expect(await readCandidate()).toMatchObject({ ok: true, value: { rawText: text,
+      candidate: { payload: { text: updatedText }, version: 2, reviewStatus } } });
+  });
+
   it('shows the actual refund for each student and voids a completed course only after confirmation', async () => {
     const s = await setup();
     const students = await Promise.all(['测试甲', '测试乙'].map(name => prisma.student.create({ data: { teacherId: s.teacherId, name: encryptFieldValue(cipher, name), grade: '高二' } })));
