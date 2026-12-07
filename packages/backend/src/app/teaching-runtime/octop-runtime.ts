@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { err, ok } from '@teacher-platform/contracts';
 import type { ModelCallLog } from './ai-operations.js';
-import type { TeachingRuntimeDriver, TeachingRuntimeError } from './runtime-driver.js';
+import type { TeachingRuntimeDriver, TeachingRuntimeError, TeachingRuntimeOutput } from './runtime-driver.js';
 import type { DshUsageRecord } from './dsh-adapter-contract.js';
 import { createDshBudgetBridge, type DshBudgetService } from './dsh-budget-bridge.js';
 import { AiBudgetError } from '../../features/provider-usage/ai-budget-policy.js';
@@ -26,6 +26,18 @@ interface OctopOptions {
 const failure = (field: string, message: string) => err<TeachingRuntimeError>({
   code: 'VALIDATION_ERROR', field, message, retryable: false,
 });
+
+export function parseOctopReply(reply: string): Pick<TeachingRuntimeOutput, 'reply' | 'status' | 'clarification'> {
+  const lines = reply.split(/\r?\n/u);
+  const suffix = /^需要补充[：:]\s*(.{0,300})$/u.exec(lines.at(-1) ?? '');
+  if (!suffix) return { reply, status: 'succeeded' };
+  const before = lines.slice(0, -1).join('\n').trim();
+  const question = suffix[1].trim();
+  if (!question || /^(?:无|没有(?:需要补充的信息)?|(?:无需|不需要)(?:补充(?:信息)?)?|不适用|none|n\/a)[。.!！]*$/iu.test(question)) {
+    return { reply: before || '本次无需补充信息。', status: 'succeeded' };
+  }
+  return { reply: [before, question].filter(Boolean).join('\n'), clarification: question, status: 'waiting_input' };
+}
 
 export function createOctopTeachingRuntime(options: OctopOptions): TeachingRuntimeDriver {
   return {
@@ -126,14 +138,7 @@ export function createOctopTeachingRuntime(options: OctopOptions): TeachingRunti
         }
       }
       if (failed) return failure('OCTOP_RUN', stopMessage);
-      const replyLines = reply.split(/\r?\n/u);
-      const clarification = /^需要补充[：:]\s*(.{1,300})$/u.exec(replyLines.at(-1) ?? '')?.[1]?.trim();
-      if (clarification) {
-        const before = replyLines.slice(0, -1).join('\n').trim();
-        return ok({ reply: [before, clarification].filter(Boolean).join('\n'), clarification, sessionRef: sessionId,
-          status: 'waiting_input', checkpoint: null, cost });
-      }
-      return ok({ reply, sessionRef: sessionId, status: 'succeeded', checkpoint: null, cost });
+      return ok({ ...parseOctopReply(reply), sessionRef: sessionId, checkpoint: null, cost });
     },
   };
 }
