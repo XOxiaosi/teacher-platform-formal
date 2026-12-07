@@ -109,8 +109,9 @@ export function createCoreRouteDependencies(
   const fieldCipher = createFieldCipherFromEnv();
   let providerUsageService: ProviderUsageService | undefined;
   const budgetService = createAiBudgetService(options?.rawPrisma ?? prisma);
+  const trustedClock = options?.trustedClock ?? createDatabaseTrustedClock(prisma);
   const configuredTeachingDriver = options?.teachingRuntimeDriver
-    ?? createConfiguredTeachingRuntime(localSafeMode, () => providerUsageService, budgetService, options?.rawPrisma ?? prisma);
+    ?? createConfiguredTeachingRuntime(localSafeMode, () => providerUsageService, budgetService, options?.rawPrisma ?? prisma, trustedClock);
   const teachingRuntimeAvailability = options?.teachingRuntimeWorker
     ? toTaskRuntimeAvailability(options.teachingRuntimeWorker.availability)
     : configuredTeachingDriver
@@ -171,7 +172,6 @@ export function createCoreRouteDependencies(
   const workspaceWeb = createWorkspaceWebRouter({ getClient: clientProvider.getClient });
   const memos = createMemoService({ prisma, getClient: clientProvider.getClient, cipher: fieldCipher });
   const agendaPendingActions = createPendingActionAgendaReader({ getClient: clientProvider.getClient });
-  const trustedClock = options?.trustedClock ?? createDatabaseTrustedClock(prisma);
   const agenda = createAgendaQuery({
     schedules,
     memos,

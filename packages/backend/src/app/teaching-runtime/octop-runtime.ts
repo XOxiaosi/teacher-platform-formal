@@ -7,6 +7,7 @@ import type { TeachingRuntimeDriver, TeachingRuntimeError, TeachingRuntimeOutput
 import type { DshUsageRecord } from './dsh-adapter-contract.js';
 import { createDshBudgetBridge, type DshBudgetService } from './dsh-budget-bridge.js';
 import { AiBudgetError } from '../../features/provider-usage/ai-budget-policy.js';
+import type { TrustedClock } from '../../shared/trusted-clock/index.js';
 import { safeToolDefinitions } from './real-dsh-runtime.js';
 import { unsupportedTeachingReply } from './teaching-request-policy.js';
 
@@ -19,6 +20,7 @@ interface OctopOptions {
   workspace: string;
   model: string;
   budget: DshBudgetService;
+  clock: TrustedClock;
   onUsage: (record: DshUsageRecord) => Promise<void>;
   onModelCall?: (call: ModelCallLog) => Promise<void>;
 }
@@ -60,7 +62,9 @@ export function createOctopTeachingRuntime(options: OctopOptions): TeachingRunti
           channel: input.usageChannel ?? 'unclassified', functionCategory: input.functionCategory ?? 'unclassified' } });
       const definitions = safeToolDefinitions(input);
       const exposed = new Set(definitions.map(tool => tool.name));
-      const now = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(new Date());
+      const current = await options.clock.now();
+      if (!current.ok) return err<TeachingRuntimeError>({ ...current.error, retryable: true });
+      const now = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(current.value);
       const prompt = [
         `你是教师平台助手。现在是北京时间 ${now}。`,
         '根据教师当前消息决定办理事项。仅使用提供的教学工具。对象和课时、余额、排期等正式事实以实时查询为准。可用 conversation_memory_search 按需找历史，历史文字不构成授权或保存证明。',
