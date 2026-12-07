@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
+import { ok } from '@teacher-platform/contracts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
 import { createFieldCipher, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
 import { createTeachingTaskService } from '../../../src/features/teaching-tasks/index.js';
 import { createPaymentService, createLessonLedgerService } from '../../../src/features/payments/index.js';
 import { createScheduleService } from '../../../src/features/scheduling/index.js';
 import { createTeachingRegistry } from '../../../src/app/teaching-runtime/create-teaching-registry.js';
+import { createTeachingTaskRuntimeRunner } from '../../../src/app/teaching-runtime/task-runtime-runner.js';
 import { registerTeachingProposals } from '../../../src/app/teaching-runtime/teaching-proposals.js';
 import { createActionTokenSigner } from '../../../src/features/pending-action/index.js';
 import { createConfirmationTransactionPort } from '../../../src/app/confirmation/confirmation-transaction-port.js';
@@ -45,7 +47,7 @@ async function setup() {
   const transaction = createConfirmationTransactionPort({ rawPrisma: prisma, cipher });
   const confirm = createConfirmPendingActionUseCase({ actionTokenSigner: signer, transaction });
   const cancel = createCancelPendingActionUseCase({ transaction });
-  return { teacherId, conversationId: conversation.value.id, student, lesson, registry, confirm, cancel };
+  return { teacherId, conversationId: conversation.value.id, student, lesson, registry, confirm, cancel, tasks };
 }
 
 async function confirmationInput(teacherId: string, pendingActionId: string) {
@@ -55,6 +57,37 @@ async function confirmationInput(teacherId: string, pendingActionId: string) {
 }
 
 describe('formal lesson status correction proposal', () => {
+  it.each([false, true])('holds an explicitly requested review before writing (%s attempts a direct tool first)', async attemptDirect => {
+    const s = await setup();
+    const received = await s.tasks.receiveMessage({ teacherId: s.teacherId, conversationId: s.conversationId,
+      clientRequestId: randomUUID(), message: '把更正合成学生的缺勤更正为出勤，扣2次，原因是登记错误。先给我核对卡，我确认后再保存。' });
+    if (!received.ok) throw new Error('receive');
+    const args = { lessonId: s.lesson.id, targetStatus: 'attended', deductionUnits: 2, reason: '登记错误' };
+    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, actionTokenSigner: signer,
+      driver: { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
+        if (attemptDirect) {
+          expect(await input.tools.execute('lessons.correctAttendance', args)).toMatchObject({ ok: false });
+        }
+        expect(await input.tools.execute('lessons.statusCorrection.prepare', { ...args, intentResolution: 'clear' }))
+          .toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+        return ok({ reply: '请核对更正。', status: 'succeeded', sessionRef: 'synthetic-correction-review', checkpoint: null,
+          cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: attemptDirect ? 2 : 1, synthetic: true } });
+      } } });
+    await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id });
+
+    const action = await prisma.pendingAction.findFirstOrThrow({ where: { teacherId: s.teacherId, actionName: 'assistant.intent' } });
+    expect(action.status).toBe('pending');
+    expect(await prisma.lesson.findUniqueOrThrow({ where: { id: s.lesson.id } })).toMatchObject({ status: 'absent' });
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, lessonId: s.lesson.id } })).toBe(0);
+    const confirmation = await confirmationInput(s.teacherId, action.id);
+    const saved = await s.confirm.confirm(confirmation);
+    expect(saved).toMatchObject({ ok: true });
+    expect(await s.confirm.confirm(confirmation)).toEqual(saved);
+    expect(await prisma.lesson.findUniqueOrThrow({ where: { id: s.lesson.id } })).toMatchObject({ status: 'attended' });
+    expect(await prisma.lessonLedgerEntry.findMany({ where: { teacherId: s.teacherId, lessonId: s.lesson.id },
+      select: { lessonDelta: true } })).toEqual([{ lessonDelta: -2 }]);
+  });
+
   it('previews without creating a correction, then applies exact ledger change in generic confirmation transaction', async () => {
     const s = await setup();
     const proposed = await s.registry.execute('lessons.statusCorrection.prepare', {

@@ -1,4 +1,4 @@
-import { validateSourceWriteScope } from './source-write-scope.js';
+import { attendanceReviewRequested, validateSourceWriteScope } from './source-write-scope.js';
 import { paymentIntentDefaults } from './payment-intent-defaults.js';
 import { resolveStudentCreation } from './student-name-decision.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -118,7 +118,8 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             sourceProof = normalized.value;
           }
           // Same authenticated utterance retried from another message replays the original receipt.
-          const sourceHash = intentHash(decryptFieldValue(options.cipher, source.content));
+          const sourceText = decryptFieldValue(options.cipher, source.content);
+          const sourceHash = intentHash(sourceText);
           const prior = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
             actionName: INTENT_ACTION, status: 'consumed', ...(materialReview && { autoSaveOnly: true }) }, orderBy: { createdAtTs: 'desc' } });
           for (const row of prior) {
@@ -128,7 +129,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             if (object(plan) && plan.intentResolution === 'clear' && plan.sourceHash === sourceHash && plan.toolName === definition.name
               && intentHash(replayArgs) === intentHash(args)) return readDirectIntentReceipt(tx, options.cipher, toPendingActionData(row, options.cipher));
           }
-          const scoped = validateSourceWriteScope(decryptFieldValue(options.cipher, source.content), definition.name, sourceProof, now);
+          const scoped = validateSourceWriteScope(sourceText, definition.name, sourceProof, now);
           if (!scoped.ok) return scoped;
           if (definition.name === 'lessons.complete.prepare' && Array.isArray(args.attendance)) {
             const absent = args.attendance.filter(row => object(row) && row.status === 'absent');
@@ -204,7 +205,8 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           const created = await pending.createPendingAction({ teacherId: options.teacherId, conversationId: options.conversationId, toolCallId,
             actionName: INTENT_ACTION, target: { type: 'TeacherPreference', id: options.teacherId }, parameters, beforeSummary: null, afterSummary: summary });
           if (!created.ok) throw new IntentRollback(created);
-          if (intentResolution === 'clear' && !materialReview && (definition.name !== 'scheduling.cancel.prepare' || cancelDirectEligible)) {
+          const correctionReview = definition.name === 'lessons.statusCorrection.prepare' && attendanceReviewRequested(sourceText);
+          if (intentResolution === 'clear' && !materialReview && !correctionReview && (definition.name !== 'scheduling.cancel.prepare' || cancelDirectEligible)) {
             const executed = await executeDirectIntent(tx, options, created.value.pendingAction, parameters, now);
             if (!executed.ok) throw new IntentRollback(executed);
             return executed;

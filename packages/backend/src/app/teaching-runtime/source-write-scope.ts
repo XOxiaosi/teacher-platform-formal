@@ -47,8 +47,17 @@ const rules: Array<[RegExp, RegExp]> = [
   [/^scheduling\.(?:cancel|rule\.endFrom)/u, /删除|取消|停课|停止/u],
 ];
 
+const unquotedSource = (source: string) => source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
+
+export function attendanceReviewRequested(source: string): boolean {
+  const text = unquotedSource(source);
+  const preview = /(?:先|只|仅)\s*(?:给(?:我)?|发(?:给我)?|出|展示|生成|准备)?\s*(?:一张)?\s*(?:核对卡|确认卡|预览)/u.exec(text);
+  return (preview !== null && !/(?:不用|不要|不必|无需|别)\s*$/u.test(text.slice(0, preview.index)))
+    || /(?:确认|核对)(?:完|好)?(?:以后|之后|后)\s*再(?:保存|写入|执行|更正|扣课)/u.test(text);
+}
+
 export function validateDebtSource(source: string, amountCents: unknown) {
-  const text = source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
+  const text = unquotedSource(source);
   if (/^(?:如果|假如|比如|转发|引用|家长说|学生说|(?:请|帮我|麻烦)?\s*(?:查|核对|预览))|(?:先别|先不|不要|不用|别).{0,8}(?:登记|记录|保存)|(?:仅|只).{0,8}(?:查|核对|预览)/u.test(text)
     || !/(?:登记|记录|挂账|记(?:下|上|一笔)?).{0,28}(?:欠费|欠款)|(?:欠费|欠款).{0,24}(?:请|直接|现在|立即)(?:登记|记录|挂账|保存)/u.test(text)) {
     return err(validationError('请明确要求登记欠费后再保存', 'authorization'));
@@ -58,7 +67,9 @@ export function validateDebtSource(source: string, amountCents: unknown) {
 }
 // Value evidence supplements (never replaces) tenant, version and transaction checks.
 export function validateSourceWriteScope(source: string, tool: string, args: unknown, now: Date) {
-  const text = source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
+  if (tool === 'lessons.correctAttendance' && attendanceReviewRequested(source))
+    return err(validationError('老师要求先核对，请生成出勤更正确认卡', 'authorization'));
+  const text = unquotedSource(source);
   if (tool === 'scheduling.prepare' && object(args) && args.recurrence === 'weekly' && !/每周|每星期|每个星期|每礼拜/u.test(text))
     return err(validationError('原话没有授权每周重复排课，请先确认', 'authorization'));
   if (/(?:隔壁班|其他老师|别的老师|不是我的学生|不在我班)/u.test(text)) return err(validationError('涉及其他老师的学生，请先明确本班对象，未写入', 'authorization'));

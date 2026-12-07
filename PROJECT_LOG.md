@@ -19,6 +19,8 @@
 
 - 真实 DeepSeek 对照已准备同样的合成数据、独立教师账号和固定请求编号，Octop 与 DSH 的配置核验均通过。对照入口会记录耗时、用量、结算与业务回读；原验收库余额仍不足，入口在提交前停止。上轮失败的后端定向套件重新合跑，29 项全部通过。证据见验收目录 `live-matched-evidence.jsonl` 与 `repository-native-regression-continuation.log`。
 
+- 出勤续测从原隔离库按教师与执行回读，72 个工具中 52 个有真实 DeepSeek 结算，51 个出现在通过的场景里。发现明确要求先核对时，出勤更正仍可能直接写账。已保护准备和直接执行两条路径，核对前数据无变化，确认后只写一次；146 项定向回归通过。真实补验基线已就绪，双内核实测已启动等待本机额度刷新。证据见验收目录 `live-coverage-audit.json`、`attendance-review-after.log` 和 `live-matched-wait-status.json`。
+
 ## ADMIN-ACCOUNT-20261205｜正式站点运营管理员
 
 - 按用户要求，平台负责人通过一次性邀请创建并激活一个运营管理员。已回读账号和邀请状态，并使用新账号登录，确认教师反馈列表可读取。
