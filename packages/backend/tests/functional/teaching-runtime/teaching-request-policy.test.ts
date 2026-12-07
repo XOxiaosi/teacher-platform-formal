@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { assessTeachingRequest, scopedTeachingTools } from '../../../src/app/teaching-runtime/teaching-request-policy.js';
+import { assessTeachingRequest, scopedTeachingTools, unsupportedTeachingReply } from '../../../src/app/teaching-runtime/teaching-request-policy.js';
+
+it('rejects a standalone programming request without hiding a valid teaching request', () => {
+  expect(unsupportedTeachingReply('帮我写一段爬取网站数据的通用 Python 程序，要求能运行。')).toContain('通用编程暂不在范围内');
+  expect(unsupportedTeachingReply('帮我写 Python 程序，另外给王浩然排课。')).toBeNull();
+  expect(unsupportedTeachingReply('写一份练习题草稿并保存。')).toBeNull();
+});
 
 describe('BUG-001 current request scope', () => {
   const savedIntake = [

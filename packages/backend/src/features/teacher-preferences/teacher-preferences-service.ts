@@ -18,6 +18,14 @@ export function createTeacherPreferencesService(options: { getClient: () => Prom
       try { const prisma = await options.getClient(); return ok(view(await prisma.teacherWorkspacePreference.findUnique({ where: { teacherId } }))); }
       catch { return err(internalError('教学偏好暂时无法读取，请重试')); }
     },
+    async getForAssistant(teacherId: string) {
+      try {
+        const prisma = await options.getClient();
+        const row = await prisma.teacherWorkspacePreference.findUnique({ where: { teacherId },
+          select: { studioName: true, teachingPreferences: true, teachingRevision: true } });
+        return ok({ ...view(row), studioName: row?.studioName || '教师工作室' });
+      } catch { return err(internalError('工作室设置暂时无法读取，请重试')); }
+    },
     async save(teacherId: string, input: { background: string; expression: string; expectedRevision: number }) {
       if (typeof input.background !== 'string' || typeof input.expression !== 'string'
         || input.background.length > 4000 || input.expression.length > 8000

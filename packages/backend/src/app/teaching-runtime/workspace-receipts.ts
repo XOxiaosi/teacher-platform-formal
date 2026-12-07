@@ -6,7 +6,8 @@ import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { captureBusiness, writeReversibleReceipt } from './reversible-write.js';
 import { canonicalIntent } from './deferred-intent-format.js';
-import { sourceEvidenceMatchesStudent, validateSourceWriteScope } from './source-write-scope.js';
+import { sourceEvidenceMatchesStudent, validateDebtSource, validateSourceWriteScope } from './source-write-scope.js';
+import { supersedeEditedContentSources } from '../../features/teaching-tasks/teaching-task-sources.js';
 
 class Rollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('workspace rollback'); } }
 export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient: () => Promise<PrismaClient>; cipher: FieldCipher;
@@ -23,6 +24,13 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
           await input.writeGuard(tx);
           const clock = await createDatabaseTrustedClock(tx).now();
           if (!clock.ok) throw new Rollback(clock);
+          if (definition.name === 'payments.recordDebt') {
+            const source = requestId && await tx.conversationTurn.findFirst({ where: { id: requestId, teacherId: context.teacherId,
+              role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
+            if (!source) return err(internalError('本轮原话不可核对，未写入'));
+            const authorized = validateDebtSource(decryptFieldValue(input.cipher, source.content), facts.amountCents);
+            if (!authorized.ok) return authorized;
+          }
           let completionScheduleId: string | undefined;
           if (definition.name.startsWith('lessons.') && requestId) {
             const source = await tx.conversationTurn.findFirst({ where: { id: requestId, teacherId: context.teacherId, role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
@@ -67,6 +75,8 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
           if (previous) return previous.undoneAtTs ? err(internalError('该写入已撤回，请发送新的明确要求'))
             : ok({ saved: true, writeId: previous.id, summary: decryptFieldValue(input.cipher, previous.summary), executionSource: 'agent-autosave' });
           const before = await captureBusiness(tx, context.teacherId);
+          const editedContent = definition.name === 'content.update'
+            ? before.TeachingContentDocument?.find(row => row.id === facts.id) : undefined;
           // All nested feature transactions join this outer transaction; nothing can commit early.
           const client = new Proxy(tx, { get(target, key) {
             if (key === '$transaction') return (work: (tx: Prisma.TransactionClient) => Promise<unknown>) => work(tx);
@@ -77,6 +87,12 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
             : await input.nested(client).execute(definition.name, args, context);
           if (!result.ok) throw new Rollback(result);
           const value = result.value && typeof result.value === 'object' ? result.value as Record<string, unknown> : {};
+          const executionId = input.requestScope?.split(':', 1)[0];
+          if (executionId && editedContent && typeof editedContent.version === 'number' && typeof editedContent.updatedAtTs === 'string'
+            && value.id === editedContent.id && value.version === editedContent.version + 1 && typeof value.updatedAt === 'string') {
+            await supersedeEditedContentSources(tx, { teacherId: context.teacherId, executionId }, editedContent.id,
+              new Date(editedContent.updatedAtTs).toISOString(), value.updatedAt);
+          }
           const receipt = await writeReversibleReceipt(tx, input.cipher, { teacherId: context.teacherId, requestKey, before, now: clock.value,
             summary: definition.name.startsWith('lessons.') ? String(value.summary) : definition.name === 'payments.recordDebt' ? `欠费 ${(value.entry as { amountCents: number }).amountCents / 100} 元已记录` : value.saved === false ? '草稿已保留，正式反馈尚未保存' : definition.name.startsWith('feedback.') ? '家长反馈草稿已保存' : '教学内容已保存' });
           return ok({ ...value, ...receipt, executionSource: 'agent-autosave', saved: value.saved !== false });

@@ -22,6 +22,16 @@ const rules: Array<[RegExp, RegExp]> = [
   [/^lessons\.(?:complete|backfill|statusCorrection)/u, /完课|上完|上过|上了|已上|补录|补记|出勤|扣课|扣.{0,6}课时|考勤|缺勤|(?:各|分别).{0,5}上.{0,5}节.{0,8}扣|(?:今天|今日).{0,8}课.{0,4}(?:记了|登记|记上)|更正.{0,6}(?:课时|课次|出勤)/u],
   [/^scheduling\.(?:cancel|rule\.endFrom)/u, /删除|取消|停课|停止/u],
 ];
+
+export function validateDebtSource(source: string, amountCents: unknown) {
+  const text = source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
+  if (/^(?:如果|假如|比如|转发|引用|家长说|学生说|(?:请|帮我|麻烦)?\s*(?:查|核对|预览))|(?:先别|先不|不要|不用|别).{0,8}(?:登记|记录|保存)|(?:仅|只).{0,8}(?:查|核对|预览)/u.test(text)
+    || !/(?:登记|记录|挂账|记(?:下|上|一笔)?).{0,28}(?:欠费|欠款)|(?:欠费|欠款).{0,24}(?:请|直接|现在|立即)(?:登记|记录|挂账|保存)/u.test(text)) {
+    return err(validationError('请明确要求登记欠费后再保存', 'authorization'));
+  }
+  return typeof amountCents === 'number' && hasSourceAmount(text, amountCents / 100)
+    ? ok(undefined) : err(validationError('欠费金额须与本轮老师提供的金额一致', 'authorization'));
+}
 // Value evidence supplements (never replaces) tenant, version and transaction checks.
 export function validateSourceWriteScope(source: string, tool: string, args: unknown, now: Date) {
   const text = source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');

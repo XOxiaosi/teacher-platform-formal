@@ -8,6 +8,7 @@ import type { DshUsageRecord } from './dsh-adapter-contract.js';
 import { createDshBudgetBridge, type DshBudgetService } from './dsh-budget-bridge.js';
 import { AiBudgetError } from '../../features/provider-usage/ai-budget-policy.js';
 import { safeToolDefinitions } from './real-dsh-runtime.js';
+import { unsupportedTeachingReply } from './teaching-request-policy.js';
 
 export const OCTOP_RUNTIME_VERSION = 'octop-v1';
 
@@ -35,9 +36,12 @@ export function createOctopTeachingRuntime(options: OctopOptions): TeachingRunti
       }
       if (input.signal.aborted) return failure('OCTOP_CANCELLED', '教学任务已暂停');
 
+      const sessionId = `octop-${createHash('sha256').update(input.executionId).digest('hex')}`;
+      const scopeReply = unsupportedTeachingReply(input.message);
+      if (scopeReply) return ok({ reply: scopeReply, sessionRef: sessionId, status: 'succeeded', checkpoint: null,
+        cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0, synthetic: false } });
       const policy = await options.budget.policy().catch(() => null);
       if (policy?.model !== options.model) return failure('OCTOP_BUDGET', 'Octop 模型与本地 AI 额度配置不匹配');
-      const sessionId = `octop-${createHash('sha256').update(input.executionId).digest('hex')}`;
       const budget = createDshBudgetBridge({ service: options.budget, teacherId: input.teacherId,
         sessionId, executionId: input.executionId, requestId: input.requestId, policy, onCall: options.onModelCall,
         metadata: { taskId: input.taskId, executionId: input.executionId,
@@ -51,6 +55,8 @@ export function createOctopTeachingRuntime(options: OctopOptions): TeachingRunti
         '教师明确要求操作，且对象、范围、时间、金额等必要信息清楚时，使用对应工具。支持 intentResolution 的准备工具填写 clear；关键歧义先问或填写 needs_clarification。查到同名学生时先确定是同一人、另建还是取消。',
         '排课和改课按教师指定的单次或重复范围执行，排课不扣课。完课或补录按实际出勤和扣次登记。缺勤或退回课时以业务工具回执为准。反馈起草可存草稿，未经教师指令不得标记已发送。',
         '只依据真实工具回执说明已保存、待确认或失败。部分完成逐项报告。用教师能读懂的业务状态，省略内部编号、工具名和状态码。任务已完成时直接收尾。',
+        '仅处理平台支持的教学工作和使用帮助。通用编程、投资建议和其他非教学平台工作，请简短说明范围。工作室名称、额度等设置以工具实际返回为准。',
+        '一条消息委托多件事时逐项处理。有关键参数需要老师补充时，即使其他事项已经保存，也必须在回复最后一行写“需要补充：”并紧跟一个简明的问题。这一行不要用 Markdown。无需补充时不写这一行。',
         input.teacherPreferences ? `教师偏好仅用于表达和默认值：${JSON.stringify(input.teacherPreferences)}` : '',
       ].join('\n');
       const signal = AbortSignal.any([input.signal, AbortSignal.timeout(180_000)]);
@@ -120,6 +126,13 @@ export function createOctopTeachingRuntime(options: OctopOptions): TeachingRunti
         }
       }
       if (failed) return failure('OCTOP_RUN', stopMessage);
+      const replyLines = reply.split(/\r?\n/u);
+      const clarification = /^需要补充[：:]\s*(.{1,300})$/u.exec(replyLines.at(-1) ?? '')?.[1]?.trim();
+      if (clarification) {
+        const before = replyLines.slice(0, -1).join('\n').trim();
+        return ok({ reply: [before, clarification].filter(Boolean).join('\n'), clarification, sessionRef: sessionId,
+          status: 'waiting_input', checkpoint: null, cost });
+      }
       return ok({ reply, sessionRef: sessionId, status: 'succeeded', checkpoint: null, cost });
     },
   };

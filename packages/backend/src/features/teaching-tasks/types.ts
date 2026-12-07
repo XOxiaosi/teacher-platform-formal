@@ -6,7 +6,7 @@ export type TaskStatus = 'queued' | 'running' | 'waiting_input' | 'waiting_confi
   | 'succeeded' | 'failed' | 'partial' | 'unavailable' | 'cancelled';
 export type RuntimeAvailability = 'available' | 'unavailable' | 'test_only';
 export type StepStatus = 'prepared' | 'running' | 'waiting_confirmation' | 'succeeded'
-  | 'failed' | 'uncertain' | 'invalidated';
+  | 'failed' | 'uncertain' | 'invalidated' | 'superseded';
 export type StepKind = 'query';
 
 export interface TaskError { code: string; message: string; retryable: boolean; }

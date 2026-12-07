@@ -22,7 +22,7 @@ export interface TeacherPreferencesUpdateProposal {
 
 export interface TeacherPreferencesAssistantDependencies {
   /** Tenant-routed teacher database service. Only its read port is exposed here. */
-  preferences: Pick<ReturnType<typeof createTeacherPreferencesService>, 'get'>;
+  preferences: Pick<ReturnType<typeof createTeacherPreferencesService>, 'get' | 'getForAssistant'>;
   /** Central confirmation owner creates a pending action; this helper never calls save(). */
   prepareUpdate(input: TeacherPreferencesUpdateProposal): Promise<Result<unknown, CommonError>>;
 }
@@ -30,7 +30,7 @@ export interface TeacherPreferencesAssistantDependencies {
 const definitions: readonly ToolDefinition[] = [
   {
     name: GET_TOOL,
-    description: '读取当前老师自己保存的教学背景与表达偏好；只读，不查询学生记忆，也不修改偏好。',
+    description: '读取当前老师的工作室显示名称、教学背景和表达偏好。查询工作室叫什么时，以此处的 studioName 为准。只读。',
     sideEffect: 'read',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
   },
@@ -75,7 +75,7 @@ export function registerTeacherPreferencesAssistantTools(
     if (!validTeacherId(context.teacherId)) return err(validationError('缺少当前老师身份', 'teacherId'));
     if (!isObject(args) || Object.keys(args).length > 0) return err(validationError('读取教学偏好不接受账号或其他参数', 'arguments'));
     try {
-      return await dependencies.preferences.get(context.teacherId);
+      return await dependencies.preferences.getForAssistant(context.teacherId);
     } catch {
       return err(internalError('教学偏好暂时无法读取，请稍后重试'));
     }

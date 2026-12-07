@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import type { SourceRef, TeachingSourceAccess } from './types.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -89,6 +89,22 @@ export function parseSourceRefs(value: unknown): SourceRef[] | null {
   return refs;
 }
 
+/** Replace a content query's evidence after the same execution commits its own edit.
+ * The previous result is cleared so a retry cannot replay pre-edit content. */
+export async function supersedeEditedContentSources(db: Prisma.TransactionClient, scope: { teacherId: string; executionId: string },
+  documentId: string, previousVersion: string, nextVersion: string) {
+  const receipts = await db.stepReceipt.findMany({ where: { ...scope, status: { in: ['succeeded', 'superseded'] },
+    stepKey: { contains: ':content.' } }, select: { id: true, sourceRefs: true } });
+  for (const receipt of receipts) {
+    const refs = parseSourceRefs(receipt.sourceRefs);
+    if (!refs?.some(ref => ref.type === 'TeachingContentDocument' && ref.id === documentId && ref.version === previousVersion)) continue;
+    const updated = refs.map(ref => ref.type === 'TeachingContentDocument' && ref.id === documentId && ref.version === previousVersion
+      ? { ...ref, version: nextVersion } : ref);
+    await db.stepReceipt.update({ where: { id: receipt.id }, data: { status: 'superseded',
+      sourceRefs: updated as unknown as Prisma.InputJsonValue, resultRef: Prisma.DbNull } });
+  }
+}
+
 /** Hash persisted ciphertext so edits cannot reuse an immutable timestamp as a version. */
 export function conversationTurnSourceVersion(row: { content: string; createdAtTs: Date }): string {
   return createHash('sha256').update(JSON.stringify([row.content, row.createdAtTs.toISOString()])).digest('hex');
@@ -106,7 +122,7 @@ export async function memorySourcesCurrent(db: Db, teacherId: string, executionI
     OR: [{ stepKey: { contains: ':conversation.memory.search:' } }, { stepKey: { contains: ':content.' } }] }, select: { status: true, sourceRefs: true } });
   for (const receipt of receipts) {
     if (receipt.status === 'invalidated') return false;
-    if (receipt.status !== 'succeeded') continue;
+    if (receipt.status !== 'succeeded' && receipt.status !== 'superseded') continue;
     const refs = parseSourceRefs(receipt.sourceRefs);
     if (!refs || !(await sourceRefsCurrent(db, teacherId, refs, sourceAccess, next))) return false;
   }

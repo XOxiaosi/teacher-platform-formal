@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { ok } from '@teacher-platform/contracts';
 import type { PrismaClient } from '@prisma/client';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
 import { createFieldCipher, encryptFieldValue, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
@@ -15,6 +16,9 @@ import { createPaymentService } from '../../../src/features/payments/index.js';
 import { createStudentService } from '../../../src/features/students/index.js';
 import { workspaceReceiptRegistry } from '../../../src/app/teaching-runtime/workspace-receipts.js';
 import { registerLessonLedgerTools } from '../../../src/app/teaching-runtime/lesson-ledger-tools.js';
+import { registerDebtTool } from '../../../src/app/teaching-runtime/debt-tool.js';
+import { createTeachingTaskRuntimeRunner } from '../../../src/app/teaching-runtime/task-runtime-runner.js';
+import type { TeachingRuntimeDriver } from '../../../src/app/teaching-runtime/runtime-driver.js';
 
 let database: IsolatedPostgres, db: PrismaClient;
 const cipher = createFieldCipher(loadEncryptionKey().key);
@@ -33,8 +37,15 @@ async function setup(teacherId = `phase1-${randomUUID()}`) {
       sourceTurnId: received.value.receipt.userTurnId, executionId: received.value.receipt.executionId };
     registerTeachingProposals(deferredIntentRegistry(registry, options), { ...options, deferIntent: true });
     const requestScope = `${options.executionId}:${options.sourceTurnId}`;
-    const nested = (client: PrismaClient) => { const tools = createToolRegistry(); registerLessonLedgerTools(tools, async()=>client, cipher, requestScope); return tools; };
-    registerLessonLedgerTools(workspaceReceiptRegistry(registry, { ...options, requestScope, writeGuard: async()=>undefined, nested }), async()=>db, cipher, requestScope);
+    const nested = (client: PrismaClient) => {
+      const tools = createToolRegistry();
+      registerLessonLedgerTools(tools, async () => client, cipher, requestScope);
+      registerDebtTool(tools, async () => client, cipher);
+      return tools;
+    };
+    const workspace = workspaceReceiptRegistry(registry, { ...options, requestScope, writeGuard: async () => undefined, nested });
+    registerLessonLedgerTools(workspace, async () => db, cipher, requestScope);
+    registerDebtTool(workspace, async () => db, cipher);
     registerOperationTools(registry, { ...options, requestId: received.value.receipt.userTurnId,
       writeGuard: async () => undefined, report: createAiOperations(db, {}).report });
     return async (name: string, args = {}) => {
@@ -54,6 +65,50 @@ async function undo(teacherId: string, writeId?: string) {
   return db.$transaction(tx => restoreWrite(tx, cipher, teacherId, writeId), { isolationLevel: 'Serializable' });
 }
 describe('phase1 real PostgreSQL writes and undo (isolated synthetic database only)', () => {
+  it('records only an explicitly requested debt for the exact amount without adding a payment or changing lesson units', async () => {
+    const s = await setup();
+    const student = await db.student.create({ data: { teacherId: s.teacherId, name: '张三' } });
+    const args = { studentId: student.id, amountCents: 8000 };
+    const preview = await s.turn('只核对张三已有的80元欠费记录。');
+    expect(await preview('payments.recordDebt', args)).toMatchObject({ ok: false, error: { field: 'authorization' } });
+    const execute = await s.turn('给张三只登记一笔80元欠费。');
+    expect(await execute('payments.recordDebt', { ...args, amountCents: 80000 })).toMatchObject({ ok: false, error: { field: 'authorization' } });
+    expect(await execute('payments.recordDebt', args)).toMatchObject({ ok: true, value: { saved: true } });
+    expect(await execute('payments.recordDebt', args)).toMatchObject({ ok: true, value: { saved: true } });
+    expect(await db.lessonLedgerEntry.findMany({ where: { teacherId: s.teacherId }, select: {
+      entryType: true, amountCents: true, lessonDelta: true, paymentId: true,
+    } })).toEqual([{ entryType: 'debt', amountCents: 8000, lessonDelta: 0, paymentId: null }]);
+    expect(await db.payment.count({ where: { teacherId: s.teacherId } })).toBe(0);
+  });
+
+  it('corrects an attended lesson to absent and reverses the ledger despite a redundant model deduction field', async () => {
+    const s = await setup();
+    const student = await db.student.create({ data: { teacherId: s.teacherId, name: '张三', grade: '高一' } });
+    const [{ now }] = await db.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+    const schedule = await db.schedule.create({ data: { teacherId: s.teacherId, studentId: student.id,
+      type: 'lesson', title: '缺勤更正验收课', classFormat: 'one_to_one', status: 'planned', scheduledStartTs: new Date(now.getTime() - 2000),
+      scheduledEndTs: new Date(now.getTime() - 1000), participants: { create: [{ teacherId: s.teacherId, studentId: student.id }] } } });
+    const seedAttendance = await s.turn('张三来了一节课，帮我扣一下课时');
+    expect(await seedAttendance('lessons.adjustBalance', { studentId: student.id, entryType: 'manual_adjustment', lessonDelta: -1 }))
+      .toMatchObject({ ok: true });
+    const lesson = await db.lesson.findFirstOrThrow({ where: { teacherId: s.teacherId, scheduleId: schedule.id, status: 'attended' } });
+    const tasks = createTeachingTaskService({ prisma: db, cipher, runtimeAvailability: 'test_only' });
+    const submitted = await tasks.receiveMessage({ teacherId: s.teacherId, conversationId: s.conversationId, clientRequestId: randomUUID(),
+      message: '把张三刚才已上课的出勤更正为缺勤，退回原扣的1课时。' });
+    if (!submitted.ok) throw new Error(submitted.error.message);
+    const driver: TeachingRuntimeDriver = { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
+      expect(await input.tools.execute('lessons.correctAttendance', { lessonId: lesson.id, targetStatus: 'absent',
+        deductionUnits: 1, reason: '老师更正为缺勤' })).toMatchObject({ ok: true, value: { saved: true } });
+      return ok({ reply: '已更正。', sessionRef: `synthetic:${input.taskId}`, status: 'succeeded', checkpoint: null,
+        cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 1, synthetic: true } });
+    } };
+    expect(await createTeachingTaskRuntimeRunner({ prisma: db, cipher, tasks, driver }).run({ teacherId: s.teacherId, taskId: submitted.value.task.id }))
+      .toMatchObject({ ok: true, value: { status: 'succeeded' } });
+    expect(await db.lesson.findUnique({ where: { id: lesson.id }, select: { status: true } })).toEqual({ status: 'absent' });
+    expect(await db.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, lessonId: lesson.id,
+      entryType: 'attendance_reversal', lessonDelta: 1 } })).toBe(1);
+  });
+
   it('uses the unique finished one-to-one course instead of a manual adjustment for an attended lesson', async () => {
     const s = await setup();
     const student = await db.student.create({ data: { teacherId: s.teacherId, name: '张三', grade: '高一', unitPriceCents: 20000 } });

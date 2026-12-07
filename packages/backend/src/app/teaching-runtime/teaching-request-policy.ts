@@ -114,6 +114,13 @@ function unsupported(message: string): boolean {
   return /(?:写|生成|制作|做一[份个套]|出一[份套]|设计).{0,24}(?:ppt|课件|讲稿|教案|试卷|习题|练习题)|(?:推荐|分析|买|预测|投资).{0,16}(?:股票|基金|比特币)|(?:写|生成|调试).{0,20}(?:python|代码|程序)|(?:create|write|generate).{0,24}(?:ppt|lesson plan|code)/iu.test(message);
 }
 
+export function unsupportedTeachingReply(message: string): string | null {
+  const [request, ...details] = message.split(/[，,。；;\n]/u).map(clause => clause.trim()).filter(Boolean);
+  if (!request || /学情报告|练习.{0,12}草稿|草稿.{0,12}练习/u.test(request)) return null;
+  return unsupported(request) && details.every(clause => /^(?:要求|必须|请确保)(?:能|可以?)(?:运行|执行)[！!]?$/u.test(clause))
+    ? SCOPE_REPLY : null;
+}
+
 function hasPositiveLessonDeduction(text: string): boolean {
   const amounts = /扣(?:减|除|掉|去)?(?:了)?(?:课时?)?\s*(?:[1-9]\d*|[一二两三四五六七八九十百]+)\s*(?:次|节|课时?|个)?/gu;
   for (const match of text.matchAll(amounts)) {

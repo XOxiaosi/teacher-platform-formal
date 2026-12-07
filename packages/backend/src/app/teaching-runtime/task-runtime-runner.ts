@@ -368,11 +368,13 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
               && !taskTools.definitions.some(tool => tool.name === name && tool.sideEffect === 'read'))
               return err(validationError('原扣课次数未确定，本轮不能继续写入；请先向老师询问本次扣几节', 'deductionUnits'));
             if (name === 'writes.undo' && !explicitUndoRequest(message)) return err(validationError('请先明确说明要撤回哪项操作', 'tool'));
-            if (['lessons.statusCorrection.prepare', 'lessons.correctAttendance'].includes(name) && !correctionDeductionMatchesMessage(message, args)) {
+            const correction = ['lessons.statusCorrection.prepare', 'lessons.correctAttendance'].includes(name);
+            const toolArgs = correction ? correctionArguments(args) : args;
+            if (correction && !correctionDeductionMatchesMessage(message, toolArgs)) {
               correctionNeedsTeacherCount = true;
               return err(validationError('扣课次数无法从本轮指令核对，请向老师确认；如历史记录可确定，请省略扣课次数字段', 'deductionUnits'));
             }
-            const result = await taskTools.execute(name, args);
+            const result = await taskTools.execute(name, toolArgs);
             if (!result.ok) {
               if (['lessons.statusCorrection.prepare', 'lessons.correctAttendance'].includes(name)
                 && result.error.field === 'deductionUnits') correctionNeedsTeacherCount = true;
@@ -431,7 +433,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           const saved = [...directResults.values()].join('\n');
           output.value.reply = singleUndoPartial ? `${saved}\n撤回已完成，后续查询有步骤失败；如需进一步查询请重试。`
             : !preparedIds.size && !hadToolError && output.value.status === 'succeeded' ? saved
-              : [saved, output.value.reply].join('\n');
+              : [saved, !preparedIds.size && !hadToolError ? output.value.clarification ?? output.value.reply : output.value.reply].join('\n');
         }
         const outputCheckpoint = validCheckpoint(
           output.value.checkpoint,
@@ -481,6 +483,17 @@ export function explicitUndoRequest(message: string): boolean {
 
 /** Do not let the model invent an explicit correction quantity. Omission still
  * lets the business use case derive the historical quantity from the ledger. */
+export function correctionArguments(args: unknown): unknown {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
+  const fields = args as Record<string, unknown>;
+  if (fields.targetStatus !== 'absent' || !Object.hasOwn(fields, 'deductionUnits')) return args;
+  // An absence reverses the original deduction from the ledger. This field
+  // expresses a new deduction only when changing a lesson to attended.
+  const normalized = { ...fields };
+  delete normalized.deductionUnits;
+  return normalized;
+}
+
 export function correctionDeductionMatchesMessage(message: string, args: unknown): boolean {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return true;
   const value = (args as Record<string, unknown>).deductionUnits;

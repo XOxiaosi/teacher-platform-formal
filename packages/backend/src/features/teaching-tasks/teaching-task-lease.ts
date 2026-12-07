@@ -129,7 +129,7 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
         if (!superseded && !unsettled) return null;
         await assertExecution(tx, task, task.currentExecutionId ?? '');
         const unknownSteps = await tx.stepReceipt.count({ where: { taskId: task.id, teacherId: task.teacherId,
-          OR: [{ kind: { not: 'query' } }, { status: { notIn: ['succeeded', 'failed'] } }] } });
+          OR: [{ kind: { not: 'query' } }, { status: { notIn: ['succeeded', 'superseded', 'failed'] } }] } });
         // A manual retry may have been durably queued just before shutdown.
         // `query` also labels proposal tools, so do not blindly replay failed
         // receipts. Preserve the accepted execution and its explicit retry path.
@@ -233,7 +233,8 @@ export function createTeachingTaskLeaseMethods({ getClient, cipher, availability
         assertLease(locked, input);
         const { task, at, uncertain } = locked;
         await assertExecution(tx, task, input.executionId);
-        if (input.status === 'succeeded' && await tx.stepReceipt.count({ where: { teacherId: task.teacherId, taskId: task.id, executionId: input.executionId, status: { not: 'succeeded' } } }) > 0) conflict('stepStatus');
+        if (input.status === 'succeeded' && await tx.stepReceipt.count({ where: { teacherId: task.teacherId, taskId: task.id, executionId: input.executionId,
+          status: { notIn: ['succeeded', 'superseded'] } } }) > 0) conflict('stepStatus');
         const updated = await tx.taskRuntime.update({ where: { id: task.id }, data: {
           status: input.status, leaseToken: null, leaseExpiresAtTs: null,
           version: { increment: 1 }, lastError: input.error ? encrypted(cleanError(input.error)) : Prisma.DbNull, updatedAtTs: at,

@@ -89,7 +89,7 @@ export function registerLessonLedgerTools(registry: ToolRegistry, getClient: () 
     return ok({ saved: true, summary: `课时调整 ${Number(a.lessonDelta) > 0 ? '+' : ''}${a.lessonDelta} 次，余额 ${saved.value.balance.remaining} 次` });
   });
   registry.register({ name: 'lessons.correctAttendance', sideEffect: 'update', confirmation: 'none',
-    description: '直接更正一位学生的已上或缺席状态；根据老师原话填写 reason，历史扣课次数无法确定时需提供 deductionUnits。',
+    description: '直接更正一位学生的已上或缺席状态；根据老师原话填写 reason。更正为缺勤时按原流水退回课时，省略 deductionUnits。仅更正为出勤且历史扣课次数无法确定时填写老师明确给出的扣次。',
     parameters: { type: 'object', additionalProperties: false, properties: { lessonId: { type: 'string' },
       targetStatus: { type: 'string', enum: ['attended', 'absent'] }, deductionUnits: { type: 'integer', minimum: 0 },
       reason: { type: 'string', description: '根据老师原话概括更正原因' } }, required: ['lessonId', 'targetStatus'] },

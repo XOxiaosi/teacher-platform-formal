@@ -11,24 +11,29 @@ import {
 import { registerTeacherServiceQueryTools } from '../../../src/app/teaching-runtime/teacher-service-query-tools.js';
 import { createTeachingRegistry } from '../../../src/app/teaching-runtime/create-teaching-registry.js';
 import { createFieldCipher, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
+import { createTeacherPreferencesService } from '../../../src/features/teacher-preferences/teacher-preferences-service.js';
 
 const runPostgresIntegration = process.env.TEACHER_PLATFORM_TEST_DATABASE === '1';
 
 describe('teacher preference assistant tools', () => {
   it('reads only the context teacher and prepares a full, version-bound confirmation without saving', async () => {
-    const get = vi.fn(async (teacherId: string) => ok({ background: teacherId === 'teacher-a' ? '数学教学' : '', expression: '简洁温和', revision: 7 }));
+    const preferences = { background: '数学教学', expression: '简洁温和', revision: 7 };
+    const get = vi.fn(async () => ok(preferences));
+    const getForAssistant = vi.fn(async () => ok({ ...preferences, studioName: '数学工作室' }));
     const prepareUpdate = vi.fn(async () => ok({ status: 'pending_confirmation', summary: '已准备确认卡' }));
     const registry = createToolRegistry();
-    registerTeacherPreferencesAssistantTools(registry, { preferences: { get }, prepareUpdate });
+    registerTeacherPreferencesAssistantTools(registry, { preferences: { get, getForAssistant }, prepareUpdate });
 
     const read = await registry.execute('teacher.preferences.get', {}, { teacherId: 'teacher-a' });
-    expect(read).toMatchObject({ ok: true, value: { background: '数学教学', revision: 7 } });
-    expect(get).toHaveBeenCalledWith('teacher-a');
+    expect(read).toMatchObject({ ok: true, value: { background: '数学教学', revision: 7, studioName: '数学工作室' } });
+    expect(getForAssistant).toHaveBeenCalledWith('teacher-a');
     const forgedRead = await registry.execute('teacher.preferences.get', { teacherId: 'teacher-b' }, { teacherId: 'teacher-a' });
     expect(forgedRead).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+    expect(getForAssistant).toHaveBeenCalledTimes(1);
 
     const proposed = await registry.execute('teacher.preferences.update.prepare', { expression: '先说明学生做得好的地方' }, { teacherId: 'teacher-a' });
     expect(proposed).toMatchObject({ ok: true, value: { status: 'pending_confirmation' } });
+    expect(get).toHaveBeenCalledWith('teacher-a');
     expect(prepareUpdate).toHaveBeenCalledWith({ teacherId: 'teacher-a', expectedRevision: 7,
       background: '数学教学', expression: '先说明学生做得好的地方' });
   });
@@ -36,14 +41,35 @@ describe('teacher preference assistant tools', () => {
   it('rejects forged ownership fields and refuses confirmation text too long to review in full', async () => {
     const prepareUpdate = vi.fn(async () => ok({ status: 'pending_confirmation' }));
     const registry = createToolRegistry();
+    const preferences = { background: '', expression: '', revision: 0 };
     registerTeacherPreferencesAssistantTools(registry, {
-      preferences: { get: async () => ok({ background: '', expression: '', revision: 0 }) }, prepareUpdate,
+      preferences: { get: async () => ok(preferences), getForAssistant: async () => ok({ ...preferences, studioName: '教师工作室' }) }, prepareUpdate,
     });
     const forged = await registry.execute('teacher.preferences.update.prepare', { teacherId: 'other-teacher', background: 'x' }, { teacherId: 'teacher-a' });
     expect(forged).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
     const tooLong = await registry.execute('teacher.preferences.update.prepare', { background: 'x'.repeat(1_001) }, { teacherId: 'teacher-a' });
     expect(tooLong).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
     expect(prepareUpdate).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(!runPostgresIntegration)('reads the saved studio name from the current teacher workspace', async () => {
+    const prisma = new PrismaClient();
+    const teacherId = `assistant-studio-${randomUUID()}`;
+    const studioName = '物理教学测试工作室';
+    const preferences = createTeacherPreferencesService({ getClient: async () => prisma });
+    const registry = createToolRegistry();
+    registerTeacherPreferencesAssistantTools(registry, { preferences, prepareUpdate: vi.fn() });
+    try {
+      await prisma.teacherWorkspacePreference.create({ data: { teacherId, studioName } });
+      const read = (id: string) => registry.execute('teacher.preferences.get', {}, { teacherId: id });
+      const defaults = { background: '', expression: '', revision: 0 };
+      expect(await read(teacherId)).toEqual(ok({ ...defaults, studioName }));
+      expect(await read(`${teacherId}-other`)).toEqual(ok({ ...defaults, studioName: '教师工作室' }));
+      expect(await preferences.get(teacherId)).toEqual(ok(defaults));
+    } finally {
+      await prisma.teacherWorkspacePreference.deleteMany({ where: { teacherId } });
+      await prisma.$disconnect();
+    }
   });
 
   it('exports a confirmation executor that encrypts only allow-listed fields and uses the supplied transaction', async () => {

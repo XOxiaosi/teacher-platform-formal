@@ -30,6 +30,7 @@ export interface TeachingRuntimeCheckpoint {
 
 export interface TeachingRuntimeOutput {
   reply: string;
+  clarification?: string;
   sessionRef: string;
   status: 'succeeded' | 'waiting_input';
   checkpoint: TeachingRuntimeCheckpoint | null;
