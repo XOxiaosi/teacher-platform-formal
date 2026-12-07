@@ -21,6 +21,7 @@ async def main():
     from langchain_core.callbacks import AsyncCallbackHandler
     from langchain_core.tools import StructuredTool
     from octop_harness import ChatRequest, HarnessAgent, HarnessAgentConfig, ModelConfig, ProviderConfig
+    from octop_harness.llm.factory import ChatModelFactory
     from octop_harness.messages import extract_call_response
 
     if version("octop-harness") != "1.0.14":
@@ -76,6 +77,12 @@ async def main():
         async def on_llm_error(self, error, *, run_id, **kwargs):
             await self.settle(run_id, None)
 
+    class BudgetedChatModelFactory(ChatModelFactory):
+        def get_chat_model(self, model_ref, *, max_retries=None):
+            # The usage callback reserves once per model invocation. An SDK
+            # resend would reuse that reservation without a separate charge bound.
+            return super().get_chat_model(model_ref, max_retries=0)
+
     def teaching_tool(definition):
         async def invoke(**arguments):
             result = await exchange({"type": "tool", "name": definition["name"], "arguments": arguments})
@@ -98,14 +105,18 @@ async def main():
         memory_enabled=False, memory_jsonl_enabled=False, subagents_auto_load=False,
         model_retry_enabled=False, ask_user_enabled=False, todos_enabled=False,
     )
-    async with HarnessAgent(config) as agent:
-        reply = await agent.call(ChatRequest(
-            messages=request["message"], thread_id=request["sessionId"], skills=[],
-            allowed_tools=[tool.name for tool in tools], callbacks=[Usage()], recursion_limit=120,
-            configurable={"max_input_tokens": request["maxInputTokens"],
-                          "model_settings": {"max_tokens": request["maxOutputTokens"]}},
-        ))
-        send({"type": "result", "reply": extract_call_response(reply)})
+    model_factory = BudgetedChatModelFactory([provider], agent_config=config)
+    try:
+        async with HarnessAgent(config, model_factory=model_factory) as agent:
+            reply = await agent.call(ChatRequest(
+                messages=request["message"], thread_id=request["sessionId"], skills=[],
+                allowed_tools=[tool.name for tool in tools], callbacks=[Usage()], recursion_limit=120,
+                configurable={"max_input_tokens": request["maxInputTokens"],
+                              "model_settings": {"max_tokens": request["maxOutputTokens"]}},
+            ))
+            send({"type": "result", "reply": extract_call_response(reply)})
+    finally:
+        await model_factory.aclose()
 
 
 if __name__ == "__main__":
