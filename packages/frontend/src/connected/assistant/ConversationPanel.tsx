@@ -14,7 +14,7 @@ import { MaterialUpload } from '../captures/MaterialUpload';
 import { isConfirmableActionName } from './confirmation-actions';
 import { conversationTimeLabels } from './conversation-time';
 import { confirmationErrorText } from './confirmation-error';
-import { collapseSavedReceiptText } from './business-outcomes';
+import { collapseSavedReceiptText, hasMatchingIntentCard } from './business-outcomes';
 
 interface Props {
   teacherId: string; conversationId: string; transport?: AssistantTransport; messageState?: MessageState;
@@ -101,12 +101,16 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     setRevisionBusyBatchId(null);
   }, [teacherId, conversationId]);
   const visibleTurns = mergePendingTurn(
-    collapseSavedReceiptText(collapseExecutionErrors(session.turns)).filter(turn => !isRuntimeStateMarker(turn) && (turn.kind !== 'tool' || isVisibleBusinessOutcome(turn))),
+    collapseSavedReceiptText(collapseExecutionErrors(session.turns)).filter(turn => !isRuntimeStateMarker(turn)
+      && (turn.kind !== 'tool' || isVisibleBusinessOutcome(turn))
+      && (turn.kind !== 'assistant' || !hasMatchingIntentCard(turn.content, turn.executionId, session.turns))),
     messageState?.pendingTurn,
   );
   const latestAssistantEvent = [...session.events].reverse().find(event => event.eventKind === 'assistant_message' && event.content.trim());
   const timeLabels = conversationTimeLabels(visibleTurns);
-  const liveTail = latestAssistantEvent && !visibleTurns.some(turn => turn.kind === 'assistant' && turn.content.trim() === latestAssistantEvent.content.trim())
+  const liveTail = latestAssistantEvent
+    && !hasMatchingIntentCard(latestAssistantEvent.content, latestAssistantEvent.executionId, session.turns)
+    && !visibleTurns.some(turn => turn.kind === 'assistant' && turn.content.trim() === latestAssistantEvent.content.trim())
     ? latestAssistantEvent : null;
   const contentSignature = `${visibleTurns.map(turn => `${turn.id}:${'content' in turn ? turn.content.length : turn.kind}`).join('|')}|${liveTail?.eventKey ?? ''}:${liveTail?.content.length ?? 0}`;
   useLayoutEffect(() => {

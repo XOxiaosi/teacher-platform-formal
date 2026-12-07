@@ -119,6 +119,20 @@ describe('persistent assistant chat', () => {
     expect(screen.queryByRole('button', { name: '确认' })).not.toBeInTheDocument();
   });
 
+  it('uses the matching intent card instead of the historical preparation reply on reload', async () => {
+    const content = '已整理好，请核对意图后确认。尚未保存。';
+    const reply = { id: 'intent-reply', conversationId: 'persistent', kind: 'assistant', content,
+      executionId: 'confirmed-execution', createdAt: '2026-09-19T12:01:00Z', references: [] };
+    api.turns.mockResolvedValue({ items: [
+      { ...proposal(), actionName: 'assistant.intent', executionId: reply.executionId, status: 'consumed', actionToken: null },
+      reply,
+      { ...reply, id: 'other-reply', executionId: 'other-execution', createdAt: '2026-09-19T12:02:00Z' },
+    ], previousCursor: null });
+    render(<AssistantWorkspace teacherId="teacher-a" transport={makeTransport()} />);
+    expect(await screen.findByText('操作已完成')).toBeInTheDocument();
+    expect(screen.getAllByText(content)).toHaveLength(1);
+  });
+
   it.each([
     ['scheduling.rule.setEnabled', 'RecurrenceRule', '#/schedules', '查看课表'],
     ['materials.candidate.update', 'CaptureCandidate', '#/captures', '查看待核对材料'],

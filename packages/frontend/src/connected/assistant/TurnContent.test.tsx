@@ -290,6 +290,26 @@ describe('assistant turn presentation', () => {
     expect(content).not.toHaveTextContent('核对附注（系统定位信息）');
     expect(document.body.textContent).not.toContain('private-token');
   });
+  it('keeps material review details and removes the pending instructions after confirmation', () => {
+    const original = '原始材料：教师在原件里写了尚未保存。';
+    const pending = '尚未保存。请核对后确认；修改内容后需重新确认。';
+    const turn: ConfirmationTurnDto = {
+      id: 'material-intent', conversationId: 'synthetic', kind: 'confirmation', actionId: 'material-intent-action',
+      actionName: 'assistant.intent', target: { type: 'TeacherPreference', id: 'synthetic' },
+      beforeSummary: null, afterSummary: `${original}\n归档材料候选记录\n${pending}`, parameterSummary: {}, status: 'pending',
+      expiresAt: '2099-01-01T00:00:00Z', actionToken: 'synthetic-action-token', error: null, createdAt: '2026-12-07T00:00:00Z',
+    };
+    const { rerender } = render(<TurnContent turn={turn} />);
+    expect(screen.getByLabelText('本次执行意图与内容')).toHaveTextContent(pending);
+    expect(screen.getByRole('button', { name: '确认并执行' })).toBeEnabled();
+
+    rerender(<TurnContent turn={{ ...turn, status: 'consumed', actionToken: null }} />);
+    const details = screen.getByLabelText('本次执行意图与内容');
+    expect(details).toHaveTextContent(original);
+    expect(details).not.toHaveTextContent(pending);
+    expect(screen.getByText('操作已完成')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认并执行' })).not.toBeInTheDocument();
+  });
   it('shows the memo completion text and its saved destination', () => {
     const turn = {
       id: 'memo-status-confirmation', conversationId: 'conversation-1', kind: 'confirmation' as const,

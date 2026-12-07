@@ -10,6 +10,12 @@ import { confirmationDestination, isConfirmableActionName } from './confirmation
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
+const PENDING_INTENT_INSTRUCTIONS = '\n尚未保存。请核对后确认；修改内容后需重新确认。';
+
+function savedIntentSummary(summary: string) {
+  return summary.endsWith(PENDING_INTENT_INSTRUCTIONS) ? summary.slice(0, -PENDING_INTENT_INSTRUCTIONS.length) : summary;
+}
+
 function collapseRepeatedBlocks(content: string): string {
   const normalized = content.replace(/\r\n/g, '\n');
   const generatedStarts = [...normalized.matchAll(/(?:已查询完毕|查完了|核对结果如下|结论：这两位目前不在系统里)/g)].map(match => match.index ?? -1).filter(index => index >= 0);
@@ -143,8 +149,7 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
     const hasNote = noteStart >= 0 && noteEnd > noteStart;
     const note = hasNote ? complete.slice(noteStart, noteEnd) : '';
     const body = hasNote ? `${complete.slice(0, noteStart)}${complete.slice(noteEnd)}` : complete;
-    const pendingSuffix = '\n尚未保存。请核对后确认；修改内容后需重新确认。';
-    const summary = (saved && body.endsWith(pendingSuffix) ? body.slice(0, -pendingSuffix.length) : body)
+    const summary = (saved ? savedIntentSummary(body) : body)
       .replace(/^(?:#{2,4}\s+|[-*]\s+)/gmu, '').replace(/\n+/gu, '；').replace(/；\s*；/gu, '；');
     const receipt = action?.receipt && intake ? intakeReceiptDisplay(action.receipt) : action?.receipt;
     return <div className="assistant-confirmation-text" aria-label="操作确认">
@@ -159,10 +164,11 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
       {!cannotVerifyTestOnlyResult && !eligible && !saved && !cancelled && <p>{confirmationIsExpired(turn) ? '这项确认已过期，请重新核对后提出。' : '这项变更暂时无法确认，请重新提出要求。'}</p>}
     </div>;
   }
+  const afterSummary = intent && saved ? savedIntentSummary(turn.afterSummary) : turn.afterSummary;
   return <Card className="assistant-confirmation"><CardContent>
     <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : intent ? '确认执行意图' : intake ? '确认本次完整安排' : batch ? '确认以下安排' : '确认变更' : saved ? demoMode ? '演示已确认' : intent ? '操作已完成' : '变更已保存' : '变更记录'}</h3>{description && <p>{description}</p>}</div></div>
     {beforeSummary && <p className="assistant-change-before">原有内容：{beforeSummary}</p>}
-    {intent ? <div className="assistant-intake-details" aria-label="本次执行意图与内容"><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{turn.afterSummary}</p></div>
+    {intent ? <div className="assistant-intake-details" aria-label="本次执行意图与内容"><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{afterSummary}</p></div>
       : intake || batch ? <div className="assistant-intake-details" aria-label={batch ? "本次安排明细" : "完整安排明细"}><MarkdownContent content={intake ? intakeSummaryDisplay(turn.afterSummary) : turn.afterSummary} collapseDuplicates={false} /></div>
       : <p className="assistant-change-after"><span>拟调整为</span>{turn.afterSummary}</p>}
     {eligible && <div className="assistant-confirmation-actions">
