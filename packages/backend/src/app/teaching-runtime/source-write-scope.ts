@@ -2,6 +2,30 @@ import { err, ok, validationError } from '@teacher-platform/contracts';
 import { object } from './deferred-intent-format.js';
 import { hasSourceAmount, hasSourceNumber, hasSourcePrice } from './source-numbers.js';
 
+/** Do not let the model invent an explicit correction quantity. Omission still
+ * lets the business use case derive the historical quantity from the ledger. */
+export function correctionArguments(args: unknown): unknown {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
+  const fields = args as Record<string, unknown>;
+  if (fields.targetStatus !== 'absent' || !Object.hasOwn(fields, 'deductionUnits')) return args;
+  // An absence reverses the original deduction from the ledger. This field
+  // expresses a new deduction only when changing a lesson to attended.
+  const normalized = { ...fields };
+  delete normalized.deductionUnits;
+  return normalized;
+}
+
+export function correctionDeductionMatchesMessage(message: string, args: unknown): boolean {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return true;
+  const value = (args as Record<string, unknown>).deductionUnits;
+  if (value === undefined) return true;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return false;
+  const match = message.match(/(?:扣|按|计|算|补)(?:课时|课|费)?\s*([0-9]+|零|一|二|两|三|四|五|六|七|八|九|十)\s*(?:节|次|课时)/u);
+  if (!match) return false;
+  const digit: Record<string, number> = {零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10};
+  return (digit[match[1]] ?? Number(match[1])) === value;
+}
+
 export function containsSourceEvidence(source: string, evidence: string) {
   const normalize = (value: string) => value.normalize('NFKC').replace(/[\p{P}\p{S}\s]/gu, '');
   const quote = normalize(evidence);

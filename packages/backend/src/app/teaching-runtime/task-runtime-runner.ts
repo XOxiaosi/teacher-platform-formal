@@ -6,6 +6,8 @@ import { registerOperationTools } from './operation-tools.js';
 import { deferredIntentRegistry } from './deferred-intent.js';
 import { workspaceWriteGuard } from './workspace-write-guard.js';
 import { registerTeachingProposals } from './teaching-proposals.js';
+import { correctionArguments, correctionDeductionMatchesMessage } from './source-write-scope.js';
+export { correctionArguments, correctionDeductionMatchesMessage } from './source-write-scope.js';
 import type { ActionTokenSigner } from '../../features/pending-action/index.js';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -479,30 +481,6 @@ export function explicitUndoRequest(message: string): boolean {
   const text = message.trim();
   if (/(?:不要|不必|无需|别|不能|禁止|不允许).{0,8}(?:撤回|撤销|撤消|撤掉|回滚|回退|还原|undo)/iu.test(text)) return false;
   return /撤回|撤销|撤消|撤掉|回滚|回退|还原|undo|恢复.{0,8}(?:原状|原来|之前|上次)|取消.{0,8}(?:刚才|上次|之前)/iu.test(text);
-}
-
-/** Do not let the model invent an explicit correction quantity. Omission still
- * lets the business use case derive the historical quantity from the ledger. */
-export function correctionArguments(args: unknown): unknown {
-  if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
-  const fields = args as Record<string, unknown>;
-  if (fields.targetStatus !== 'absent' || !Object.hasOwn(fields, 'deductionUnits')) return args;
-  // An absence reverses the original deduction from the ledger. This field
-  // expresses a new deduction only when changing a lesson to attended.
-  const normalized = { ...fields };
-  delete normalized.deductionUnits;
-  return normalized;
-}
-
-export function correctionDeductionMatchesMessage(message: string, args: unknown): boolean {
-  if (!args || typeof args !== 'object' || Array.isArray(args)) return true;
-  const value = (args as Record<string, unknown>).deductionUnits;
-  if (value === undefined) return true;
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return false;
-  const match = message.match(/(?:扣|按|计|算|补)(?:课时|课|费)?\s*([0-9]+|零|一|二|两|三|四|五|六|七|八|九|十)\s*(?:节|次|课时)/u);
-  if (!match) return false;
-  const digit: Record<string, number> = {零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10};
-  return (digit[match[1]] ?? Number(match[1])) === value;
 }
 
 /** Only a single, unambiguous request to undo the latest write qualifies. */
