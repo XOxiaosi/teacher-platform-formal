@@ -17,6 +17,7 @@ import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.j
 import { previewCompletedScheduleVoid, type CompletedScheduleVoidPreview } from '../confirmation/completed-schedule-void.js';
 import { executeDirectIntent, readDirectIntentReceipt } from './direct-intent-execution.js';
 import { parseCreateCandidate, STUDENT_CREATE_REPLY_HINT } from '../confirmation/teaching-create-actions.js';
+import { previewLessonStatusCorrectionProposal } from './lesson-status-correction-proposal.js';
 
 export interface DeferredIntentOptions {
   getClient: () => Promise<PrismaClient>; cipher: FieldCipher; signer: ActionTokenSigner;
@@ -30,6 +31,7 @@ export interface DeferredIntentPlan {
   taskId: string; executionId: string; sourceTurnId: string; sourceHash: string;
   sourceSeq: number; referenceTime: string; contextEpoch: number; planHash: string;
   completedVoid?: CompletedScheduleVoidPreview;
+  attendanceCorrectionHash?: string;
   intentResolution?: 'clear' | 'needs_clarification';
 }
 class IntentRollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('intent proposal rollback'); } }
@@ -120,8 +122,10 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           // Same authenticated utterance retried from another message replays the original receipt.
           const sourceText = decryptFieldValue(options.cipher, source.content);
           const sourceHash = intentHash(sourceText);
+          const attendanceCorrection = definition.name === 'lessons.statusCorrection.prepare';
+          const requiresReview = materialReview || (attendanceCorrection && attendanceReviewRequested(sourceText));
           const prior = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
-            actionName: INTENT_ACTION, status: 'consumed', ...(materialReview && { autoSaveOnly: true }) }, orderBy: { createdAtTs: 'desc' } });
+            actionName: INTENT_ACTION, status: 'consumed', ...(requiresReview && { autoSaveOnly: true }) }, orderBy: { createdAtTs: 'desc' } });
           for (const row of prior) {
             const plan = decryptJsonFieldValue(options.cipher, row.parameters);
             const replayArgs = object(plan) && object(plan.args) ? { ...plan.args } : undefined;
@@ -154,7 +158,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           const existing = await tx.pendingAction.findUnique({ where: { teacherId_toolCallId: { teacherId: options.teacherId, toolCallId } } });
           if (existing) {
             const action = toPendingActionData(existing, options.cipher);
-            if (action.status === 'consumed' && intentResolution === 'clear' && (!materialReview || existing.autoSaveOnly))
+            if (action.status === 'consumed' && intentResolution === 'clear' && (!requiresReview || existing.autoSaveOnly))
               return readDirectIntentReceipt(tx, options.cipher, action);
             return ok({ pendingActionId: action.id, toolCallId, summary: action.afterSummary,
               status: action.status === 'consumed' ? 'already_saved' : action.status === 'pending' ? 'pending_confirmation' : action.status,
@@ -171,8 +175,16 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           }
           const summaryArgs = definition.name === 'materials.candidates.archive.prepare' && args.visibility === undefined
             ? { ...args, visibility: 'internal_only' } : args;
+          let correctionSummary: string | undefined;
+          let attendanceCorrectionHash: string | undefined;
+          if (attendanceCorrection && (requiresReview || intentResolution !== 'clear') && !clarificationQuestion) {
+            const preview = await previewLessonStatusCorrectionProposal(tx, options.cipher, options.teacherId, args);
+            if (!preview.ok) return preview;
+            correctionSummary = preview.value.summary;
+            attendanceCorrectionHash = intentHash(preview.value.parameters);
+          }
           const summary = (clarificationQuestion ? `请确认：${clarificationQuestion}\n` : '') + materialPreview
-            + intentSummary(definition.name, summaryArgs, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args)) + impact;
+            + (correctionSummary ?? intentSummary(definition.name, summaryArgs, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args))) + impact;
           if (summary.length > MAX_INTENT_SUMMARY) return err(validationError('确认内容过长，请分次整理', 'arguments'));
           if (definition.name === 'students.create.prepare') {
             await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${options.teacherId}))::text`;
@@ -183,8 +195,9 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             Object.assign(args, decision.value.args);
           }
           const body = { version: 1 as const, toolName: definition.name, args, intent, taskId: options.taskId, executionId: options.executionId,
-            sourceTurnId: source.id, sourceSeq: source.seq, sourceHash: intentHash(decryptFieldValue(options.cipher, source.content)),
+            sourceTurnId: source.id, sourceSeq: source.seq, sourceHash,
             referenceTime: now.toISOString(), contextEpoch: task.contextEpoch, ...(completedVoid && { completedVoid }),
+            ...(attendanceCorrectionHash && { attendanceCorrectionHash }),
             ...(typeof intentResolution === 'string' ? { intentResolution: intentResolution as DeferredIntentPlan['intentResolution'] } : {}) };
           const parameters = { ...body, planHash: intentHash(body) };
           const previous = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
@@ -205,8 +218,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           const created = await pending.createPendingAction({ teacherId: options.teacherId, conversationId: options.conversationId, toolCallId,
             actionName: INTENT_ACTION, target: { type: 'TeacherPreference', id: options.teacherId }, parameters, beforeSummary: null, afterSummary: summary });
           if (!created.ok) throw new IntentRollback(created);
-          const correctionReview = definition.name === 'lessons.statusCorrection.prepare' && attendanceReviewRequested(sourceText);
-          if (intentResolution === 'clear' && !materialReview && !correctionReview && (definition.name !== 'scheduling.cancel.prepare' || cancelDirectEligible)) {
+          if (intentResolution === 'clear' && !requiresReview && (definition.name !== 'scheduling.cancel.prepare' || cancelDirectEligible)) {
             const executed = await executeDirectIntent(tx, options, created.value.pendingAction, parameters, now);
             if (!executed.ok) throw new IntentRollback(executed);
             return executed;

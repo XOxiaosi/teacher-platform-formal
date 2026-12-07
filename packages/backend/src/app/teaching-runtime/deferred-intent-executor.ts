@@ -23,6 +23,7 @@ function readPlan(value: unknown): DeferredIntentPlan | null {
     || !jsonArguments(value.args) || typeof value.intent !== 'string' || typeof value.taskId !== 'string'
     || typeof value.executionId !== 'string' || typeof value.sourceTurnId !== 'string' || typeof value.sourceHash !== 'string'
     || !Number.isSafeInteger(value.sourceSeq)
+    || (value.attendanceCorrectionHash !== undefined && (typeof value.attendanceCorrectionHash !== 'string' || !/^[a-f0-9]{64}$/u.test(value.attendanceCorrectionHash)))
     || typeof value.referenceTime !== 'string' || !Number.isInteger(value.contextEpoch) || typeof value.planHash !== 'string') return null;
   const { planHash, ...body } = value;
   return intentHash(body) === planHash ? value as unknown as DeferredIntentPlan : null;
@@ -37,6 +38,10 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
     if (!plan || input.target.type !== 'TeacherPreference' || input.target.id !== input.teacherId) return invalid('意图确认内容无效');
     if (input.executionSource === 'agent-autosave' && plan.intentResolution !== 'clear') return invalid('语义尚未明确，不能直接执行');
     if (input.executionSource === 'agent-autosave' && requiresMaterialCandidateReview(plan.toolName)) return invalid('请先核对材料候选并确认');
+    if (plan.toolName === 'lessons.statusCorrection.prepare') {
+      if (input.executionSource === 'agent-autosave' && plan.attendanceCorrectionHash) return invalid('请先核对出勤更正确认卡');
+      if (input.executionSource !== 'agent-autosave' && !plan.attendanceCorrectionHash) return invalid('确认卡缺少课时影响，请重新核对出勤更正');
+    }
     const parent = await tx.pendingAction.findFirst({ where: { id: input.pendingActionId, teacherId: input.teacherId,
       actionName: INTENT_ACTION, status: 'executing' } });
     if (!parent || canonicalIntent(decryptJsonFieldValue(cipher, parent.parameters)) !== canonicalIntent(plan)) return invalid('确认内容与保存的意图不一致');
@@ -84,6 +89,8 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
     const child = await tx.pendingAction.findFirst({ where: { id: prepared.value.pendingActionId, teacherId: input.teacherId,
       conversationId: parent.conversationId, actionName: legacyIntentAction(plan.toolName) } });
     if (!child || child.id === parent.id) return invalid('意图操作归属不一致');
+    if (plan.attendanceCorrectionHash && intentHash(decryptJsonFieldValue(cipher, child.parameters)) !== plan.attendanceCorrectionHash)
+      return invalid('出勤或课时余额已变化，请重新核对出勤更正');
     if (child.status === 'consumed') {
       const receiptOwner = child.batchParentId ? await tx.pendingAction.findFirst({ where: { id: child.batchParentId, teacherId: input.teacherId,
         conversationId: parent.conversationId, actionName: INTENT_ACTION, status: 'consumed' }, select: { id: true } }) : child;

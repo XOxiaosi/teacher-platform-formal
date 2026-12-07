@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, notFound, ok, validationError } from '@teacher-platform/contracts';
 import { createPendingActionService, type ActionTokenSigner } from '../../features/pending-action/index.js';
 import { createLessonStatusFixUseCase } from '../use-cases/lesson-status-fix/index.js';
 import type { CorrectableLessonStatus } from '../use-cases/lesson-status-fix/types.js';
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
-import type { FieldCipher } from '../../shared/field-encryption/index.js';
+import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 
 const ACTION = 'lessons.correctStatus' as const;
@@ -33,6 +33,36 @@ function parse(value: unknown): { lessonId: string; targetStatus: CorrectableLes
   return { lessonId: value.lessonId, targetStatus: value.targetStatus, ...(value.deductionUnits !== undefined ? { deductionUnits: value.deductionUnits as number } : {}), reason: value.reason.trim() };
 }
 
+export async function previewLessonStatusCorrectionProposal(db: PrismaClient | Prisma.TransactionClient,
+  cipher: FieldCipher, teacherId: string, args: unknown) {
+  const input = parse(args);
+  if (!input) return err(validationError('请提供课次编号、目标出勤状态和更正原因；未知历史扣课量需明确填写', 'arguments'));
+  const corrections = createLessonStatusFixUseCase({ getClient: async () => db, cipher });
+  const preview = await corrections.previewLessonStatusCorrection({
+    teacherId, lessonId: input.lessonId, targetStatus: input.targetStatus,
+    ...(input.deductionUnits !== undefined ? { deductionUnits: input.deductionUnits } : {}),
+  });
+  if (!preview.ok) return preview;
+  const { lesson, fromStatus, toStatus, expectedLessonUpdatedAt, balanceBefore, balanceAfter, plannedLedgerEntry, deductionUnits } = preview.value;
+  const student = await db.student.findFirst({ where: { id: lesson.studentId, teacherId }, select: { name: true } });
+  if (!student) return err(notFound('课次所属学生不存在'));
+  const name = decryptFieldValue(cipher, student.name);
+  const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(lesson.date);
+  const balanceDelta = balanceAfter.remaining - balanceBefore.remaining;
+  const ledgerSummary = plannedLedgerEntry
+    ? `账本流水 ${plannedLedgerEntry.lessonDelta > 0 ? '+' : ''}${plannedLedgerEntry.lessonDelta} 次`
+    : balanceDelta !== 0 ? '兼容旧记录的余额投影，无账本流水' : '无账本流水';
+  const summary = `${name} ${date}（北京时间）：${statusLabels[fromStatus]}更正为${statusLabels[toStatus]}；课时余额 ${balanceBefore.remaining}→${balanceAfter.remaining}（余额变化 ${balanceDelta > 0 ? '+' : ''}${balanceDelta} 次；${ledgerSummary}）；原因：${input.reason}`;
+  if (summary.length > 1_000) return err(validationError('无法生成完整课次更正确认卡，请联系平台处理'));
+  return ok({
+    parameters: { lessonId: input.lessonId, fromStatus, targetStatus: toStatus,
+      expectedLessonUpdatedAt: expectedLessonUpdatedAt.toISOString(), expectedBalance: balanceBefore.remaining, plannedLedgerEntry,
+      ...(deductionUnits !== undefined ? { deductionUnits } : {}), reason: input.reason },
+    beforeSummary: `${name}当前状态：${statusLabels[fromStatus]}；课次版本 ${expectedLessonUpdatedAt.toISOString()}`,
+    summary,
+  });
+}
+
 /** Only reads the lesson and balance. The generic pending action is the sole
  * assistant confirmation artifact; no correction row exists until confirmation. */
 export function registerLessonStatusCorrectionProposal(registry: ToolRegistry, options: Options): void {
@@ -51,30 +81,13 @@ export function registerLessonStatusCorrectionProposal(registry: ToolRegistry, o
     },
   }, async (args, context) => {
     if (context.teacherId !== options.teacherId) return err(notFound('会话不存在'));
-    const input = parse(args);
-    if (!input) return err(validationError('请提供课次编号、目标出勤状态和更正原因；未知历史扣课量需明确填写', 'arguments'));
     const db = await options.getClient();
-    const corrections = createLessonStatusFixUseCase({ getClient: async () => db, cipher: options.cipher });
-    const preview = await corrections.previewLessonStatusCorrection({
-      teacherId: options.teacherId, lessonId: input.lessonId, targetStatus: input.targetStatus,
-      ...(input.deductionUnits !== undefined ? { deductionUnits: input.deductionUnits } : {}),
-    });
+    const preview = await previewLessonStatusCorrectionProposal(db, options.cipher, options.teacherId, args);
     if (!preview.ok) return preview;
+    const { parameters, beforeSummary, summary } = preview.value;
     const now = await createDatabaseTrustedClock(db).now();
     if (!now.ok) return now;
     if (!(now.value instanceof Date) || Number.isNaN(now.value.getTime())) return err(validationError('可信时间无效，请稍后重试'));
-    const student = await db.student.findFirst({ where: { id: preview.value.lesson.studentId, teacherId: options.teacherId }, select: { name: true } });
-    if (!student) return err(notFound('课次所属学生不存在'));
-    const parameters = {
-      lessonId: input.lessonId,
-      fromStatus: preview.value.fromStatus,
-      targetStatus: preview.value.toStatus,
-      expectedLessonUpdatedAt: preview.value.expectedLessonUpdatedAt.toISOString(),
-      expectedBalance: preview.value.balanceBefore.remaining,
-      plannedLedgerEntry: preview.value.plannedLedgerEntry,
-      ...(preview.value.deductionUnits !== undefined ? { deductionUnits: preview.value.deductionUnits } : {}),
-      reason: input.reason,
-    };
     const candidateKey = `proposal:${createHash('sha256').update(JSON.stringify([options.teacherId, options.conversationId, ACTION, parameters])).digest('hex')}`;
     const previous = await db.pendingAction.findMany({ where: {
       teacherId: options.teacherId, conversationId: options.conversationId, toolCallId: { startsWith: candidateKey },
@@ -82,12 +95,6 @@ export function registerLessonStatusCorrectionProposal(registry: ToolRegistry, o
     const reusable = previous.find(row => row.status === 'consumed' || row.status === 'executing'
       || (row.status === 'pending' && row.expiresAtTs > now.value));
     const toolCallId = reusable?.toolCallId ?? `${candidateKey}:${previous.length}`;
-    const balanceDelta = preview.value.balanceAfter.remaining - preview.value.balanceBefore.remaining;
-    const ledgerSummary = preview.value.plannedLedgerEntry
-      ? `账本流水 ${preview.value.plannedLedgerEntry.lessonDelta > 0 ? '+' : ''}${preview.value.plannedLedgerEntry.lessonDelta} 次`
-      : balanceDelta !== 0 ? '兼容旧记录的余额投影，无账本流水' : '无账本流水';
-    const summary = `${student.name}：${statusLabels[preview.value.fromStatus]}更正为${statusLabels[preview.value.toStatus]}；课时余额 ${preview.value.balanceBefore.remaining}→${preview.value.balanceAfter.remaining}（余额变化 ${balanceDelta > 0 ? '+' : ''}${balanceDelta} 次；${ledgerSummary}）；原因：${input.reason}`;
-    if (summary.length > 1_000) return err(validationError('无法生成完整课次更正确认卡，请联系平台处理'));
     const pending = createPendingActionService({ prisma: db, cipher: options.cipher, actionTokenSigner: options.signer,
       conversationOwner: { async getOwnedConversation(owner) {
         const row = await db.conversation.findFirst({ where: { id: owner.conversationId, teacherId: owner.teacherId, status: 'active' } });
@@ -96,9 +103,7 @@ export function registerLessonStatusCorrectionProposal(registry: ToolRegistry, o
     });
     const created = await pending.createPendingAction({
       teacherId: options.teacherId, conversationId: options.conversationId, toolCallId, actionName: ACTION,
-      target: { type: 'Lesson', id: input.lessonId }, parameters,
-      beforeSummary: `${student.name}当前状态：${statusLabels[preview.value.fromStatus]}；课次版本 ${preview.value.expectedLessonUpdatedAt.toISOString()}`,
-      afterSummary: summary,
+      target: { type: 'Lesson', id: parameters.lessonId }, parameters, beforeSummary, afterSummary: summary,
     });
     if (!created.ok) return created;
     return ok({ pendingActionId: created.value.pendingAction.id, toolCallId: created.value.pendingAction.toolCallId, summary,

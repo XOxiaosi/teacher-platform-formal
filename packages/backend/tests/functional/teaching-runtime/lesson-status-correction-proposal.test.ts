@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { ok } from '@teacher-platform/contracts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
-import { createFieldCipher, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
+import { createFieldCipher, decryptFieldValue, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
 import { createTeachingTaskService } from '../../../src/features/teaching-tasks/index.js';
 import { createPaymentService, createLessonLedgerService } from '../../../src/features/payments/index.js';
 import { createScheduleService } from '../../../src/features/scheduling/index.js';
@@ -56,27 +56,31 @@ async function confirmationInput(teacherId: string, pendingActionId: string) {
   return { teacherId, pendingActionId, actionToken: token.value };
 }
 
+async function prepareAssistantCard(s: Awaited<ReturnType<typeof setup>>, attemptDirect = false) {
+  const received = await s.tasks.receiveMessage({ teacherId: s.teacherId, conversationId: s.conversationId,
+    clientRequestId: randomUUID(), message: '把更正合成学生的缺勤更正为出勤，扣2次，原因是登记错误。先给我核对卡，我确认后再保存。' });
+  if (!received.ok) throw new Error('receive');
+  const args = { lessonId: s.lesson.id, targetStatus: 'attended', deductionUnits: 2, reason: '登记错误' };
+  const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, actionTokenSigner: signer,
+    driver: { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
+      if (attemptDirect) {
+        expect(await input.tools.execute('lessons.correctAttendance', args)).toMatchObject({ ok: false });
+      }
+      expect(await input.tools.execute('lessons.statusCorrection.prepare', { ...args, intentResolution: 'clear' }))
+        .toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
+      return ok({ reply: '请核对更正。', status: 'succeeded', sessionRef: 'synthetic-correction-review', checkpoint: null,
+        cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: attemptDirect ? 2 : 1, synthetic: true } });
+    } } });
+  await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id });
+  return prisma.pendingAction.findFirstOrThrow({ where: { teacherId: s.teacherId, actionName: 'assistant.intent', status: 'pending' } });
+}
+
 describe('formal lesson status correction proposal', () => {
   it.each([false, true])('holds an explicitly requested review before writing (%s attempts a direct tool first)', async attemptDirect => {
     const s = await setup();
-    const received = await s.tasks.receiveMessage({ teacherId: s.teacherId, conversationId: s.conversationId,
-      clientRequestId: randomUUID(), message: '把更正合成学生的缺勤更正为出勤，扣2次，原因是登记错误。先给我核对卡，我确认后再保存。' });
-    if (!received.ok) throw new Error('receive');
-    const args = { lessonId: s.lesson.id, targetStatus: 'attended', deductionUnits: 2, reason: '登记错误' };
-    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, actionTokenSigner: signer,
-      driver: { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
-        if (attemptDirect) {
-          expect(await input.tools.execute('lessons.correctAttendance', args)).toMatchObject({ ok: false });
-        }
-        expect(await input.tools.execute('lessons.statusCorrection.prepare', { ...args, intentResolution: 'clear' }))
-          .toMatchObject({ ok: true, value: { status: 'pending_confirmation', saved: false } });
-        return ok({ reply: '请核对更正。', status: 'succeeded', sessionRef: 'synthetic-correction-review', checkpoint: null,
-          cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: attemptDirect ? 2 : 1, synthetic: true } });
-      } } });
-    await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id });
-
-    const action = await prisma.pendingAction.findFirstOrThrow({ where: { teacherId: s.teacherId, actionName: 'assistant.intent' } });
+    const action = await prepareAssistantCard(s, attemptDirect);
     expect(action.status).toBe('pending');
+    expect(decryptFieldValue(cipher, action.afterSummary)).toContain('课时余额 5→3');
     expect(await prisma.lesson.findUniqueOrThrow({ where: { id: s.lesson.id } })).toMatchObject({ status: 'absent' });
     expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, lessonId: s.lesson.id } })).toBe(0);
     const confirmation = await confirmationInput(s.teacherId, action.id);
@@ -84,6 +88,28 @@ describe('formal lesson status correction proposal', () => {
     expect(saved).toMatchObject({ ok: true });
     expect(await s.confirm.confirm(confirmation)).toEqual(saved);
     expect(await prisma.lesson.findUniqueOrThrow({ where: { id: s.lesson.id } })).toMatchObject({ status: 'attended' });
+    expect(await prisma.lessonLedgerEntry.findMany({ where: { teacherId: s.teacherId, lessonId: s.lesson.id },
+      select: { lessonDelta: true } })).toEqual([{ lessonDelta: -2 }]);
+  });
+
+  it('rejects an assistant review when another operation changes the displayed balance', async () => {
+    const s = await setup();
+    const action = await prepareAssistantCard(s);
+    const paid = await createPaymentService({ getClient: async () => prisma, cipher }).createPayment({
+      teacherId: s.teacherId, studentId: s.student.id, clientRequestId: randomUUID(), amount: 100, lessonCount: 1,
+      paidAt: new Date('2090-09-02T00:00:00+08:00'),
+    });
+    expect(paid.ok).toBe(true);
+    const result = await s.confirm.confirm(await confirmationInput(s.teacherId, action.id));
+    expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('重新核对') } });
+    expect(await prisma.lesson.findUniqueOrThrow({ where: { id: s.lesson.id } })).toMatchObject({ status: 'absent' });
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, lessonId: s.lesson.id } })).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(1);
+
+    const refreshed = await prepareAssistantCard(s);
+    expect(refreshed.id).not.toBe(action.id);
+    expect(decryptFieldValue(cipher, refreshed.afterSummary)).toContain('课时余额 6→4');
+    expect(await s.confirm.confirm(await confirmationInput(s.teacherId, refreshed.id))).toMatchObject({ ok: true });
     expect(await prisma.lessonLedgerEntry.findMany({ where: { teacherId: s.teacherId, lessonId: s.lesson.id },
       select: { lessonDelta: true } })).toEqual([{ lessonDelta: -2 }]);
   });
