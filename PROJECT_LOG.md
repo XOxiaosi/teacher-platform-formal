@@ -25,6 +25,12 @@
 
 - 双内核真实对照之后已接续 23 项真模业务补测，并单独尝试 OCR。实际 HTTP 核对了 15 项独立业务基线、4 份材料候选和 OCR 合成图，确认教师隔离；补齐重复规则旧基线缺失的启用状态并留存原稿。整批入口按原日额度拦截，新调用为零。两个等待进程均核对在运行。证据见验收目录 `live-batch-verification/result.jsonl`、`live-batch-current-budget-guard.log` 和 `live-batch-wait-status.json`。
 
+- 按运行器重新审计，Octop 在平台内有 61 次带真实 DeepSeek 结算及工具记录的执行，覆盖 52 个工具，其中 51 个已有业务通过证据。12 个隔离账号在两侧各提交 24 次，均生成 12 条执行与 12 条备忘，逐账号回读并确认跨教师读取被拒。单 worker、回环脚本模型下，端到端 P95 为 Octop 54.3 秒、DSH 17.1 秒。证据 `live-coverage-by-runtime.json` 与 `matched-runtime-dae94b20/result.json`。
+
+- 150 账号各同刻发两次时，Octop、DSH 分别有 128、130 个账号拿到完整的提交和重放回执。这些账号均成功保存并回读。Octop 验收库另有一条已受理执行未纳入完整回读。同一 Windows 裸 HTTP 入口也在同时起 300 个连接时复现拒绝连接，分为每批 48 个请求后全部到达。原始对照及传输探针见 `matched-runtime-f372a339/result.json` 和 `capacity-loopback-transport-probe.jsonl`。
+
+- 150 账号补跑通过。两侧分别同时接收 150 个首请求，随后分批重发同一编号，均只生成 150 条执行、150 条备忘。逐教师回读通过，跨教师读取被拒。提交 P95 为 Octop 0.609 秒、DSH 0.587 秒，完成 P95 为 638.6 秒、197.7 秒。试验用同一本机单 worker、回环脚本模型和隔离 PostgreSQL，测试装配关闭正式限流。Octop 每轮启动 Python 子进程，单测三次依赖导入约 2.3 秒。评估为 Octop 继续本机试用，正式环境建议继续使用 DSH。真实模型同样本对照等待北京时间 12 月 8 日 00:00 刷新日额度。证据 `matched-runtime-dea1c119/result.json` 与 `octop-host-cold-import.jsonl`。
+
 ## ADMIN-ACCOUNT-20261205｜正式站点运营管理员
 
 - 按用户要求，平台负责人通过一次性邀请创建并激活一个运营管理员。已回读账号和邀请状态，并使用新账号登录，确认教师反馈列表可读取。
