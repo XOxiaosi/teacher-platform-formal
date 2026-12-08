@@ -73,6 +73,7 @@ export function createOctopTeachingRuntime(options: OctopOptions): TeachingRunti
         '只依据真实工具回执说明已保存、待确认或失败。部分完成逐项报告。用教师能读懂的业务状态，省略内部编号、工具名和状态码。任务已完成时直接收尾。',
         '仅处理平台支持的教学工作和使用帮助。通用编程、投资建议和其他非教学平台工作，请简短说明范围。工作室名称、额度等设置以工具实际返回为准。',
         '一条消息委托多件事时逐项处理。有关键参数需要老师补充时，即使其他事项已经保存，也必须在回复最后一行写“需要补充：”并紧跟一个简明的问题。这一行不要用 Markdown。无需补充时不写这一行。',
+        '老师已指定查询无结果时直接告知没找到，就按要求结束这项查询，无需追问，也不标记待补充。',
         input.teacherPreferences ? `教师偏好仅用于表达和默认值：${JSON.stringify(input.teacherPreferences)}` : '',
       ].join('\n');
       const signal = AbortSignal.any([input.signal, AbortSignal.timeout(180_000)]);

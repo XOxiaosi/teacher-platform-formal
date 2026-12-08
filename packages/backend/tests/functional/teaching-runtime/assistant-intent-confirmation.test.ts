@@ -74,6 +74,30 @@ async function setup() {
 }
 
 describe('AI write intents defer business execution until an authenticated confirmation', () => {
+  it('honors an explicit completion review even when the model requests direct execution or marks the proposal clear', async () => {
+    const s = await setup();
+    const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: '完课核对合成学生', grade: '高二' } });
+    const schedule = await prisma.schedule.create({ data: { teacherId: s.teacherId, studentId: student.id, type: 'lesson',
+      title: '完课核对', classFormat: 'one_to_one', scheduledStartTs: new Date('2025-09-18T02:00:00Z'),
+      scheduledEndTs: new Date('2025-09-18T03:00:00Z'), status: 'planned',
+      participants: { create: { teacherId: s.teacherId, studentId: student.id } } } });
+    const message = '完课核对合成学生上完了，扣1课时。请用完课确认卡，先给我核对。';
+    const direct = await s.send(message, 'lessons.complete', { lessonId: schedule.id, absentStudents: [] });
+    expect(direct.results[0]).toMatchObject({ ok: false, error: { message: expect.stringContaining('要求先核对') } });
+    const proposal = await s.send(message, 'lessons.complete.prepare', { scheduleId: schedule.id, intentResolution: 'clear',
+      attendance: [{ studentId: student.id, status: 'attended', deductionUnits: 1 }] });
+    expect(proposal.results[0]).toMatchObject({ ok: true, value: { saved: false, status: 'pending_confirmation' } });
+    expect((await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('planned');
+    const deductions = () => prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_deduction' } });
+    expect(await deductions()).toBe(0);
+    const card = await s.card();
+    const saved = await s.confirm().confirm(card.input);
+    expect(saved, JSON.stringify(saved)).toMatchObject({ ok: true, value: { pendingAction: { status: 'consumed' } } });
+    expect(await s.confirm().confirm(card.input)).toEqual(saved);
+    expect((await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe('completed');
+    expect(await deductions()).toBe(1);
+  });
+
   it('waits for the material review before archiving a candidate to a student', async () => {
     const s = await setup();
     const student = await prisma.student.create({ data: { teacherId: s.teacherId, name: encryptFieldValue(cipher, '资料归档合成生'), grade: '高二' } });

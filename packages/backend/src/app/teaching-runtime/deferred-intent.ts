@@ -1,4 +1,4 @@
-import { attendanceReviewRequested, validateSourceWriteScope } from './source-write-scope.js';
+import { explicitReviewRequested, validateSourceWriteScope } from './source-write-scope.js';
 import { paymentIntentDefaults } from './payment-intent-defaults.js';
 import { resolveStudentCreation } from './student-name-decision.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -18,6 +18,7 @@ import { previewCompletedScheduleVoid, type CompletedScheduleVoidPreview } from 
 import { executeDirectIntent, readDirectIntentReceipt } from './direct-intent-execution.js';
 import { parseCreateCandidate, STUDENT_CREATE_REPLY_HINT } from '../confirmation/teaching-create-actions.js';
 import { previewLessonStatusCorrectionProposal } from './lesson-status-correction-proposal.js';
+import { parseSharedHistory } from './shared-historical-completion-snapshot.js';
 
 export interface DeferredIntentOptions {
   getClient: () => Promise<PrismaClient>; cipher: FieldCipher; signer: ActionTokenSigner;
@@ -123,7 +124,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           const sourceText = decryptFieldValue(options.cipher, source.content);
           const sourceHash = intentHash(sourceText);
           const attendanceCorrection = definition.name === 'lessons.statusCorrection.prepare';
-          const requiresReview = materialReview || (attendanceCorrection && attendanceReviewRequested(sourceText));
+          const requiresReview = materialReview || explicitReviewRequested(sourceText);
           const prior = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
             actionName: INTENT_ACTION, status: 'consumed', ...(requiresReview && { autoSaveOnly: true }) }, orderBy: { createdAtTs: 'desc' } });
           for (const row of prior) {
@@ -135,6 +136,10 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           }
           const scoped = validateSourceWriteScope(sourceText, definition.name, sourceProof, now);
           if (!scoped.ok) return scoped;
+          if (definition.name === 'lessons.backfillGroupComplete.prepare') {
+            const history = parseSharedHistory(args, now);
+            if (!history.ok) return history;
+          }
           if (definition.name === 'lessons.complete.prepare' && Array.isArray(args.attendance)) {
             const absent = args.attendance.filter(row => object(row) && row.status === 'absent');
             const students = await tx.student.findMany({ where: { teacherId: options.teacherId, id: { in: args.attendance.filter(object).map(row => String(row.studentId)) } }, select: { id: true, name: true } });

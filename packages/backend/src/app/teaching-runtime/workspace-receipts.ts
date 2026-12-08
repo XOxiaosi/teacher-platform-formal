@@ -6,7 +6,7 @@ import type { ToolRegistry } from '../../shared/tool-registry/types.js';
 import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { captureBusiness, writeReversibleReceipt } from './reversible-write.js';
 import { canonicalIntent } from './deferred-intent-format.js';
-import { sourceEvidenceMatchesStudent, validateDebtSource, validateSourceWriteScope } from './source-write-scope.js';
+import { explicitReviewRequested, sourceEvidenceMatchesStudent, validateDebtSource, validateSourceWriteScope } from './source-write-scope.js';
 import { supersedeEditedContentSources } from '../../features/teaching-tasks/teaching-task-sources.js';
 
 class Rollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('workspace rollback'); } }
@@ -24,18 +24,22 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
           await input.writeGuard(tx);
           const clock = await createDatabaseTrustedClock(tx).now();
           if (!clock.ok) throw new Rollback(clock);
+          const source = requestId && await tx.conversationTurn.findFirst({ where: { id: requestId, teacherId: context.teacherId,
+            role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
+          const sourceText = source ? decryptFieldValue(input.cipher, source.content) : undefined;
+          if (requestId && sourceText === undefined) return err(internalError('本轮原话不可核对，未写入'));
+          if (sourceText !== undefined && explicitReviewRequested(sourceText)) {
+            const message = definition.name === 'lessons.correctAttendance' ? '老师要求先核对，请生成出勤更正确认卡'
+              : '老师要求先核对，请生成对应的确认卡';
+            return err(validationError(message, 'authorization'));
+          }
           if (definition.name === 'payments.recordDebt') {
-            const source = requestId && await tx.conversationTurn.findFirst({ where: { id: requestId, teacherId: context.teacherId,
-              role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
-            if (!source) return err(internalError('本轮原话不可核对，未写入'));
-            const authorized = validateDebtSource(decryptFieldValue(input.cipher, source.content), facts.amountCents);
+            if (sourceText === undefined) return err(internalError('本轮原话不可核对，未写入'));
+            const authorized = validateDebtSource(sourceText, facts.amountCents);
             if (!authorized.ok) return authorized;
           }
           let completionScheduleId: string | undefined;
-          if (definition.name.startsWith('lessons.') && requestId) {
-            const source = await tx.conversationTurn.findFirst({ where: { id: requestId, teacherId: context.teacherId, role: 'user', redactedAtTs: null, invalidatedAtTs: null } });
-            if (!source) return err(internalError('本轮原话不可核对，未写入'));
-            const sourceText = decryptFieldValue(input.cipher, source.content);
+          if (definition.name.startsWith('lessons.') && sourceText !== undefined) {
             const scoped = validateSourceWriteScope(sourceText, definition.name, args, clock.value);
             if (!scoped.ok) return scoped;
             const unquoted = sourceText.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');

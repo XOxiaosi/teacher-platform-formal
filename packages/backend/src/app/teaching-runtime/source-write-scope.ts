@@ -49,11 +49,11 @@ const rules: Array<[RegExp, RegExp]> = [
 
 const unquotedSource = (source: string) => source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
 
-export function attendanceReviewRequested(source: string): boolean {
+export function explicitReviewRequested(source: string): boolean {
   const text = unquotedSource(source);
-  const preview = /(?:先|只|仅)\s*(?:给(?:我)?|发(?:给我)?|出|展示|生成|准备)?\s*(?:一张)?\s*(?:核对卡|确认卡|预览)/u.exec(text);
-  return (preview !== null && !/(?:不用|不要|不必|无需|别)\s*$/u.test(text.slice(0, preview.index)))
-    || /(?:确认|核对)(?:完|好)?(?:以后|之后|后)\s*再(?:保存|写入|执行|更正|扣课)/u.test(text);
+  const review = /(?:先|只|仅)\s*(?:(?:给(?:我)?|发(?:给我)?|出|展示|生成|准备)?\s*(?:一张)?\s*(?:核对卡|确认卡|预览)|(?:给我|让我|由我)\s*(?:核对|确认))|(?:确认|核对)(?:完|好)?(?:以后|之后|后)\s*再(?:保存|写入|执行|更正|扣课)/gu;
+  return [...text.matchAll(review)].some(match =>
+    !/(?:不用|不要|不必|无需|不需要|别)\s*$/u.test(text.slice(0, match.index)));
 }
 
 export function validateDebtSource(source: string, amountCents: unknown) {
@@ -67,8 +67,6 @@ export function validateDebtSource(source: string, amountCents: unknown) {
 }
 // Value evidence supplements (never replaces) tenant, version and transaction checks.
 export function validateSourceWriteScope(source: string, tool: string, args: unknown, now: Date) {
-  if (tool === 'lessons.correctAttendance' && attendanceReviewRequested(source))
-    return err(validationError('老师要求先核对，请生成出勤更正确认卡', 'authorization'));
   const text = unquotedSource(source);
   if (tool === 'scheduling.prepare' && object(args) && args.recurrence === 'weekly' && !/每周|每星期|每个星期|每礼拜/u.test(text))
     return err(validationError('原话没有授权每周重复排课，请先确认', 'authorization'));

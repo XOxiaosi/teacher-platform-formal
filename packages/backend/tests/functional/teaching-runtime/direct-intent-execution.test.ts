@@ -184,6 +184,9 @@ describe('clear current instructions execute directly; ambiguous instructions wa
     const students = await Promise.all(['合成学生甲', '合成学生乙'].map(name => prisma.student.create({ data: { teacherId: s.teacherId, name, grade: '高二' } })));
     const args = { ...clear, sessions: ['2020-09-05', '2020-09-12'].map(day => ({ day, start: '10:00', end: '12:00',
       attendances: students.map(student => ({ studentId: student.id, status: 'attended', deductionUnits: 1 })) })) };
+    expect(await source.run('lessons.backfillGroupComplete.prepare', { sessions: args.sessions, format: '小班' }))
+      .toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
     const result = await source.run('lessons.backfillGroupComplete.prepare', args);
     expect(result, JSON.stringify(result)).toMatchObject({ ok: true, value: { saved: true,
       summary: expect.stringContaining('已保存 2 堂历史小班课及逐人出勤；') } });
