@@ -37,6 +37,8 @@
 
 - 第二轮续测 12 项全部通过。隔离库逐笔匹配工具日志、DeepSeek 结算与业务回读，72/72 个教学工具均有通过证据。双内核初始对照 7/8，通过的普通应答、历史记号回忆与材料归档保留原证据。Octop 跨教师查询未返回他人的记号，但在老师已指定无结果如何回复时仍追问；明确该分支后，独立用例已用真模型复测通过。真实图片识别仍受 KeePassXC 锁定阻塞，微信、语音转写及依赖 WSL 的 Docker 预览仍有待验收项。证据见 `live-coverage-audit.json`、`live-batch-retry-dec09/result.jsonl`、`live-matched-evidence.jsonl` 和 `explicit-history-card-regression.log`。
 
+- 12 月 9 日用新隔离 PostgreSQL 和两个合成教师账号连接真实微信 iLink。官方二维码接口成功返回，原账号读到等待扫码，另一位教师查询及取消均为 404。原账号取消后状态回到未连接，数据库绑定和消息均为零。手机扫码确认、实际私聊及微信侧语音仍待验收。微信连接、微信已有语音文本处理及 OCR 预算路径的 63 项定向回归全部通过。完整 `npm run check` 通过治理、文件大小、类型检查、lint 和 50 项基础设施测试，停在 6 项本机缺 WSL Ubuntu 的 Docker 预览测试。证据见 `dec09-wechat-real-qr-evidence.json`、`dec09-media-channel-regression.log`、`dec09-final-repository-check.log`。
+
 ## ADMIN-ACCOUNT-20261205｜正式站点运营管理员
 
 - 按用户要求，平台负责人通过一次性邀请创建并激活一个运营管理员。已回读账号和邀请状态，并使用新账号登录，确认教师反馈列表可读取。
