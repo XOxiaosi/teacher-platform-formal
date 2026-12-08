@@ -1,4 +1,4 @@
-import { FEEDBACK_METHODOLOGY } from '../../../features/feedback/feedback-methodology.js';
+import { FEEDBACK_METHODOLOGY, LESSON_FEEDBACK_STYLE, PERIOD_FEEDBACK_STYLE } from '../../../features/feedback/feedback-methodology.js';
 import { err, internalError, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createFieldCipherFromEnv, decryptFieldValue } from '../../../shared/field-encryption/index.js';
 import { resolveFeedbackEvidence } from '../../../features/feedback/feedback-evidence-resolver.js';
@@ -56,12 +56,14 @@ export function createGenerateFeedbackDraftUseCase(
         studentId: input.studentId,
         lessonIds: input.lessonIds,
         recordIds: input.recordIds,
+        ...(input.period !== undefined ? { period: input.period } : {}),
+        ...(input.teacherObservation !== undefined ? { teacherObservation: input.teacherObservation } : {}),
       });
       if (!assembled.ok) return assembled;
 
       const finalEvidence = assembled.value.evidence;
       const finalLessonIds = assembled.value.lessonIds ?? [];
-      if (!finalEvidence.length) return err(validationError('没有已确认且可用于家长材料的正式记录', 'evidence'));
+      if (!finalEvidence.length && !input.teacherObservation?.trim()) return err(validationError('请勾选实际观察或补充一个课堂细节', 'evidence'));
       const admitted = await resolveFeedbackEvidence({ client: prisma, teacherId: input.teacherId, studentId: input.studentId,
         references: finalEvidence, cipher });
       if (!admitted.ok) return admitted;
@@ -78,6 +80,8 @@ export function createGenerateFeedbackDraftUseCase(
         parentType: input.parentType,
         focus: input.focus,
         observationNotes: input.observationNotes,
+        teacherObservation: input.teacherObservation,
+        ...(input.period ? { period: { from: assembled.value.windowStart, to: assembled.value.windowEnd } } : {}),
         historyFeedback: historyFeedback.map(item => ({ title: decryptFieldValue(cipher, item.title).slice(0, 200), content: decryptFieldValue(cipher, item.content).slice(0, 1500) })),
       });
 
@@ -87,14 +91,17 @@ export function createGenerateFeedbackDraftUseCase(
       const current = await resolveFeedbackEvidence({ client: prisma, teacherId: input.teacherId, studentId: input.studentId,
         references: admitted.value, cipher });
       if (!current.ok) return current;
-      const parsed = parseDraft(response.value, decryptFieldValue(cipher, student.name));
-      if (!parsed.content.trim()) return err(validationError('AI 尚未返回完整反馈内容', 'content'));
+      const name = decryptFieldValue(cipher, student.name);
+      const parsed = parseDraft(response.value, name);
+      const content = input.teacherObservation === undefined ? parsed.content
+        : omitUnobservedLessonItems(parsed.content, input.teacherObservation, current.value);
+      if (!content.trim()) return err(validationError('AI 尚未返回完整反馈内容', 'content'));
 
       return ok({
         studentId: student.id,
         lessonIds: finalLessonIds,
-        title: parsed.title,
-        content: parsed.content,
+        title: input.period ? `${name}阶段反馈` : input.teacherObservation !== undefined ? `${name}课后反馈` : parsed.title,
+        content,
         rationale: parsed.rationale,
         source: 'ai' as const,
         evidence: current.value,
@@ -118,6 +125,7 @@ async function runDraftModel(input: {
     teacherId: input.input.teacherId,
     taskId: input.input.runtime.taskId,
     executionId: input.input.runtime.executionId,
+    writingMode: 'feedback_draft',
     message: input.messages.map(message => `${message.role === 'system' ? '系统规范' : '本次材料'}：\n${message.content}`).join('\n\n'),
     sessionRef: input.input.runtime.resume ? dshTeachingSessionId({
       teacherId: input.input.teacherId,
@@ -141,7 +149,14 @@ async function runDraftModel(input: {
   if (response.value.status !== 'succeeded') {
     return err(validationError('现有材料不足以生成反馈，请补充记录后重试', 'evidence'));
   }
+  if (hasProviderControlMarkup(response.value.reply)) {
+    return err(validationError('本次未生成可保存的反馈正文，请新建反馈后再试。', 'content'));
+  }
   return ok(response.value.reply);
+}
+
+function hasProviderControlMarkup(reply: string) {
+  return /\|\|\s*DSML\s*\|\||<\/?\s*(?:tool[_-]calls?|function[_-]calls?|think|reasoning)\b|<\|\s*(?:tool|function)[a-z_-]*\s*\|>/iu.test(reply.normalize('NFKC'));
 }
 
 function formatEvidenceItem(item: FeedbackEvidenceItem): string {
@@ -210,6 +225,8 @@ function buildMessages(input: {
   focus?: FeedbackFocus;
   historyFeedback: HistoryFeedbackItem[];
   observationNotes?: string;
+  teacherObservation?: string;
+  period?: { from: string; to: string };
 }): DraftMessage[] {
   const lessonText = input.lessons
     .map((lesson, index) => [
@@ -229,11 +246,12 @@ function buildMessages(input: {
   const historyText = input.historyFeedback.length > 0
     ? input.historyFeedback.map((h, i) => `第 ${i + 1} 条\n标题：${h.title}\n内容：${h.content}`).join('\n\n')
     : '无';
+  const beijingDate = (instant: string) => new Date(instant).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' });
 
   return [
     {
       role: 'system',
-      content: SYSTEM_PROMPT,
+      content: input.period ? PERIOD_FEEDBACK_STYLE : input.teacherObservation !== undefined ? LESSON_FEEDBACK_STYLE : SYSTEM_PROMPT,
     },
     {
       role: 'user',
@@ -246,6 +264,8 @@ function buildMessages(input: {
         `家长类型：${parentTypeLabel(input.parentType)}`,
         `反馈目标：${focusLabel(input.focus)}`,
         `教师选择的观察方向（仅作写作重点，不替代正式事实）：${input.observationNotes || '未指定'}`,
+        ...(input.teacherObservation?.trim() ? [`本次教师提交的课堂观察：${JSON.stringify(input.teacherObservation)}`] : []),
+        ...(input.period ? [`反馈日期范围（北京时间）：${beijingDate(input.period.from)} 至 ${beijingDate(input.period.to)}`] : []),
         '课程记录：',
         lessonText || '（未指定具体课程）',
         '',
@@ -257,6 +277,31 @@ function buildMessages(input: {
       ].join('\n'),
     },
   ];
+}
+
+const LESSON_EVIDENCE_TOPICS = [
+  /小测|小考|(?:随堂|课堂|当堂|课上)(?:测试|测验|检测)/u,
+  /(?:上(?:一?[次节堂回]|周)|此前|之前)(?:课(?:后)?)?(?:布置的|留的|的)?(?:作业|练习)/u,
+];
+
+/** Keep the teacher's own facts and validated records distinct from model filler. */
+function omitUnobservedLessonItems(content: string, observation: string, evidence: FeedbackEvidenceItem[]) {
+  const sources = [observation, ...evidence.flatMap(item => [item.summary, item.examName])].join('\n');
+  const unsupported = LESSON_EVIDENCE_TOPICS.filter(topic => !topic.test(sources));
+  if (!unsupported.some(topic => topic.test(content))) return content;
+  return content.replace(/[^。！？!?\n]+[。！？!?]?/gu, sentence => {
+    const ending = sentence.match(/[。！？!?]$/u)?.[0] ?? '';
+    const parts = (ending ? sentence.slice(0, -1) : sentence).split(/([，,；;])/u);
+    const kept: string[] = [];
+    let removed = false;
+    for (let index = 0; index < parts.length; index += 2) {
+      const clause = parts[index].trim();
+      const danglingNote = removed && /^(?:所以|因此|该部分|这部分)?\s*(?:就)?(?:先不说|先不提|不展开|不赘述|暂不说明|暂不提及|暂略过|略过不写)/u.test(clause);
+      if (unsupported.some(topic => topic.test(clause)) || danglingNote) { removed = true; continue; }
+      if (clause) kept.push(`${kept.length ? parts[index - 1] : ''}${clause}`);
+    }
+    return kept.length ? kept.join('') + ending : '';
+  }).trim();
 }
 
 function parseDraft(content: string, studentName: string) {

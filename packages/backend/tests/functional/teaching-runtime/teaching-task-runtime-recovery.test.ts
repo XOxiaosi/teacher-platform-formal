@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { PrismaClient } from '@prisma/client';
 import { err } from '@teacher-platform/contracts';
 import type { TeachingRuntimeDriver } from '../../../src/app/teaching-runtime/runtime-driver.js';
+import { createTeachingTaskRuntimeRunner } from '../../../src/app/teaching-runtime/task-runtime-runner.js';
 import { createTeachingTaskRuntimeRecovery } from '../../../src/app/teaching-runtime/teaching-task-runtime-recovery.js';
 import { createTeachingTaskRuntimeWorker } from '../../../src/app/teaching-runtime/teaching-task-runtime-worker.js';
 import { createSyntheticTeachingRuntime } from '../../../src/app/teaching-runtime/synthetic-runtime-driver.js';
@@ -27,7 +28,7 @@ beforeEach(async () => {
   await prisma.conversation.deleteMany({ where: { teacherId } });
 });
 
-async function received(conversationId?: string) {
+async function received(conversationId?: string, message = '查看今天学生的课表') {
   const tasks = createTeachingTaskService({ prisma, cipher, runtimeAvailability: 'test_only' });
   if (!conversationId) {
     const created = await tasks.createConversation({ teacherId: TEACHER });
@@ -35,7 +36,7 @@ async function received(conversationId?: string) {
     conversationId = created.value.id;
   }
   const receipt = await tasks.receiveMessage({ teacherId: TEACHER, conversationId,
-    clientRequestId: `recovery-request-${++requestSequence}`, message: '查看今天学生的课表' });
+    clientRequestId: `recovery-request-${++requestSequence}`, message });
   if (!receipt.ok) throw new Error(receipt.error.message);
   return { tasks, conversationId, taskId: receipt.value.task.id, executionId: receipt.value.receipt.executionId };
 }
@@ -46,6 +47,33 @@ function recoverySource() {
 }
 
 describe('durable teaching task recovery', () => {
+  it.each([true, false])('keeps the prior result if a resumed execution hits its attempt limit (saved=%s)', async saved => {
+    const value = await received(undefined, saved ? '保存合成学情报告草稿' : '查询学生名单');
+    const first: TeachingRuntimeDriver = { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
+      const result = saved ? await input.tools.execute('content.save', { requestId: 'before-cap', kind: 'learning_report',
+        payload: { title: '合成学情报告', markdown: '教学建议' } }) : await input.tools.execute('students.list', {});
+      expect(result).toMatchObject({ ok: true });
+      return err({ code: 'VALIDATION_ERROR', field: 'DSH_HOST_UNAVAILABLE', message: '合成中断', retryable: true });
+    } };
+    const makeRunner = (driver: TeachingRuntimeDriver) => createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: value.tasks, driver });
+    await makeRunner(first).run({ teacherId: TEACHER, taskId: value.taskId });
+    const detail = await value.tasks.getTask({ teacherId: TEACHER, taskId: value.taskId });
+    if (!detail.ok) throw new Error(detail.error.message);
+    expect(await value.tasks.resume({ teacherId: TEACHER, taskId: value.taskId, executionId: value.executionId,
+      expectedVersion: detail.value.task.version })).toMatchObject({ ok: true });
+    const stopped: TeachingRuntimeDriver = { availability: 'test', runtimeVersion: 'dsh-v1', run: async () => err({
+      code: 'VALIDATION_ERROR', field: 'DSH_EXECUTION_LIMIT', message: '本次执行已达到模型调用上限', retryable: false,
+    }) };
+    await makeRunner(stopped).run({ teacherId: TEACHER, taskId: value.taskId });
+    expect(await value.tasks.getTask({ teacherId: TEACHER, taskId: value.taskId })).toMatchObject({ ok: true, value: {
+      task: { status: saved ? 'partial' : 'failed', canResume: false, lastError: { code: 'DSH_EXECUTION_LIMIT' } },
+    } });
+    const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: value.executionId } });
+    if (saved) {
+      expect(cipher.tryDecrypt(execution.reply!)).toContain('教学内容已保存');
+      expect(await prisma.teachingContentDocument.count({ where: { teacherId: TEACHER, kind: 'learning_report' } })).toBe(1);
+    } else expect(execution.reply).toBeNull();
+  });
   it('runs a database queued task after reconstructing the worker with no process-local wake', async () => {
     const value = await received();
     const recovery = recoverySource();

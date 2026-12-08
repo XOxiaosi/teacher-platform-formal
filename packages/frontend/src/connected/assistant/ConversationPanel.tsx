@@ -15,6 +15,8 @@ import { isConfirmableActionName } from './confirmation-actions';
 import { conversationTimeLabels } from './conversation-time';
 import { confirmationErrorText } from './confirmation-error';
 import { collapseSavedReceiptText, hasMatchingIntentCard } from './business-outcomes';
+import { AssistantProgress, assistantProgressByExecution } from './AssistantProgress';
+import { AssistantArtifacts } from './AssistantArtifacts';
 
 interface Props {
   teacherId: string; conversationId: string; transport?: AssistantTransport; messageState?: MessageState;
@@ -35,7 +37,7 @@ function mergePendingTurn(turns: AgentTurnDto[], pendingTurn: UserTurnDto | unde
 }
 
 function isRuntimeStateMarker(turn: AgentTurnDto): boolean {
-  return turn.kind === 'tool' && turn.eventKind === 'task_state';
+  return turn.kind === 'tool' && (turn.eventKind === 'task_state' || turn.eventKind === 'step_started');
 }
 
 function isVisibleBusinessOutcome(turn: AgentTurnDto): boolean {
@@ -112,7 +114,14 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     && !hasMatchingIntentCard(latestAssistantEvent.content, latestAssistantEvent.executionId, session.turns)
     && !visibleTurns.some(turn => turn.kind === 'assistant' && turn.content.trim() === latestAssistantEvent.content.trim())
     ? latestAssistantEvent : null;
-  const contentSignature = `${visibleTurns.map(turn => `${turn.id}:${'content' in turn ? turn.content.length : turn.kind}`).join('|')}|${liveTail?.eventKey ?? ''}:${liveTail?.content.length ?? 0}`;
+  const tasks = session.tasks.length ? session.tasks : messageState?.task ? [messageState.task] : [];
+  const latestTask = tasks[0];
+  const replies = new Set(session.events.filter(event => event.eventKind === 'assistant_message').map(event => event.executionId));
+  for (const turn of visibleTurns) if (turn.kind === 'assistant') replies.add(turn.executionId ?? null);
+  const activeExecutions = new Set(tasks.filter(task => (task.status === 'running' || task.status === 'queued')
+    && (!task.executionId || !replies.has(task.executionId))).map(task => task.executionId));
+  const progress = assistantProgressByExecution(session.events);
+  const contentSignature = `${visibleTurns.map(turn => `${turn.id}:${'content' in turn ? turn.content.length : turn.kind}`).join('|')}|${liveTail?.eventKey ?? ''}:${liveTail?.content.length ?? 0}|${session.events.at(-1)?.seq ?? ''}`;
   useLayoutEffect(() => {
     const container = conversationBodyRef.current;
     if (!container) return;
@@ -125,8 +134,6 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     container.scrollTop = container.scrollHeight;
     setShowJumpToBottom(false);
   }, [contentSignature, visibleTurns.length, session.busy]);
-  const tasks = session.tasks.length ? session.tasks : messageState?.task ? [messageState.task] : [];
-  const latestTask = tasks[0];
   const refreshTargets = [
     ...tasks.filter(task => WORKSPACE_REFRESH_TERMINAL_STATUSES.has(task.status))
       .map(task => `task:${task.id}:${task.version ?? 'unknown'}:${task.status}`),
@@ -317,7 +324,8 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
       if (conversationScope.current === scope) setRevisionBusyBatchId(null);
     }
   };
-  return <section className="assistant-conversation" aria-label="教学助手对话">
+  return <div className="assistant-conversation-layout">
+    <section className="assistant-conversation" aria-label="教学助手对话">
     <div className={`assistant-conversation-body${scrolling ? ' is-scrolling' : ''}`} ref={conversationBodyRef} tabIndex={0} role="region" aria-label="聊天消息" onScroll={event => {
       setScrolling(true);
       if (scrollIdleTimer.current) clearTimeout(scrollIdleTimer.current);
@@ -337,10 +345,12 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
               error: confirmationError[turn.actionId] ?? requestChangesErrors[turn.actionId], receipt: confirmationReceipts[turn.actionId],
               onConfirm: () => { void finishConfirmation(turn, 'confirm'); }, onModify: () => { void requestConfirmationChanges(turn.actionId, [turn]); },
               onCancel: () => { void finishConfirmation(turn, 'cancel'); },
-            } : undefined} /></div>,
+            } : undefined} />
+            {turn.kind === 'user' && turn.executionId && <AssistantProgress steps={progress.get(turn.executionId) ?? []} running={activeExecutions.has(turn.executionId)} />}
+          </div>,
         )}</div>
         {liveTail && <div className="assistant-turn assistant-turn-assistant assistant-live-tail" aria-live="polite"><p>{liveTail.content}</p></div>}
-        {latestTask && ['queued', 'running'].includes(latestTask.status) && <p className="assistant-loading" role="status" aria-live="polite"><LoaderCircle size={16} aria-hidden="true" />正在处理，请稍候…</p>}
+        {latestTask && activeExecutions.has(latestTask.executionId) && (!latestTask.executionId || !progress.has(latestTask.executionId)) && <p className="assistant-loading" role="status" aria-live="polite"><LoaderCircle size={16} aria-hidden="true" />正在处理，请稍候…</p>}
         {latestTask && !visibleTurns.some(turn => turn.kind === 'error' && turn.taskId === latestTask.id) && ['failed', 'partial', 'unavailable'].includes(latestTask.status) && <Card className="assistant-inline-alert" role="alert"><CardContent><CircleAlert size={18} /><p>{latestTask.status === 'unavailable' ? '这条消息已收到，但当时 AI 服务不可用，尚未处理。恢复服务不会自动执行旧请求，请重新说明现在要处理的工作。' : '本次 AI 回复未完成。请先核对已有回复和保存结果，再说明需要继续处理的内容。'}</p></CardContent></Card>}
         {(session.taskError || session.syncError) && <p role="alert">{session.taskError || session.syncError}</p>}
         {workspaceRefreshError && <Card className="assistant-workspace-refresh-error" role="alert"><CardContent><CircleAlert size={17} /><p>{workspaceRefreshError}</p><Button type="button" size="sm" variant="outline" className="assistant-compact-button" onClick={() => {
@@ -358,5 +368,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
       </>}
     </div>
     {session.conversation?.status === 'active' && <AssistantComposer teacherId={teacherId} draftScope={conversationId} messageState={messageState} available={Boolean(transport) && transport?.runtimeAvailability !== 'unavailable'} busy={session.busy} suggestedDraft={suggestedDraft} onSend={draft => send(conversationId, draft)} placeholder="继续交代要处理的教学工作…" attachments={presentationMode === 'formal' && <MaterialUpload teacherId={teacherId} conversationId={conversationId} inAssistant compact onSaved={async () => { await session.refresh(); }} onExcelOpen={onExcelOpen} />} />}
-  </section>;
+    </section>
+    <AssistantArtifacts teacherId={teacherId} turns={session.turns} />
+  </div>;
 }

@@ -10,11 +10,11 @@ import './content-workbench.css';
 
 export interface ContentStudent { id: string; name: string; grade?: string }
 export type ContentSection = 'resources' | 'assessments' | 'results';
-export interface ContentWorkbenchProps { students: ContentStudent[]; teacherId: string; externalUrl?: string; section?: ContentSection; initialStudentId?: string }
+export interface ContentWorkbenchProps { students: ContentStudent[]; teacherId: string; externalUrl?: string; section?: ContentSection; initialStudentId?: string; initialDocumentId?: string; initialDocumentVersion?: number }
 export function ContentWorkbench(props: ContentWorkbenchProps) {
-  return <ContentWorkbenchPanel key={`${props.teacherId}:${props.section || 'resources'}:${props.initialStudentId || ''}`} {...props} />;
+  return <ContentWorkbenchPanel key={`${props.teacherId}:${props.section || 'resources'}:${props.initialStudentId || ''}:${props.initialDocumentId || ''}:${props.initialDocumentVersion || ''}`} {...props} />;
 }
-function ContentWorkbenchPanel({ students, teacherId, externalUrl, section = 'resources', initialStudentId = '' }: ContentWorkbenchProps) {
+function ContentWorkbenchPanel({ students, teacherId, externalUrl, section = 'resources', initialStudentId = '', initialDocumentId, initialDocumentVersion }: ContentWorkbenchProps) {
   const [tab, setTab] = useState<string>(section === 'assessments' ? 'exam' : section === 'results' ? 'learning_report' : 'resource');
   const [query, setQuery] = useState(''); const [studentId, setStudentId] = useState(initialStudentId);
   const [rows, setRows] = useState<ContentDocument[]>([]); const [selected, setSelected] = useState<ContentDocument | null>(null);
@@ -56,6 +56,21 @@ function ContentWorkbenchPanel({ students, teacherId, externalUrl, section = 're
     finally { if (request === currentRequest.current && mounted.current) setBusy(false); }
   }, [tab, studentId, query, folder, owner, page, section, filterRevision]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (section !== 'results' || !initialDocumentId) return;
+    const request = ++detailRequest.current;
+    void (async () => {
+      try {
+        const document = await contentApi.get(initialDocumentId, initialDocumentVersion);
+        if (document.kind !== 'learning_report' && document.kind !== 'exercise' || document.deletedAt) throw new Error('找不到可查看的教学成果');
+        const annotations = await contentApi.annotations(document.id).catch(() => null);
+        if (!mounted.current || request !== detailRequest.current) return;
+        setSelected(document); setTab(document.kind); setNotes(annotations?.items ?? []);
+      } catch (failure) {
+        if (mounted.current && request === detailRequest.current) setError(failure instanceof Error ? failure.message : '无法打开教学成果');
+      }
+    })();
+  }, [section, initialDocumentId, initialDocumentVersion]);
   const clearDetail = () => { detailRequest.current += 1; setSelected(null); setNotes([]); };
   const backToList = () => { clearDetail(); requestAnimationFrame(() => libraryPane.current?.scrollIntoView?.({ block: 'start', behavior: 'auto' })); };
   const changeFilter = (change: () => void) => { if (mutation.current) return; currentRequest.current += 1; setRows([]); setTotal(0); clearDetail(); setPage(1); change(); setFilterRevision(value => value + 1); };
@@ -109,7 +124,7 @@ function ContentWorkbenchPanel({ students, teacherId, externalUrl, section = 're
         <div className="content-list-heading"><span>{busy ? '正在读取…' : `共 ${total} 条${tab === 'trash' ? '内容' : title}`}</span>{externalUrl && section === 'resources' && <a href={externalUrl}>打开独立资料库</a>}</div>
         <div className="content-document-list">{rows.length ? rows.map(row => <article className={`content-document-row ${selected?.id === row.id ? 'is-selected' : ''}`} key={row.id}><button type="button" aria-pressed={selected?.id === row.id} onClick={() => void open(row)}><strong>{row.payload.title}</strong><span>{[row.payload.subject, row.payload.grade, row.payload.school].filter(Boolean).join(' · ') || '未设置分类'}</span><small>v{row.version} · {new Date(row.updatedAt).toLocaleDateString('zh-CN')}</small></button>{row.deletedAt ? <Button type="button" variant="ghost" disabled={busy} onClick={() => remove(row, true)}>恢复</Button> : row.teacherId === teacherId && row.payload.frozen !== true && <Button type="button" variant="ghost" size="icon" aria-label={`将${row.payload.title}移入回收站`} disabled={busy} onClick={() => remove(row)}><Trash2 /></Button>}</article>) : !busy && <div className="content-empty"><FolderOpen /><h3>暂无{tab === 'trash' ? '已删除内容' : title}</h3><p>{query || studentId || folder ? '试试调整搜索或筛选条件。' : section === 'resources' ? '上传第一份教学资料，或新建文字资料。' : section === 'assessments' ? '先新建试卷，添加题目与分值。' : '可在教学助手生成并保存，也可在此新建。'}</p></div>}</div>
         {total > 25 && <div className="content-pagination"><Button type="button" variant="outline" disabled={busy || page <= 1} onClick={() => changeFilter(() => setPage(page - 1))}>上一页</Button><span>第 {page} 页</span><Button type="button" variant="outline" disabled={busy || page * 25 >= total} onClick={() => changeFilter(() => setPage(page + 1))}>下一页</Button></div>}
-      </aside><div ref={detailPane} className="content-detail-pane">{selected ? <><Button type="button" variant="ghost" className="content-mobile-back" onClick={backToList}><ArrowLeft />返回列表</Button><ContentDetail key={selected.id} document={selected} notes={notes} teacherId={teacherId} currentVersion={rows.find(row => row.id === selected.id)?.version} canAnnotate={selected.teacherId === teacherId || Boolean(sharedOwners.find(row => row.id === selected.teacherId)?.scopes.includes('annotations'))} onClose={backToList} onEdit={() => beginEdit(selected)} onUpdated={saved => { if (!mounted.current || selection !== detailRequest.current) return; setSelected(saved); void load(); }}>{embeddedAssessment ? assessment : null}</ContentDetail></> : section !== 'assessments' && <div className="content-detail-placeholder"><FolderOpen /><h2>选择一份{tab === 'trash' ? '内容' : title}</h2><p>从列表打开，查看正文与版本信息。</p></div>}
+      </aside><div ref={detailPane} className="content-detail-pane">{selected ? <><Button type="button" variant="ghost" className="content-mobile-back" onClick={backToList}><ArrowLeft />返回列表</Button><ContentDetail key={selected.id} document={selected} notes={notes} teacherId={teacherId} currentVersion={rows.find(row => row.id === selected.id)?.version ?? selected.headVersion ?? selected.version} canAnnotate={selected.teacherId === teacherId || Boolean(sharedOwners.find(row => row.id === selected.teacherId)?.scopes.includes('annotations'))} onClose={backToList} onEdit={() => beginEdit(selected)} onUpdated={saved => { if (!mounted.current || selection !== detailRequest.current) return; setSelected(saved); void load(); }}>{embeddedAssessment ? assessment : null}</ContentDetail></> : section !== 'assessments' && <div className="content-detail-placeholder"><FolderOpen /><h2>选择一份{tab === 'trash' ? '内容' : title}</h2><p>从列表打开，查看正文与版本信息。</p></div>}
         {!embeddedAssessment && assessment}
       </div></div>}
   </div>;

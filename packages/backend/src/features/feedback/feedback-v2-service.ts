@@ -6,11 +6,12 @@ import { createChangelogService, requireChangelogWrite, runWithAutomaticChangelo
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { createFeedbackDraftTaskService } from './feedback-draft-task-service.js';
 import { createFeedbackService } from './feedback-service.js';
-import { FEEDBACK_METHODOLOGY } from './feedback-methodology.js';
-import type { FeedbackDraftContextExecutor, FeedbackDraftGeneration, ParentFeedbackData } from './types.js';
+import { FEEDBACK_METHODOLOGY, PERIOD_FEEDBACK_STYLE } from './feedback-methodology.js';
+import type { FeedbackPeriod, FeedbackSelection } from './feedback-scope.js';
+import type { FeedbackDraftContextExecutor, FeedbackDraftEvidence, FeedbackDraftGeneration, ParentFeedbackData } from './types.js';
 
 export interface FeedbackV2DraftInput { teacherId: string; studentId: string; clientRequestId: string; title: string;
-  content: string; lessonIds?: string[]; recordIds?: string[]; rationale?: string;
+  content: string; lessonIds?: string[]; recordIds?: string[]; period?: FeedbackPeriod; rationale?: string;
   evidenceVersions?: Array<{ id: string; type: 'record' | 'assessment' | 'lesson'; sourceVersion: string }> }
 export interface FeedbackV2RevisionInput { teacherId: string; feedbackId: string; clientRequestId: string;
   expectedUpdatedAt: string; title: string; content: string; newVersion?: boolean }
@@ -26,12 +27,17 @@ class Rejected extends Error { constructor(readonly detail: CommonError) { super
 /** Feedback-specific automatic saves; all other teaching commands retain their confirmation boundaries. */
 export function createFeedbackV2Service(options: FeedbackV2ServiceOptions) {
   const cipher = options.cipher ?? createFieldCipherFromEnv();
-  async function assembly(teacherId: string, studentId: string, selection: { lessonIds?: string[]; recordIds?: string[] }) {
+  async function assembly(teacherId: string, studentId: string, selection: FeedbackSelection) {
     const db = await options.getClient();
     let effective = selection;
-    if (!selection.lessonIds && !selection.recordIds) {
+    if (!selection.period && !selection.lessonIds && !selection.recordIds) {
       const now = await createDatabaseTrustedClock(db).now();
       if (!now.ok) return now;
+      if (selection.teacherObservation?.trim()) {
+        if (!await db.student.findFirst({ where: { id: studentId, teacherId }, select: { id: true } })) return err(notFound('学生不存在'));
+        const at = now.value.toISOString();
+        return ok({ studentId, lessonIds: [], evidence: [], windowStart: at, windowEnd: at });
+      }
       const recent = await db.studentRecord.findFirst({ where: { teacherId, studentId, redactedAtTs: null,
         reviewStatus: 'confirmed', visibility: 'parent_shareable', category: { not: 'parent_communication' }, occurredAtTs: { lte: now.value } },
       orderBy: [{ occurredAtTs: 'desc' }, { id: 'asc' }], select: { id: true, occurredAtTs: true, structuredData: true } });
@@ -73,12 +79,13 @@ export function createFeedbackV2Service(options: FeedbackV2ServiceOptions) {
       recoverableDraft: task.draft, error: task.error, viewUrl: '#/feedback', sent: false });
   }
   return {
-    async context(teacherId: string, studentId: string, selection: { lessonIds?: string[]; recordIds?: string[] } = {}) {
+    async context(teacherId: string, studentId: string, selection: FeedbackSelection = {}) {
       const result = await assembly(teacherId, studentId, selection);
       if (!result.ok) return result;
+      if (selection.period && !result.value.evidence.length) return err(validationError('这段时间没有已核对且可分享的记录，请调整范围或先补充记录', 'evidence'));
       const db = await options.getClient();
       const history = await db.parentFeedback.findMany({ where: { teacherId, studentId, deletedAtTs: null, status: { not: 'archived' } }, orderBy: { createdAtTs: 'desc' }, take: 3 });
-      return ok({ ...result.value, methodology: FEEDBACK_METHODOLOGY, historyUse: '只用于沟通背景和避免重复，不能当作本次课堂事实',
+      return ok({ ...result.value, methodology: selection.period ? PERIOD_FEEDBACK_STYLE : FEEDBACK_METHODOLOGY, historyUse: '只用于沟通背景和避免重复，不能当作本次课堂事实',
         history: history.map(row => ({ id: row.id, status: row.status, createdAt: row.createdAtTs.toISOString(),
           title: decryptFieldValue(cipher, row.title), content: decryptFieldValue(cipher, row.content).slice(0, 1500) })) });
     },
@@ -90,6 +97,7 @@ export function createFeedbackV2Service(options: FeedbackV2ServiceOptions) {
         const request = decryptJsonFieldValue(cipher, existing.requestCiphertext) as Record<string, unknown>;
         if (request.studentId !== input.studentId || request.title !== input.title || request.content !== input.content
           || JSON.stringify(request.lessonIds) !== JSON.stringify(input.lessonIds) || JSON.stringify(request.recordIds) !== JSON.stringify(input.recordIds)
+          || JSON.stringify(request.period) !== JSON.stringify(input.period)
           || request.revisionOfFeedbackId) return err(versionConflict());
         const retried = await (await tasks()).retry({ teacherId: input.teacherId, taskId: existing.id, expectedVersion: existing.version, clientRequestId: input.clientRequestId });
         return retried.ok ? receipt(retried.value.task) : retried;
@@ -111,7 +119,7 @@ export function createFeedbackV2Service(options: FeedbackV2ServiceOptions) {
       if (!before) return err(notFound('家长反馈不存在'));
       const snapshot = await createFeedbackService({ prisma: db, cipher }).getFeedbackSnapshot({ teacherId: input.teacherId, feedbackId: input.feedbackId });
       const generation: FeedbackDraftGeneration = { lessonIds: before.lessonId ? [before.lessonId] : [],
-        evidence: snapshot.ok ? snapshot.value.evidence.filter((item): item is typeof item & { id: string } => !!item.id) : [],
+        evidence: snapshot.ok ? snapshot.value.evidence.filter((item): item is FeedbackDraftEvidence => Boolean(item.id) && item.type !== 'teacher_observation') : [],
         windowStart: snapshot.ok ? snapshot.value.windowStart ?? before.createdAtTs.toISOString() : before.createdAtTs.toISOString(),
         windowEnd: snapshot.ok ? snapshot.value.windowEnd ?? before.createdAtTs.toISOString() : before.createdAtTs.toISOString(), rationale: '沿用原反馈事实，只调整表达' };
       const saved = await (await tasks()).savePrepared({ teacherId: input.teacherId, studentId: before.studentId,

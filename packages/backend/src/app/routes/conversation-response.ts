@@ -80,6 +80,8 @@ interface ToolTurnDto extends BaseTurnDto {
   inputSummary: Record<string, string | number | boolean | null>;
   resultSummary: string | null;
   references: Array<{ type: 'Student' | 'Schedule' | 'Lesson' | 'Payment' | 'Memo' | 'ParentFeedback' | 'StudentRecord'; id: string; label: string; route: string }>;
+  artifact?: { kind: 'feedback'; id: string; title: string; studentId?: string }
+    | { kind: 'document'; id: string; title: string; version: number; hasPresentation: boolean };
   error: CommonError | null;
 }
 
@@ -107,6 +109,20 @@ function parseToolCalls(value: unknown): PersistedToolCall[] {
 
 function toolCallIdOf(value: unknown): string {
   return isRecord(value) && typeof value.toolCallId === 'string' ? value.toolCallId : '';
+}
+
+function savedArtifact(value: Record<string, unknown>): ToolTurnDto['artifact'] {
+  if (isRecord(value.feedback) && typeof value.feedback.id === 'string' && typeof value.feedback.title === 'string') {
+    return { kind: 'feedback', id: value.feedback.id, title: value.feedback.title,
+      ...(typeof value.feedback.studentId === 'string' ? { studentId: value.feedback.studentId } : {}) };
+  }
+  if ((value.kind === 'learning_report' || value.kind === 'exercise') && typeof value.id === 'string'
+    && typeof value.version === 'number' && Number.isSafeInteger(value.version) && value.version > 0
+    && isRecord(value.payload) && typeof value.payload.title === 'string') {
+    return { kind: 'document', id: value.id, title: value.payload.title, version: value.version,
+      hasPresentation: isRecord(value.payload.presentation) && Array.isArray(value.payload.presentation.slides) && value.payload.presentation.slides.length > 0 };
+  }
+  return undefined;
 }
 
 const CONFIRMATION_REFERENCE_ROUTES = {
@@ -216,12 +232,14 @@ function toToolTurnDto(
   const savedFeedback = data.toolName === 'feedback.draft.create' && isRecord(data.savedFeedback)
     && typeof data.savedFeedback.id === 'string' ? data.savedFeedback : null;
   const autoSaved = isRecord(data.autoSaved) && data.autoSaved.saved === true ? data.autoSaved : null;
-  const toolName = call?.name ?? (autoSaved && typeof data.toolName === 'string' ? data.toolName : savedStudent ? 'students.create' : savedFeedback ? 'feedback.draft.create' : 'unknown');
+  const toolName = call?.name ?? (typeof data.toolName === 'string' ? data.toolName : savedStudent ? 'students.create' : savedFeedback ? 'feedback.draft.create' : 'unknown');
   const presentation = getToolPresentation(toolName);
   const storedError = isRecord(turn.toolResults) && isRecord(turn.toolResults.error)
     ? turn.toolResults.error
     : null;
   const failed = storedError !== null || turn.content.startsWith('Error:');
+  const artifact = failed ? undefined : autoSaved ? savedArtifact(autoSaved) : savedFeedback
+    ? { kind: 'feedback' as const, id: savedFeedback.id as string, title: '家长反馈草稿' } : undefined;
   return {
     id: turn.id,
     conversationId: turn.conversationId,
@@ -242,6 +260,7 @@ function toToolTurnDto(
       label: `查看学生 ${savedStudent.name}`, route: `students/${encodeURIComponent(savedStudent.id as string)}` }]
       : !failed && savedFeedback ? [{ type: 'ParentFeedback', id: savedFeedback.id as string,
         label: '查看家长反馈草稿', route: 'feedback' }] : [],
+    ...(artifact ? { artifact } : {}),
     error: failed
       ? {
         code: typeof storedError?.code === 'string'

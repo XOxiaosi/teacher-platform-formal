@@ -3,13 +3,27 @@ import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import type { ToolRegistry } from '../../shared/tool-registry/types.js';
-import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
+import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
 import { captureBusiness, writeReversibleReceipt } from './reversible-write.js';
-import { canonicalIntent } from './deferred-intent-format.js';
+import { canonicalIntent, object } from './deferred-intent-format.js';
 import { explicitReviewRequested, sourceEvidenceMatchesStudent, validateDebtSource, validateSourceWriteScope } from './source-write-scope.js';
 import { supersedeEditedContentSources } from '../../features/teaching-tasks/teaching-task-sources.js';
 
 class Rollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('workspace rollback'); } }
+
+export async function readSavedExecutionSummaries(db: Pick<PrismaClient, 'conversationTurn'>, cipher: FieldCipher | undefined,
+  scope: { teacherId: string; conversationId: string; taskId: string; executionId: string }): Promise<string[]> {
+  const turns = await db.conversationTurn.findMany({ where: { ...scope, role: 'tool', redactedAtTs: null, invalidatedAtTs: null,
+    eventKind: { in: ['step_result', 'agent_auto_save_receipt'] } },
+    select: { toolResults: true, eventKind: true }, orderBy: [{ createdAtTs: 'asc' }, { id: 'asc' }] });
+  return turns.flatMap(turn => {
+    const data = decryptJsonFieldValue(cipher, turn.toolResults);
+    const saved = turn.eventKind === 'step_result' && object(data) ? data.autoSaved : data;
+    return object(saved) && saved.executionSource === 'agent-autosave' && saved.saved === true
+      && typeof saved.summary === 'string' && saved.summary.trim() ? [saved.summary] : [];
+  });
+}
+
 export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient: () => Promise<PrismaClient>; cipher: FieldCipher;
   writeGuard: (tx: Prisma.TransactionClient) => Promise<void>; requestScope?: string; nested: (client: PrismaClient) => ToolRegistry }): ToolRegistry {
   return { ...base, register(definition, handler) {

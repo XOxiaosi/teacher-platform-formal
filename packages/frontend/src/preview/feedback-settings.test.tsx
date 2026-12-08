@@ -63,7 +63,7 @@ describe('feedback settings', () => {
     render(<Harness taskActions={{ createFeedbackDraftTask: create, saveFeedback: save, changeFeedbackStatus: status, toast }} />);
     fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
-    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', autoSave: true }));
     expect(save).not.toHaveBeenCalled(); expect(status).not.toHaveBeenCalled();
@@ -77,7 +77,7 @@ describe('feedback settings', () => {
     render(<Harness taskActions={{ createFeedbackDraftTask: create }} />);
     fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
-    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
     expect(screen.getByLabelText('选择学生')).toBeDisabled();
     expect(screen.getByLabelText('正文')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
@@ -109,9 +109,9 @@ describe('feedback settings', () => {
     render(<Harness taskActions={{ createFeedbackDraftTask: create }} />);
     fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
-    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
     await screen.findByText('网络回执中断');
-    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     expect(create.mock.calls[0][0]).toEqual(create.mock.calls[1][0]);
   });
@@ -136,7 +136,7 @@ describe('feedback settings', () => {
     render(<Harness taskActions={{ createFeedbackDraftTask: vi.fn().mockResolvedValue({ task: running, replayed: true }) }} />);
     fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
-    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
     await screen.findByRole('status');
     expect(screen.getByLabelText('正文')).toBeDisabled();
     expect(screen.getByLabelText('标题')).toBeDisabled();
@@ -184,8 +184,8 @@ describe('feedback settings', () => {
     render(<Harness taskActions={{ createFeedbackDraftTask: create }} />);
     fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
-    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
-    expect(await screen.findByText('本次使用 1 条已核对依据，范围 2026年8月18日 至 2026年9月17日。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
+    expect(await screen.findByLabelText('反馈生成依据')).toHaveTextContent(/范围 2026年8月18日 至 2026年9月17日/u);
     expect(screen.queryByText(/T17:28:13/)).not.toBeInTheDocument();
   });
 
@@ -195,8 +195,8 @@ describe('feedback settings', () => {
     render(<Harness taskActions={{ createFeedbackDraftTask: create }} />);
     fireEvent.click(screen.getAllByRole('button', { name: '新建反馈' })[0]);
     expect(screen.getByLabelText('选择学生')).toHaveValue('s2');
-    expect(screen.getByText('已带入刚刚核对的正式记录，生成时只使用这条记录作为依据。')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    expect(screen.getByText('已带入刚核对的教学记录。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
     await screen.findByLabelText('反馈生成依据');
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', recordIds: ['record-1'], clientRequestId: expect.any(String) }));
   });

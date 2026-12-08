@@ -101,9 +101,9 @@ export function createDocumentOperations(runtime: ContentRuntime) {
       return { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length };
     });
   }
-  async function get(input: { teacherId: string; id: string; version?: number; ownerTeacherId?: string }) {
+  async function get(input: { teacherId: string; id: string; version?: number; ownerTeacherId?: string; includeDeleted?: boolean }) {
     return runtime.read(async tx => {
-      const { row, db } = await resolveReadable(runtime, tx, input.teacherId, input.id, true, input.ownerTeacherId);
+      const { row, db } = await resolveReadable(runtime, tx, input.teacherId, input.id, input.includeDeleted !== false, input.ownerTeacherId);
       if (row.deletedAtTs && (await runtime.now(tx)).getTime() - row.deletedAtTs.getTime() >= RECYCLE_MS) fail(notFound('内容恢复期限已过'));
       if (input.version === undefined || input.version === row.version) return runtime.dto(row);
       requireValue(input.teacherId === row.teacherId, '协作者只能读取当前授权版本');

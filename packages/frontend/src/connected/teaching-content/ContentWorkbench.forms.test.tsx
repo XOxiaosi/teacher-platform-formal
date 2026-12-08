@@ -4,7 +4,7 @@ import { ContentEditor } from './ContentEditor';
 import { ContentWorkbench } from './ContentWorkbench';
 import { AssessmentPanel } from './AssessmentPanel';
 import { CollaborationPanel } from './CollaborationPanel';
-import type { ContentDocument } from './api';
+import { downloadContent, type ContentDocument } from './api';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), grants: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), upload: vi.fn(), annotations: vi.fn(), analytics: vi.fn(), importCsv: vi.fn(), grant: vi.fn(), revoke: vi.fn(), remove: vi.fn(), restore: vi.fn() }));
 vi.mock('./api', () => ({ contentApi: api, downloadContent: vi.fn() }));
@@ -18,6 +18,20 @@ const editor = (onSaved = vi.fn(async () => undefined)) => <ContentEditor kind="
 const fillBody = () => { fireEvent.change(screen.getByLabelText('标题'), { target: { value: '自由资料' } }); fireEvent.change(screen.getByLabelText('正文'), { target: { value: '保留原输入 $F=ma$' } }); };
 
 describe('section pages and recoverable teaching-content forms', () => {
+  it('opens and downloads the exact report version from a result link outside the current list', async () => {
+    const current = { ...document('learning_report', 'specific-report'), version: 3 };
+    const saved = { ...current, version: 2, headVersion: 3, payload: { ...current.payload, title: '合成讲评报告',
+      presentation: { title: '电学讲评', slides: [{ title: '电路', bullets: ['确认量程'] }] } } };
+    api.get.mockResolvedValue(saved);
+    render(<ContentWorkbench section="results" teacherId="teacher" students={students} initialDocumentId={saved.id} initialDocumentVersion={saved.version} />);
+    const detail = await screen.findByRole('region', { name: '教学内容详情' });
+    expect(api.get).toHaveBeenCalledWith(saved.id, 2);
+    expect(within(detail).getByText(/版本 2/u)).toBeInTheDocument();
+    expect(within(detail).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole('button', { name: '下载讲评课件' }));
+    expect(downloadContent).toHaveBeenCalledWith(saved, 'pptx');
+  });
+
   it('preserves a failed resource draft and the idempotency key when retrying unchanged content', async () => {
     const saved = document(); const onSaved = vi.fn(async () => undefined);
     api.create.mockRejectedValueOnce(new Error('连接中断，保存未确认')).mockResolvedValueOnce(saved); api.get.mockResolvedValue(saved);

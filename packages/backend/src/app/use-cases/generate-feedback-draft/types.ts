@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { CommonError, Result } from '@teacher-platform/contracts';
 import type { FieldCipher } from '../../../shared/field-encryption/index.js';
 import type { TeachingRuntimeDriver } from '../../teaching-runtime/runtime-driver.js';
+import type { FeedbackSelection } from '../../../features/feedback/feedback-scope.js';
 import type {
   AssembleParentFeedbackContextUseCase,
   FeedbackEvidenceItem,
@@ -13,11 +14,9 @@ export type FeedbackClassSize = '1v1' | 'small' | 'large';
 export type FeedbackParentType = 'normal' | 'scores' | 'sensitive';
 export type FeedbackFocus = 'highlight' | 'problem' | 'cooperation' | 'summary';
 
-export interface GenerateFeedbackDraftInput {
+export interface GenerateFeedbackDraftInput extends FeedbackSelection {
   teacherId: string;
   studentId: string;
-  lessonIds?: string[];
-  recordIds?: string[];
   tone?: FeedbackDraftTone;
   classSize?: FeedbackClassSize;
   parentType?: FeedbackParentType;

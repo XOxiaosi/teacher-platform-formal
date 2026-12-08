@@ -67,7 +67,7 @@ describe('formal account profile and page feedback entry', () => {
     renderFormalWorkspace('#/feedback');
     fireEvent.click((await screen.findAllByRole('button', { name: '新建反馈' }))[0]);
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's2' } });
-    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const readsBeforeCompletion = mocks.load.mock.calls.length;

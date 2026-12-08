@@ -59,6 +59,7 @@ function budgetDisplayError(error: TaskError): TaskError | null {
     DSH_BUDGET_UNCONFIGURED: '教学 AI 额度尚未配置，已保存资料仍可使用',
     DSH_BUDGET_CHANGED: '教学 AI 配置已更新，请重新发起任务',
     DSH_BUDGET_UNAVAILABLE: '教学 AI 额度当前无法用于新调用，请核对额度与待结算用量；已保存资料仍可使用',
+    DSH_EXECUTION_LIMIT: '本次执行已达到模型调用上限。已保存的成果可继续使用。',
   };
   const message = Object.hasOwn(messages, error.code) ? messages[error.code] : undefined;
   return message ? { code: error.code, message, retryable: false } : null;

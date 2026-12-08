@@ -2,6 +2,7 @@
 import { TEACHING_CAPABILITIES, type TeachingCapabilityDomain } from '../packages/backend/src/app/teaching-runtime/teaching-capabilities.js';
 import { INTENT_CONFIRMATION_PROMPT, usesIntentConfirmation } from './dsh-intent-confirmation-prompt.js';
 import { TEACHING_CONTENT_PROMPT } from './dsh-teaching-content-prompt.js';
+import { FEEDBACK_DIRECT_WRITING_PROMPT } from '../packages/backend/src/app/teaching-runtime/runtime-driver.js';
 
 const CORE_RULE_PREFIXES = [
   '你是教师平台的教学助手',
@@ -10,7 +11,7 @@ const CORE_RULE_PREFIXES = [
   '缺少关键业务信息时',
   '以当前最后一条教师消息为本轮唯一目标',
   '工具目录表示平台具备这些能力',
-  '课件/PPT/讲稿/教案生成',
+  '通用课件、讲稿、教案',
   '备忘仅用于教师本轮明确要求记待办或提醒',
   '工具返回参数错误时按具体原因核对',
   '逐项说明已保存、待补、待确认或失败',
@@ -81,7 +82,7 @@ const PROMPT_INTENTS: Array<{ domain: PromptDomain; pattern: RegExp }> = [
   { domain: 'records', pattern: /教学记录|课堂记录|课堂表现|教学内容|沟通记录|沟通历史|家长沟通/ },
   { domain: 'feedback', pattern: /反馈|给家长|课后报告|阶段报告/ },
   { domain: 'materials', pattern: /课件|ppt|讲稿|教案|材料候选/i },
-  { domain: 'content', pattern: /教学资料|资料库|文档|文件夹|试卷|习题|练习|出题|组卷|学情|知识点|题型|错因|测评|OCR|识别文字|(?:出|编|生成).{0,16}(?:题|练习)|(?:分析|对比|比较|诊断).{0,16}(?:成绩|考试|得分|资料)|(?:资料|成绩|考试).{0,12}(?:变化|分析|整理|分类)/i },
+  { domain: 'content', pattern: /教学资料|资料库|文档|文件夹|试卷|习题|练习|出题|组卷|学情|知识点|题型|错因|测评|讲评|OCR|识别文字|(?:出|编|生成).{0,16}(?:题|练习)|(?:分析|对比|比较|诊断).{0,16}(?:成绩|考试|得分|资料)|(?:资料|成绩|考试).{0,12}(?:变化|分析|整理|分类)|成绩.{0,15}(?:课件|PPT)|(?:课件|PPT).{0,15}成绩/i },
   { domain: 'communications', pattern: /沟通记录|沟通历史|家长沟通/ },
   { domain: 'memos', pattern: /待办|提醒|备忘/ },
   { domain: 'teacher', pattern: /教学偏好|我的偏好|我的额度|用量|服务状态|平台帮助|如何使用/ },
@@ -195,7 +196,8 @@ export function scopedTeachingSystemPrompt(fullPrompt: string, domains: readonly
 }
 
 export function buildTeachingSystemPrompt(request: { message?: string; history?: readonly { role: 'user' | 'assistant'; content: string }[]; tools?: readonly { name: string; parameters?: unknown }[];
-  teacherPreferences?: { background: string; expression: string; revision: number } }, fullPrompt: string, now = new Date()): string {
+  teacherPreferences?: { background: string; expression: string; revision: number }; writingMode?: 'feedback_draft' }, fullPrompt: string, now = new Date()): string {
+  if (request.writingMode === 'feedback_draft') return FEEDBACK_DIRECT_WRITING_PROMPT;
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',

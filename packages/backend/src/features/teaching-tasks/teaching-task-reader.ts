@@ -123,11 +123,21 @@ export function createTeachingTaskReader({ getClient, cipher, availability }: Re
       });
       const page = rows.slice(0, limit);
       return ok({
-        items: page.map((row): TaskEventDTO => ({
-          seq: row.seq!, eventKey: row.eventKey!, eventKind: row.eventKind as TaskEventDTO['eventKind'],
-          executionId: row.executionId, role: row.role as TaskEventDTO['role'],
-          content: decryptFieldValue(cipher, row.content), createdAt: row.createdAtTs.toISOString(),
-        })),
+        items: page.map((row): TaskEventDTO => {
+          const status: NonNullable<TaskEventDTO['step']>['status'] | undefined = row.eventKind === 'step_started' ? 'running'
+            : row.eventKind === 'step_result' ? 'succeeded' : row.eventKind === 'task_error' ? 'failed' : undefined;
+          const details = status ? decryptJsonFieldValue(cipher, row.toolResults) : null;
+          const step = status && details && typeof details === 'object'
+            && 'stepId' in details && typeof details.stepId === 'string'
+            && 'toolName' in details && typeof details.toolName === 'string'
+            ? { id: details.stepId, toolName: details.toolName, status } : undefined;
+          return {
+            seq: row.seq!, eventKey: row.eventKey!, eventKind: row.eventKind as TaskEventDTO['eventKind'],
+            executionId: row.executionId, role: row.role as TaskEventDTO['role'],
+            content: decryptFieldValue(cipher, row.content), createdAt: row.createdAtTs.toISOString(),
+            ...(step ? { step } : {}),
+          };
+        }),
         nextSeq: rows.length > limit ? page[page.length - 1]!.seq : null,
       });
     },

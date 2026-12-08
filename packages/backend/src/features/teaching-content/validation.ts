@@ -2,6 +2,7 @@ import { notFound, versionConflict } from '@teacher-platform/contracts';
 import { CONTENT_KINDS, type AnswerEntry, type ContentKind, type ContentPayload, type ExamQuestion } from './types.js';
 import { fail, requireValue, type ContentRuntime, type ContentTx } from './runtime.js';
 import { readable } from './access.js';
+import { isTeachingPresentation } from '../../shared/teaching-presentation.js';
 
 export function object(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -16,6 +17,8 @@ export function validatePayload(kind: ContentKind, input: unknown): asserts inpu
   if (['learning_report', 'exercise', 'annotation'].includes(kind)) {
     requireValue(typeof input.markdown === 'string' && input.markdown.trim().length > 0 && input.markdown.length <= 500000, '成果需要正文且最多50万字');
   }
+  if (input.presentation !== undefined) requireValue(kind === 'learning_report' && isTeachingPresentation(input.presentation),
+    '课件大纲需要标题和1至16页内容，每页包含标题及1至5条简短要点');
   if (kind === 'resource' && input.extractedText !== undefined) requireValue(typeof input.extractedText === 'string' && input.extractedText.length <= 500000, '提取正文最多50万字');
   if (kind === 'exam') {
     requireValue(Array.isArray(input.questions) && input.questions.length > 0 && input.questions.length <= 500, '试卷需包含1至500道题');

@@ -12,8 +12,8 @@ const pages = {
 };
 
 /** Account, section and student changes reset private editor state. */
-export function TeachingContentPage({ section, teacherId, students, initialStudentId }: {
-  section: TeachingContentSection; teacherId: string; students: ContentStudent[]; initialStudentId?: string;
+export function TeachingContentPage({ section, teacherId, students, initialStudentId, initialDocumentId, initialDocumentVersion }: {
+  section: TeachingContentSection; teacherId: string; students: ContentStudent[]; initialStudentId?: string; initialDocumentId?: string; initialDocumentVersion?: number;
 }) {
   const student = initialStudentId ? students.find(row => row.id === initialStudentId) : undefined;
   const page = pages[section];
@@ -23,6 +23,6 @@ export function TeachingContentPage({ section, teacherId, students, initialStude
     </header>
     {initialStudentId && !student ? <div className="white-card"><p role="alert">当前账号无法找到该学生，请重新选择。</p><a href={`#/${section}`}>查看全部{page.title}</a></div>
       : <ContentWorkbench key={`${teacherId}:${section}:${initialStudentId ?? ''}`} section={section} teacherId={teacherId}
-        students={students} initialStudentId={initialStudentId} externalUrl={section === 'resources' ? externalResourceLibraryUrl() : undefined} />}
+        students={students} initialStudentId={initialStudentId} initialDocumentId={initialDocumentId} initialDocumentVersion={initialDocumentVersion} externalUrl={section === 'resources' ? externalResourceLibraryUrl() : undefined} />}
   </section>;
 }

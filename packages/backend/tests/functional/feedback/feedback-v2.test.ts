@@ -32,6 +32,26 @@ async function saved(studentId: string, requestId = 'v2-new') {
 }
 
 describe('parent feedback 2.0 automatic durable drafts', () => {
+  it('prepares and saves stage feedback using only shareable records inside the Beijing dates', async () => {
+    const student = await seeded();
+    await seedAuthoritativeEvidence(student.id, TEACHER_A, [
+      { id: 'v2-phase-start', type: 'record', category: 'lesson_observation', occurredAt: '2026-10-16T16:00:00Z', summary: '北京当天零点的课堂记录' },
+      { id: 'v2-phase-end', type: 'record', category: 'lesson_observation', occurredAt: '2026-10-17T16:00:00Z', summary: '下一天的课堂记录' },
+    ]);
+    const period = { from: '2026-10-17', to: '2026-10-17' };
+    const prepared = await v2().context(TEACHER_A, student.id, { period });
+    if (!prepared.ok) throw new Error(prepared.error.message);
+    expect(prepared.value.evidence.map(item => item.id)).toEqual(['v2-current', 'v2-phase-start']);
+    expect(prepared.value.methodology).toContain('阶段反馈');
+    const command = { teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'v2-period-feedback', period,
+      title: '阶段反馈', content: '这一阶段能主动检查计算题。',
+      evidenceVersions: prepared.value.evidence.map(item => ({ id: item.id, type: item.type, sourceVersion: item.sourceVersion! })) };
+    const result = await v2().saveDraft(command);
+    expect(result).toMatchObject({ ok: true, value: { saved: true, feedback: { status: 'draft', sentAt: null, lessonId: null } } });
+    expect(await v2().saveDraft(command)).toMatchObject(result);
+    expect(await v2().saveDraft({ ...command, period: { ...period, to: '2026-10-18' } })).toMatchObject({ ok: false, error: { code: 'VERSION_CONFLICT' } });
+  });
+
   it('scrubs saved revision material on evidence deletion while preserving its final saved result linkage', async () => {
     const student = await seeded(); const initial = await saved(student.id);
     const revised = await v2().reviseDraft({ teacherId: TEACHER_A, feedbackId: initial.id, clientRequestId: 'v2-revision-delete-source',

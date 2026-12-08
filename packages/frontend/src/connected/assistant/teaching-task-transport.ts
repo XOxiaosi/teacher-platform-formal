@@ -19,6 +19,7 @@ function summaryOf(task: TeachingTaskDto): string {
 function toAssistantTask(task: TeachingTaskDto): AssistantTask {
   return {
     id: task.id,
+    executionId: task.currentExecutionId,
     status: task.status,
     summary: summaryOf(task),
     version: task.version,

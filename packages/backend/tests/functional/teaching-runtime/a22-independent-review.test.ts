@@ -6,6 +6,7 @@ import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/iso
 import { createFieldCipher, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
 import { createTeachingContentService } from '../../../src/features/teaching-content/index.js';
 import { createTeachingDocumentIoRouter } from '../../../src/app/routes/teaching-document-io.routes.js';
+import { parseTeachingDocument } from '../../../src/features/teaching-documents/index.js';
 import { createCoreRouteDependencies } from '../../../src/app/composition/core-route-dependencies.js';
 import { createPaymentRouter } from '../../../src/app/routes/payments.routes.js';
 import { createLessonCompletionUseCase } from '../../../src/app/use-cases/lesson-completion/index.js';
@@ -26,6 +27,33 @@ function contentApp() {
 }
 
 describe('independent A22 formal persistence review', () => {
+  it('downloads editable PPTX from the selected report version and rejects other teachers and recycled reports', async () => {
+    const { app, service } = contentApp();
+    const teacherId = randomUUID();
+    const payload = (bullet: string) => ({ title: '电学讲评报告', markdown: '仅供教师查看的学情正文',
+      presentation: { title: '电学讲评', slides: [{ title: '量程', bullets: [bullet] }] } });
+    const created = await service.create({ teacherId, kind: 'learning_report', requestId: randomUUID(), payload: payload('先检查电压表量程') });
+    if (!created.ok) throw new Error(created.error.message);
+    const { id, version } = created.value;
+    expect(await service.update({ teacherId, id, requestId: randomUUID(), expectedVersion: version, payload: payload('再次检查接线') })).toMatchObject({ ok: true });
+    const download = (teacher: string) => request(app).get(`/teaching-content/documents/${id}/download?format=pptx&version=${version}`)
+      .set('x-synthetic-teacher', teacher).buffer(true).parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => done(null, Buffer.concat(chunks)));
+        res.on('error', done);
+      });
+    const result = await download(teacherId);
+    expect(result.status).toBe(200);
+    expect(result.headers['cache-control']).toBe('private, no-store');
+    const parsed = await parseTeachingDocument(result.body, '电学讲评.pptx', result.headers['content-type']);
+    expect(parsed.text).toContain('先检查电压表量程');
+    expect(parsed.text).not.toMatch(/再次检查接线|仅供教师查看/u);
+    expect((await download(randomUUID())).status).toBe(404);
+    expect(await service.remove({ teacherId, id, expectedVersion: version + 1, requestId: randomUUID() })).toMatchObject({ ok: true });
+    expect((await download(teacherId)).status).toBe(404);
+  });
+
   it('uploads and downloads original bytes through the actual I/O route, deduplicates retries and isolates teachers', async () => {
     const { app } = contentApp(); const teacher = randomUUID(); const original = '这是合成原件，不能被替换为示例。';
     const upload = (clientRequestId: string) => request(app).post('/teaching-content/upload').set('x-synthetic-teacher', teacher)

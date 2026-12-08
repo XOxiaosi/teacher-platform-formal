@@ -28,6 +28,9 @@ export interface ObjectReferenceDto {
   route: string;
 }
 
+export type AssistantArtifact = { kind: 'feedback'; id: string; title: string; studentId?: string }
+  | { kind: 'document'; id: string; title: string; version: number; hasPresentation: boolean };
+
 interface BaseTurnDto {
   id: string;
   conversationId: string;
@@ -64,6 +67,7 @@ export interface ToolTurnDto extends BaseTurnDto {
   inputSummary: Record<string, string | number | boolean | null>;
   resultSummary: string | null;
   references: ObjectReferenceDto[];
+  artifact?: AssistantArtifact;
   error: CommonError | null;
 }
 

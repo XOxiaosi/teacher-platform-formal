@@ -8,7 +8,9 @@ export type DshBudgetService = Pick<AiBudgetService, 'policy' | 'reserve' | 'set
 
 /** Owns call IDs in the parent process. A killed host deliberately leaves its
  * durable reservation held; only an acknowledged settlement can lower it. */
-export function createDshBudgetBridge(input: { service: DshBudgetService; teacherId: string; sessionId: string; executionId: string; policy: DshHostBudgetPolicy; metadata?: AiBudgetReservationMetadata; requestId?: string; onCall?: (call: ModelCallLog) => Promise<void> }) {
+export function createDshBudgetBridge(input: { service: DshBudgetService; teacherId: string; sessionId: string; executionId: string; policy: DshHostBudgetPolicy;
+  metadata?: AiBudgetReservationMetadata; limitExecutionAttempts?: true; requestId?: string; onCall?: (call: ModelCallLog) => Promise<void> }) {
+  const metadata = input.limitExecutionAttempts ? { ...input.metadata, executionId: input.executionId } : input.metadata;
   const invocation = randomUUID(); let expected = 1; let current: number | null = null; let failed = false;
   let reservedCalls = 0; let reportedCalls = 0; let inputTokens = 0; let outputTokens = 0;
   let latest: ModelCallLog | undefined;
@@ -40,7 +42,8 @@ export function createDshBudgetBridge(input: { service: DshBudgetService; teache
       try {
         if (reserving) {
           await input.service.reserve({ id, teacherId: input.teacherId, model: input.policy.model, settingsVersion: input.policy.version,
-            ...(input.metadata ? { metadata: input.metadata } : {}) });
+            ...(metadata ? { metadata } : {}),
+            ...(input.limitExecutionAttempts ? { limitExecutionAttempts: true } : {}) });
           reservedCalls += 1;
           current = frame.callId; expected += 1;
           latest = { id, requestId: input.requestId ?? input.executionId, teacherId: input.teacherId, round: frame.callId, inputTokens: null, cacheHitTokens: null, outputTokens: null, toolNames: [] };

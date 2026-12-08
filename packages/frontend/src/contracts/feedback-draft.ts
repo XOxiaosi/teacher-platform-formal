@@ -7,6 +7,8 @@ export interface GenerateFeedbackDraftRequest {
   parentType?: 'normal' | 'scores' | 'sensitive';
   focus?: 'highlight' | 'problem' | 'cooperation' | 'summary';
   observationNotes?: string;
+  teacherObservation?: string;
+  period?: { from?: string; to?: string };
 }
 
 export interface FeedbackEvidenceItem {
@@ -36,6 +38,7 @@ export interface FeedbackDraftTaskRequest extends GenerateFeedbackDraftRequest {
 export interface FeedbackDraftTaskGeneration {
   lessonIds: string[];
   rationale: string;
+  teacherObservation?: string;
   classSize?: '1v1' | 'small' | 'large';
   parentType?: 'normal' | 'scores' | 'sensitive';
   focus?: 'highlight' | 'problem' | 'cooperation' | 'summary';

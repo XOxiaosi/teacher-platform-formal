@@ -4,7 +4,7 @@ export type ContentKind = 'folder' | 'resource' | 'learning_report' | 'exercise'
 export interface ContentDocument {
   id: string; teacherId: string; kind: ContentKind; studentId: string | null; parentId: string | null;
   visibility: 'private' | 'shared'; version: number; deletedAt: string | null;
-  createdAt: string; updatedAt: string; payload: Record<string, unknown> & { title: string; markdown?: string };
+  createdAt: string; updatedAt: string; headVersion?: number; payload: Record<string, unknown> & { title: string; markdown?: string };
 }
 const base = '/teaching-content';
 export const contentApi = {
@@ -28,10 +28,12 @@ export const contentApi = {
   revoke: (id: string, requestId: string = crypto.randomUUID()) => apiRequest(`${base}/collaboration/grants/${id}/revoke`, { method: 'POST', body: { requestId } }),
   importCsv: (body: unknown) => apiRequest<ContentDocument>(`${base}/assessments/import`, { method: 'POST', body }),
 };
-export async function downloadContent(row: ContentDocument, format: 'original' | 'md' | 'docx' | 'pdf') {
-  const response = await apiDownloadBlob(`${base}/documents/${row.id}/download?format=${format}&version=${row.version}`);
+export async function downloadContent(row: ContentDocument, format: 'original' | 'md' | 'docx' | 'pdf' | 'pptx') {
+  const response = await apiDownloadBlob(`${base}/documents/${encodeURIComponent(row.id)}/download?format=${format}&version=${row.version}`);
   const url = URL.createObjectURL(response.blob);
   const anchor = document.createElement('a'); anchor.href = url;
-  anchor.download = format === 'original' ? String(row.payload.fileName || row.payload.title) : `${row.payload.title}.${format}`;
+  const presentation = row.payload.presentation as { title?: unknown } | undefined;
+  const title = format === 'pptx' && typeof presentation?.title === 'string' ? presentation.title : row.payload.title;
+  anchor.download = format === 'original' ? String(row.payload.fileName || row.payload.title) : `${title}.${format}`;
   anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -5,6 +5,7 @@ import type { FieldCipher } from '../../shared/field-encryption/index.js';
 import type { ChangelogFactory } from '../../shared/changelog/index.js';
 import type { Logger } from '../../shared/logger/index.js';
 import type { ModerationAdapter } from '../../shared/platform-services/index.js';
+import type { FeedbackSelection } from './feedback-scope.js';
 
 export type FeedbackStatus = 'draft' | 'reviewed' | 'sent' | 'archived';
 
@@ -32,7 +33,7 @@ export interface FeedbackSnapshotData {
   windowStart: string | null;
   windowEnd: string | null;
   assembledAt: string;
-  evidence: FeedbackEvidenceSnapshotInput[];
+  evidence: Array<Omit<FeedbackEvidenceSnapshotInput, 'type'> & { type: EvidenceType | 'teacher_observation' }>;
 }
 
 export interface CreateFeedbackServiceOptions {
@@ -104,14 +105,13 @@ export interface FeedbackDraftGeneration {
   windowStart: string;
   windowEnd: string;
   rationale: string;
+  teacherObservation?: string;
 }
 
 export interface FeedbackDraftContextExecutor {
-  execute(input: {
+  execute(input: FeedbackSelection & {
     teacherId: string;
     studentId: string;
-    lessonIds?: string[];
-    recordIds?: string[];
   }): Promise<Result<{
     studentId: string;
     lessonIds?: string[];
@@ -122,11 +122,9 @@ export interface FeedbackDraftContextExecutor {
 }
 
 export interface FeedbackDraftGeneratorExecutor {
-  execute(input: {
+  execute(input: FeedbackSelection & {
     teacherId: string;
     studentId: string;
-    lessonIds?: string[];
-    recordIds?: string[];
     tone?: 'formal' | 'warm' | 'concise';
     classSize?: '1v1' | 'small' | 'large';
     parentType?: 'normal' | 'scores' | 'sensitive';
@@ -167,14 +165,12 @@ export interface FeedbackDraftTaskData {
   updatedAt: Date;
 }
 
-export interface CreateFeedbackDraftTaskInput {
+export interface CreateFeedbackDraftTaskInput extends FeedbackSelection {
   teacherId: string;
   clientRequestId: string;
   /** New teacher UI saves on completion; omitted for legacy two-stage tasks. */
   autoSave?: boolean;
   studentId: string;
-  lessonIds?: string[];
-  recordIds?: string[];
   tone?: 'formal' | 'warm' | 'concise';
   classSize?: '1v1' | 'small' | 'large';
   parentType?: 'normal' | 'scores' | 'sensitive';

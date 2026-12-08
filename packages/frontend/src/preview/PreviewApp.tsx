@@ -48,7 +48,7 @@ export type FeedbackSnapshot = {
   windowStart: string | null;
   windowEnd: string | null;
   assembledAt: string;
-  evidence: FeedbackEvidenceItem[];
+  evidence: Array<Omit<FeedbackEvidenceItem, 'type' | 'id'> & { id?: string; type: FeedbackEvidenceItem['type'] | 'teacher_observation' }>;
 };
 export type PreviewActions = {
   connected?: boolean;

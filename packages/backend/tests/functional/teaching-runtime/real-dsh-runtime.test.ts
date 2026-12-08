@@ -8,6 +8,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRealDshTeachingRuntime, DSH_PINNED_COMMIT, safeToolDefinitions } from '../../../src/app/teaching-runtime/real-dsh-runtime.js';
 import type { DshBudgetService } from '../../../src/app/teaching-runtime/dsh-budget-bridge.js';
+import { AiBudgetError } from '../../../src/features/provider-usage/ai-budget-policy.js';
 import type { DshHostRunRequest } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 import { DSH_HOST_FRAME_MAX_BYTES, DSH_HOST_REQUEST_CHUNK_BYTES } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 
@@ -183,6 +184,20 @@ describe('DSH failure usage follows durable budget state', () => {
     const rejected = g.driver.run(g.input); await g.requestSent(); g.send('budget_reserve');
     expect(await rejected).toMatchObject({ ok: false, error: { field: 'DSH_BUDGET_UNAVAILABLE' } });
     expect(g.onUsage).not.toHaveBeenCalled();
+  });
+  it('stops the host without acknowledging an exhausted execution and preserves settled usage', async () => {
+    const f = await usageFixture();
+    const running = f.driver.run(f.input);
+    await f.requestSent();
+    f.send('budget_reserve'); await f.budgetAcknowledged(1);
+    f.send('budget_settle', { promptTokens: 10, completionTokens: 2 }); await f.budgetAcknowledged(2);
+    f.reserve.mockRejectedValueOnce(new AiBudgetError('execution_limit', '本次执行已达到模型调用上限'));
+    f.send('budget_reserve', undefined, 2);
+    await expect(running).resolves.toMatchObject({ ok: false, error: { field: 'DSH_EXECUTION_LIMIT', retryable: false } });
+    expect(f.writes.filter(frame => frame.type === 'budget_result')).toHaveLength(2);
+    expect(f.child.kill).toHaveBeenCalled();
+    expect(f.onUsage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'failed',
+      cost: expect.objectContaining({ modelCalls: 1, inputTokens: 10, outputTokens: 2, usageStatus: 'reported' }) }));
   });
   it('records unknown after a committed reserve loses its host without settlement', async () => {
     const f = await usageFixture(); const running = f.driver.run(f.input);

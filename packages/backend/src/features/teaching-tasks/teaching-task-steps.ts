@@ -6,6 +6,13 @@ import { parseSourceRefs } from './teaching-task-sources.js';
 import { json, safeResult, validRefs, validError, type createTaskContext } from './teaching-task-context.js';
 import type { TeachingTaskService } from './types.js';
 
+function toolNameFromStep(executionId: string, stepKey: string): string | undefined {
+  const prefix = `query:${executionId}:`;
+  if (!stepKey.startsWith(prefix)) return undefined;
+  const [name] = stepKey.slice(prefix.length).split(':', 1);
+  return name && /^[a-z][a-z\d.]*$/iu.test(name) ? name : undefined;
+}
+
 export function createQueryStepMethods(context: ReturnType<typeof createTaskContext>):
   Pick<TeachingTaskService, 'prepareStep' | 'completeStep' | 'failStep'> {
   const { getClient, cipher, writable, now, event, authorized, sourceRefsCurrent, invalidateContext } = context;
@@ -29,6 +36,13 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
         if (!task) return null;
         const clock = await now(tx);
         if (!clock.ok) return null;
+        const started = async <T extends { id: string; attemptCount: number }>(step: T) => {
+          const toolName = toolNameFromStep(input.executionId, input.stepKey);
+          if (toolName) await event(tx, task.conversationId, input.teacherId, task.id, input.executionId,
+            'step_started', `step:${step.id}:running:${step.attemptCount}`, 'tool', '正在处理',
+            { stepId: step.id, toolName }, clock.value);
+          return step;
+        };
         const inputRefs = input.sourceRefs ?? [];
         if (!(await sourceRefsCurrent(tx, input.teacherId, inputRefs))) return null;
         const execution = await tx.agentExecution.findFirst({
@@ -69,7 +83,7 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
           )
             return existing;
           if (["uncertain", "invalidated", "waiting_confirmation"].includes(existing.status)) return null;
-          return tx.stepReceipt.update({
+          return started(await tx.stepReceipt.update({
             where: { id: existing.id },
             data: {
               status: "running",
@@ -78,9 +92,9 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
               error: Prisma.DbNull,
               updatedAtTs: clock.value,
             },
-          });
+          }));
         }
-        return tx.stepReceipt.create({
+        return started(await tx.stepReceipt.create({
           data: {
             teacherId: input.teacherId,
             taskId: task.id,
@@ -95,7 +109,7 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
             createdAtTs: clock.value,
             updatedAtTs: clock.value,
           },
-        });
+        }));
       });
       if (!step) return err(versionConflict());
       return ok(stepDto(step, cipher));
@@ -158,6 +172,7 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
           },
         });
         const result = input.result as Record<string, unknown> | null;
+        const toolName = toolNameFromStep(input.executionId, input.stepKey);
         const autoSaved = result?.executionSource === 'agent-autosave' && result.saved === true ? result : null;
         const proposal = !autoSaved && result && typeof result.pendingActionId === 'string' && typeof result.toolCallId === 'string'
           ? await tx.pendingAction.findFirst({ where: { id: result.pendingActionId, toolCallId: result.toolCallId,
@@ -177,7 +192,7 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
           "tool",
           autoSaved ? String(autoSaved.summary) : proposal ? '已准备操作，请核对后确认' : savedStudent ? `学生 ${savedStudent.name} 已保存`
             : savedFeedback ? '家长反馈草稿已保存，待教师核对' : '查询步骤已完成',
-          { stepId: row.id, ...(autoSaved ? { toolName: autoSaved.toolName, autoSaved } : {}), ...(proposal ? { toolCallId: proposal.toolCallId } : {}),
+          { stepId: row.id, ...(toolName ? { toolName } : {}), ...(autoSaved ? { autoSaved } : {}), ...(proposal ? { toolCallId: proposal.toolCallId } : {}),
             ...(savedStudent ? { toolName: 'students.create', savedStudent } : {}),
             ...(savedFeedback ? { toolName: 'feedback.draft.create', savedFeedback } : {}) },
           clock.value,
@@ -236,7 +251,7 @@ export function createQueryStepMethods(context: ReturnType<typeof createTaskCont
           `step:${row.id}:${status}:${row.attemptCount}`,
           "error",
           "查询步骤失败",
-          { stepId: row.id, status, stage: 'tool', error: input.error, retryable: input.error.retryable },
+          { stepId: row.id, toolName: toolNameFromStep(input.executionId, input.stepKey), status, stage: 'tool', error: input.error, retryable: input.error.retryable },
           clock.value,
         );
         return updated;

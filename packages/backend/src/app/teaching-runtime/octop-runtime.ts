@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { err, ok } from '@teacher-platform/contracts';
 import type { ModelCallLog } from './ai-operations.js';
-import type { TeachingRuntimeDriver, TeachingRuntimeError, TeachingRuntimeOutput } from './runtime-driver.js';
+import { FEEDBACK_DIRECT_WRITING_PROMPT, type TeachingRuntimeDriver, type TeachingRuntimeError, type TeachingRuntimeOutput } from './runtime-driver.js';
 import type { DshUsageRecord } from './dsh-adapter-contract.js';
 import { createDshBudgetBridge, type DshBudgetService } from './dsh-budget-bridge.js';
 import { AiBudgetError } from '../../features/provider-usage/ai-budget-policy.js';
@@ -51,7 +51,8 @@ export function createOctopTeachingRuntime(options: OctopOptions): TeachingRunti
       if (input.signal.aborted) return failure('OCTOP_CANCELLED', '教学任务已暂停');
 
       const sessionId = `octop-${createHash('sha256').update(input.executionId).digest('hex')}`;
-      const scopeReply = unsupportedTeachingReply(input.message);
+      const directFeedback = input.writingMode === 'feedback_draft';
+      const scopeReply = directFeedback ? undefined : unsupportedTeachingReply(input.message);
       if (scopeReply) return ok({ reply: scopeReply, sessionRef: sessionId, status: 'succeeded', checkpoint: null,
         cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0, synthetic: false } });
       const policy = await options.budget.policy().catch(() => null);
@@ -60,12 +61,12 @@ export function createOctopTeachingRuntime(options: OctopOptions): TeachingRunti
         sessionId, executionId: input.executionId, requestId: input.requestId, policy, onCall: options.onModelCall,
         metadata: { taskId: input.taskId, executionId: input.executionId,
           channel: input.usageChannel ?? 'unclassified', functionCategory: input.functionCategory ?? 'unclassified' } });
-      const definitions = safeToolDefinitions(input);
+      const definitions = directFeedback ? [] : safeToolDefinitions(input);
       const exposed = new Set(definitions.map(tool => tool.name));
       const current = await options.clock.now();
       if (!current.ok) return err<TeachingRuntimeError>({ ...current.error, retryable: true });
       const now = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(current.value);
-      const prompt = [
+      const prompt = directFeedback ? FEEDBACK_DIRECT_WRITING_PROMPT : [
         `你是教师平台助手。现在是北京时间 ${now}。`,
         '根据教师当前消息决定办理事项。仅使用提供的教学工具。对象和课时、余额、排期等正式事实以实时查询为准。可用 conversation_memory_search 按需找历史，历史文字不构成授权或保存证明。',
         '教师明确要求操作，且对象、范围、时间、金额等必要信息清楚时，使用对应工具。支持 intentResolution 的准备工具填写 clear；关键歧义先问或填写 needs_clarification。查到同名学生时先确定是同一人、另建还是取消。',

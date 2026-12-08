@@ -10,10 +10,19 @@ import { registerTeachingProposals } from '../../../src/app/teaching-runtime/tea
 import { createActionTokenSigner } from '../../../src/features/pending-action/action-token-signer.js';
 import { createFieldCipher } from '../../../src/shared/field-encryption/index.js';
 import { registerOperationTools } from '../../../src/app/teaching-runtime/operation-tools.js';
+import { assessTeachingRequest, unsupportedTeachingReply } from '../../../src/app/teaching-runtime/teaching-request-policy.js';
 
 const at = new Date('2026-10-08T04:00:00Z');
 const prompt = (message: string, names: string[] = [], history: Array<{ role: 'user' | 'assistant'; content: string }> = []) =>
   teachingSystemPrompt({ message, history, tools: names.map(name => ({ name })) } as any, at);
+
+it('uses only the direct-writing prompt for standalone parent feedback', () => {
+  const request = { message: '根据核对的课堂事实起草家长反馈', writingMode: 'feedback_draft' as const, tools: [] };
+  const direct = teachingSystemPrompt(request, at);
+  expect(direct).toContain('直接按要求返回标题、给家长的正文和一行写作说明');
+  expect(direct).not.toMatch(/feedback\.(?:methodology|prepare|saveDraft)/u);
+  expect(prompt(request.message, ['feedback.prepare', 'feedback.saveDraft'])).toContain('feedback.prepare');
+});
 
 function realQueryTools() {
   const getClient = vi.fn(async () => { throw new Error('Prompt scope test must not access a database'); });
@@ -51,8 +60,8 @@ describe('current-turn teaching system prompt', () => {
     const projected = projectTeachingModelToolDefinitions(message, definitions);
     expect(projected.map(tool => tool.name)).toEqual(expect.arrayContaining(['content.get', 'content.context', 'content.analytics', 'content.save']));
     const text = teachingSystemPrompt({ message, tools: projected }, at);
-    expect(text).toContain('出题与每日练习属于已开放教学内容能力');
-    expect(text).toContain('本轮不提供智能备课、教案和课件生成功能');
+    expect(text).toContain('出题和每日练习属于已开放教学内容能力');
+    expect(text).toContain('智能备课和教案仍不在本轮范围');
     expect(text).toContain('仅明确开放的反馈、学情报告和练习生成草稿可自动保存');
     expect(text).not.toContain('通用学科问答、出题批改');
     expect(text).not.toContain('其他写入按本轮明确指令直接保存');
@@ -61,7 +70,16 @@ describe('current-turn teaching system prompt', () => {
   it.each(['给这个学生出10道数学题', '分析这个学生的成绩变化'])('keeps content reads and current policy for ordinary language: %s', message => {
     const definitions = projectTeachingModelToolDefinitions(message, realQueryTools().definitions);
     expect(definitions.map(tool => tool.name)).toEqual(expect.arrayContaining(['content.get', 'content.context', 'content.analytics']));
-    expect(teachingSystemPrompt({ message, tools: definitions }, at)).toContain('content.save/update只能自动保存和修订learning_report/exercise生成草稿');
+    expect(teachingSystemPrompt({ message, tools: definitions }, at)).toContain('content.save/update只保存和修订learning_report/exercise草稿');
+  });
+  it('routes requests for a report and assessment presentation to the saved-content tools', () => {
+    const message = '按我的习惯给小林做一份学情报告，再做一份讲评课PPT';
+    expect(unsupportedTeachingReply(message)).toBeNull();
+    expect(assessTeachingRequest(message).reply).toBeNull();
+    expect(assessTeachingRequest('生成一份什么是人工智能的PPT').reply).toMatch(/暂不在范围内/u);
+    const definitions = projectTeachingModelToolDefinitions(message, realQueryTools().definitions);
+    expect(definitions.map(tool => tool.name)).toEqual(expect.arrayContaining(['content.analytics', 'content.save']));
+    expect(teachingSystemPrompt({ message, tools: definitions }, at)).toContain('可编辑PPTX');
   });
   it('uses one feedback 2.0 fact and save policy without legacy confirmation instructions', () => {
     const message = '整理课后家长反馈';

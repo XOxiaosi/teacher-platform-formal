@@ -11,6 +11,7 @@ import type {
 } from '../../features/teaching-tasks/index.js';
 import type { TeachingTaskRuntimeWorker } from '../teaching-runtime/teaching-task-runtime-worker.js';
 import { toTaskRuntimeAvailability } from '../teaching-runtime/runtime-driver.js';
+import { getToolPresentation } from './tool-presentation.js';
 
 type PlainObject = Record<string, unknown>;
 
@@ -323,10 +324,15 @@ function safeStep(step: StepDTO): StepDTO {
   return { id: step.id, executionId: step.executionId, kind: step.kind, status: step.status, result: step.result, sourceRefs: step.sourceRefs.map((ref) => ({ type: ref.type, id: ref.id, version: ref.version })), confirmation: null, error: step.error };
 }
 
-function safeEvent(event: TaskEventDTO): TaskEventDTO {
+function safeEvent(event: TaskEventDTO) {
+  const label = event.step ? getToolPresentation(event.step.toolName).displayName : null;
   return {
     seq: event.seq, eventKey: event.eventKey, eventKind: event.eventKind,
     executionId: event.executionId, role: event.role, content: event.content, createdAt: event.createdAt,
+    ...(event.step ? { step: {
+      id: event.step.id, status: event.step.status,
+      label: label && label !== event.step.toolName ? label : '处理教学资料',
+    } } : {}),
   };
 }
 

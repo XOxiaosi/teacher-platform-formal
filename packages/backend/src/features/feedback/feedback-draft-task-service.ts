@@ -203,7 +203,9 @@ export function createFeedbackDraftTaskService(options: {
     if (claimed.count !== 1) return dto((await owned(client, teacherId, taskId))!);
     const runVersion = task.version;
     try {
-      const initial = await options.context.execute({ teacherId, studentId: task.studentId, lessonIds: request.lessonIds, recordIds: request.recordIds });
+      const scope = { ...(request.period !== undefined ? { period: request.period } : {}),
+        ...(request.teacherObservation !== undefined ? { teacherObservation: request.teacherObservation } : {}) };
+      const initial = await options.context.execute({ teacherId, studentId: task.studentId, lessonIds: request.lessonIds, recordIds: request.recordIds, ...scope });
       if (!initial.ok) return await finishFailure(client, task, runVersion, attempt.id, initial.error);
       const frozen: StoredRequest = { ...request, initialEvidence: initial.value.evidence, windowStart: initial.value.windowStart, windowEnd: initial.value.windowEnd };
       const recordEvidence = initial.value.evidence.filter(item => item.type === 'record' || item.type === 'assessment');
@@ -224,13 +226,14 @@ export function createFeedbackDraftTaskService(options: {
       if (freezeResult === 'clock_unavailable') return await finishFailure(client, task, runVersion, attempt.id, internalError('数据库可信时间不可用'));
       if (freezeResult === 'evidence_changed') return await finishEvidenceChanged(client, task, runVersion, attempt.id);
       if (freezeResult === 'lost') return dto((await owned(client, teacherId, task.id))!);
+      const recordIds = request.recordIds ?? initial.value.evidence.map(item => item.id);
       const evidenceSelection = request.lessonIds !== undefined
         ? { lessonIds: request.lessonIds }
-        : { recordIds: request.recordIds ?? initial.value.evidence.map(item => item.id) };
+        : recordIds.length ? { recordIds } : {};
       const firstAttempt = task.attemptCount > 1
         ? await client.feedbackDraftAttempt.findFirst({ where: { taskId: task.id }, orderBy: { createdAtTs: 'asc' }, select: { id: true } })
         : attempt;
-      const generated = await options.generator.execute({ teacherId, studentId: task.studentId, ...evidenceSelection,
+      const generated = await options.generator.execute({ teacherId, studentId: task.studentId, ...evidenceSelection, ...scope,
         tone: request.tone, classSize: request.classSize, parentType: request.parentType, focus: request.focus, observationNotes: request.observationNotes,
         runtime: { taskId: task.id, executionId: firstAttempt?.id ?? attempt.id, contextEpoch: 0,
           ...(task.attemptCount > 1 ? { resume: true } : {}) } });
@@ -244,7 +247,8 @@ export function createFeedbackDraftTaskService(options: {
       }
       const draft = { title: request.title?.trim() || generated.value.title, content: request.content?.trim() || generated.value.content };
       const generation: FeedbackDraftGeneration = { lessonIds: generated.value.lessonIds, evidence: generated.value.evidence,
-        windowStart: generated.value.windowStart, windowEnd: generated.value.windowEnd, rationale: generated.value.rationale };
+        windowStart: initial.value.windowStart, windowEnd: initial.value.windowEnd, rationale: generated.value.rationale,
+        ...(request.teacherObservation?.trim() ? { teacherObservation: request.teacherObservation } : {}) };
       const endedAt = await databaseNow(client);
       if (!endedAt) return await finishFailure(client, task, runVersion, attempt.id, internalError('数据库可信时间不可用'));
       const finalized = await finalizeAttemptAndTask(client, task, runVersion, attempt.id,

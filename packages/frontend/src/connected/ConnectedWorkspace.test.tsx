@@ -166,7 +166,7 @@ describe('connected workspace server-backed writes', () => {
     await screen.findByRole('heading', { name: '家长反馈' });
     fireEvent.click(screen.getByRole('button', { name: '新建反馈' }));
     fireEvent.change(screen.getByLabelText('选择学生'), { target: { value: 's1' } });
-    fireEvent.click(screen.getByRole('button', { name: '根据教学记录生成反馈' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
     await screen.findByDisplayValue('小雨主动验算，下一次继续保持。');
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
     await waitFor(() => expect(mock.createFeedback).toHaveBeenCalledWith('teacher-a', expect.objectContaining({

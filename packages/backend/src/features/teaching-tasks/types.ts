@@ -31,8 +31,9 @@ export interface StepDTO {
   error: TaskError | null;
 }
 export interface TaskEventDTO {
-  seq: number; eventKey: string; eventKind: 'message_received' | 'task_state' | 'step_result' | 'task_error' | 'assistant_message';
+  seq: number; eventKey: string; eventKind: 'message_received' | 'task_state' | 'step_started' | 'step_result' | 'task_error' | 'assistant_message';
   executionId: string | null; role: 'user' | 'assistant' | 'tool' | 'error'; content: string; createdAt: string;
+  step?: { id: string; toolName: string; status: 'running' | 'succeeded' | 'failed' };
 }
 export interface TaskDetailDTO { task: TaskDTO; executions: Array<{ id: string; status: string; clientRequestId: string; createdAt: string }>; steps: StepDTO[]; }
 

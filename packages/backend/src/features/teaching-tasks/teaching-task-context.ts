@@ -137,6 +137,7 @@ export function createTaskContext(
     eventKind:
       | "message_received"
       | "task_state"
+      | "step_started"
       | "step_result"
       | "task_error"
       | "assistant_message",

@@ -123,6 +123,53 @@ describe('持久AI额度与费用预占', () => {
     expect(await service.snapshot(id)).toMatchObject({ heldTokens: 40, heldCostMicroCny: 40, unresolvedCalls: 0 });
     host.close();
   });
+  it('DSH 执行最多发出八次模型请求，重建与并发恢复共用持久计数', async () => {
+    const configured = await service.configure({ ...policy, maxInputTokens: 10_000, maxOutputTokens: 800,
+      teacherDailyTokens: 100_000, platformDailyTokens: 200_000,
+      teacherDailyCostMicroCny: 100_000, platformDailyCostMicroCny: 200_000 }, 0, actor);
+    const id = await teacher();
+    const anotherTeacherId = await teacher();
+    const bounds = { model: configured.model, version: configured.version, maxInputTokens: configured.maxInputTokens, maxOutputTokens: configured.maxOutputTokens };
+    const failures: unknown[] = [];
+    const provider = vi.fn(async function* () {
+      if (provider.mock.calls.length > 1) yield { type: 'usage', usage: { inputTokens: 20, outputTokens: 10, totalTokens: 30 } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    });
+    const open = (teacherId: string, executionId: string, budgetService = service) => {
+      const call: DshHostRunRequest = { sessionId: 'synthetic-session', executionId, sessionRoot: '/synthetic', resume: true,
+        message: '查询', model: policy.model, tools: [], history: [], budget: bounds };
+      const parent = createDshBudgetBridge({ service: budgetService, teacherId, sessionId: call.sessionId, executionId,
+        policy: bounds, limitExecutionAttempts: true });
+      const host = createHostBudgetBridge(call, frame => {
+        void parent.handle({ ...frame }).then(result => host.receive(result), error => { failures.push(error); host.fail(); });
+      });
+      const send = budgetedStream(bounds, host, value => value);
+      return { close: () => host.close(), async run() {
+        const stream = send({ provider: 'deepseek-official', model: policy.model, maxTokens: 800,
+          messages: [{ role: 'user', content: [{ type: 'text', text: '查询' }] }] }, provider);
+        for await (const chunk of stream) expect(chunk).toBeDefined();
+      } };
+    };
+    const executionId = 'same-execution';
+    const first = open(id, executionId);
+    const resumed = [open(id, executionId), open(id, executionId, anotherProcess)];
+    const independent = [open(anotherTeacherId, executionId), open(id, 'new-execution')];
+    try {
+      for (let i = 0; i < 7; i += 1) await first.run();
+      first.close();
+      const outcomes = await Promise.allSettled(resumed.map(host => host.run()));
+      expect(outcomes.filter(outcome => outcome.status === 'fulfilled')).toHaveLength(1);
+      expect(outcomes.find(outcome => outcome.status === 'rejected')).toMatchObject({ reason: { message: 'DSH_BUDGET_UNAVAILABLE' } });
+      expect(failures).toEqual([expect.objectContaining({ reason: 'execution_limit' })]);
+      expect(provider).toHaveBeenCalledTimes(8);
+      expect(await prisma.aiBudgetReservation.count({ where: { teacherId: id, executionId, state: 'unknown' } })).toBe(1);
+      expect(await prisma.aiBudgetReservation.count({ where: { teacherId: id, executionId } })).toBe(8);
+      await Promise.all(independent.map(host => host.run()));
+      expect(provider).toHaveBeenCalledTimes(10);
+    } finally {
+      [first, ...resumed, ...independent].forEach(host => host.close());
+    }
+  });
   it('未知消耗在服务重建后保留全额；完整结算幂等，冲突与跨教师结算拒绝', async () => {
     await service.configure(policy, 0, actor);
     const a = await teacher(); const b = await teacher(); const row = await reserve(a);

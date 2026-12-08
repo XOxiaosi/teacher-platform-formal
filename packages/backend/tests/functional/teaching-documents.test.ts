@@ -3,7 +3,7 @@ import PDFDocument from 'pdfkit';
 import { strToU8, zipSync, unzipSync } from 'fflate';
 import sharp from 'sharp';
 import { createCanvas } from '@napi-rs/canvas';
-import { DOCUMENT_LIMITS, exportTeachingDocument, parseTeachingDocument, TeachingDocumentError } from '../../src/features/teaching-documents/index.js';
+import { DOCUMENT_LIMITS, exportTeachingDocument, exportTeachingPresentation, parseTeachingDocument, TeachingDocumentError } from '../../src/features/teaching-documents/index.js';
 
 async function pdfFixture(lines: string[], options: PDFKit.PDFDocumentOptions = {}): Promise<Buffer> {
   const doc = new PDFDocument({ autoFirstPage: false, ...options });
@@ -194,3 +194,15 @@ describe('teaching document exports', () => {
     await expect(exportTeachingDocument(input, 'pptx' as 'pdf')).rejects.toMatchObject({ code: 'unsupported_format' });
   });
 });
+  it('exports a saved presentation outline as editable slides without exporting the report body', async () => {
+    const outline = { title: '电学讲评', slides: [{ title: '测量与估算', bullets: ['确认电压表的量程', '区分读数和测量误差'] }] };
+    const exported = await exportTeachingPresentation(outline);
+    expect(exported.filename).toBe('电学讲评.pptx');
+    const parsed = await parseTeachingDocument(exported.buffer, exported.filename, exported.mimeType);
+    expect(parsed.sections).toHaveLength(2);
+    expect(parsed.text).toContain('确认电压表的量程');
+    const xml = new TextDecoder().decode(unzipSync(exported.buffer)['ppt/slides/slide2.xml']);
+    expect(xml).toContain('<a:t>确认电压表的量程</a:t>');
+    expect(xml).not.toContain('<p:pic>');
+    await expect(exportTeachingPresentation({ ...outline, slides: [{ title: '讲评', bullets: [' '] }] })).rejects.toMatchObject({ code: 'export_failed' });
+  });

@@ -4,6 +4,7 @@ import { AiBudgetError, budgetCost, chinaBudgetDay, validateBudgetPolicy, type A
 type Tx = Prisma.TransactionClient;
 const ID = 'platform';
 const UNRESOLVED_STATES = ['reserved', 'unknown', 'overrun'];
+const EXECUTION_ATTEMPT_LIMIT = 8;
 export interface AiBudgetReservationMetadata {
   taskId?: string;
   executionId?: string;
@@ -66,9 +67,11 @@ export function createAiBudgetService(prisma: Pick<PrismaClient, 'aiBudgetSettin
         return result;
       });
     },
-    async reserve(input: { id: string; teacherId: string; model: string; settingsVersion: number; metadata?: AiBudgetReservationMetadata }) {
+    async reserve(input: { id: string; teacherId: string; model: string; settingsVersion: number;
+      metadata?: AiBudgetReservationMetadata; limitExecutionAttempts?: true }) {
       if (!/^[a-zA-Z0-9:_-]{1,160}$/.test(input.id)) throw new AiBudgetError('invalid', '调用编号无效');
       const metadata = validateMetadata(input.metadata);
+      if (input.limitExecutionAttempts && !metadata.executionId) throw new AiBudgetError('invalid', '模型调用缺少本次执行编号');
       return prisma.$transaction(async tx => {
         await lock(tx);
         if (await tx.aiBudgetReservation.findUnique({ where: { id: input.id } })) throw new AiBudgetError('duplicate', '该调用已登记，请核对原执行结果');
@@ -77,6 +80,12 @@ export function createAiBudgetService(prisma: Pick<PrismaClient, 'aiBudgetSettin
         const policy = await tx.aiBudgetSettings.findUnique({ where: { id: ID } });
         if (!policy) throw new AiBudgetError('unconfigured', '教学 AI 额度尚未配置，已保存资料仍可使用');
         if (policy.model !== input.model || policy.version !== input.settingsVersion) throw new AiBudgetError('changed', '教学 AI 配置已更新，请重新发起任务');
+        if (input.limitExecutionAttempts && await tx.aiBudgetReservation.count({
+          where: { teacherId: input.teacherId, executionId: metadata.executionId },
+          take: EXECUTION_ATTEMPT_LIMIT,
+        }) >= EXECUTION_ATTEMPT_LIMIT) {
+          throw new AiBudgetError('execution_limit', `本次执行已达到 ${EXECUTION_ATTEMPT_LIMIT} 次模型调用上限。已保存的成果可继续使用。`);
+        }
         const clock = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
         const dayKey = chinaBudgetDay(clock[0].now).day;
         const teacherHeld = await held(tx, dayKey, input.teacherId);

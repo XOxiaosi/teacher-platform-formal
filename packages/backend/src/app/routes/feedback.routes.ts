@@ -9,6 +9,7 @@ import type {
   FeedbackFocus,
 } from '../use-cases/generate-feedback-draft/types.js';
 import type { CreateFeedbackInput, FeedbackStatus } from '../../features/feedback/types.js';
+import { parseFeedbackPeriod, type FeedbackSelection } from '../../features/feedback/feedback-scope.js';
 import {
   getTeacherId,
   sendResult,
@@ -249,14 +250,21 @@ function parseCreateFeedbackBody(body: unknown): Result<
   };
 }
 
-function parseDraftTaskBody(body: unknown, requireRequestId: boolean): Result<{
-  clientRequestId: string; studentId: string; lessonIds?: string[]; recordIds?: string[]; autoSave?: boolean;
+function parseDraftTaskBody(body: unknown, requireRequestId: boolean): Result<FeedbackSelection & {
+  clientRequestId: string; studentId: string; autoSave?: boolean;
   tone?: FeedbackDraftTone; classSize?: FeedbackClassSize; parentType?: FeedbackParentType; focus?: FeedbackFocus; title?: string; content?: string;
   observationNotes?: string;
 }, CommonError> {
   const parsed = parseBody(body, { requireLessonIds: true }); if (!parsed.ok) return parsed;
   const record = isPlainObject(body) ? body : {};
   const clientRequestId = record.clientRequestId;
+  const period = parseFeedbackPeriod(record.period);
+  if (record.period !== undefined && (!period || parsed.value.lessonIds || parsed.value.recordIds || record.teacherObservation !== undefined)) {
+    return { ok: false, error: validationError('请提供有效的阶段起止日期，或留空使用最近 30 天', 'period') };
+  }
+  if (record.teacherObservation !== undefined && (typeof record.teacherObservation !== 'string' || record.teacherObservation.trim().length > 1000)) {
+    return { ok: false, error: validationError('课堂观察须为不超过 1000 字的文本', 'teacherObservation') };
+  }
   if (record.observationNotes !== undefined && (typeof record.observationNotes !== 'string' || record.observationNotes.length > 1000)) return { ok: false, error: validationError('观察方向须为不超过1000字的文本', 'observationNotes') };
   if (record.autoSave !== undefined && typeof record.autoSave !== 'boolean') {
     return { ok: false, error: validationError('autoSave 必须是布尔值', 'autoSave') };
@@ -269,6 +277,8 @@ function parseDraftTaskBody(body: unknown, requireRequestId: boolean): Result<{
   }
   return { ok: true, value: { ...parsed.value, clientRequestId: typeof clientRequestId === 'string' ? clientRequestId.trim() : '',
     ...(typeof record.autoSave === 'boolean' ? { autoSave: record.autoSave } : {}),
+    ...(period ? { period } : {}),
+    ...(typeof record.teacherObservation === 'string' ? { teacherObservation: record.teacherObservation.trim() } : {}),
     title: typeof record.title === 'string' ? record.title : undefined, content: typeof record.content === 'string' ? record.content : undefined,
     observationNotes: typeof record.observationNotes === 'string' ? record.observationNotes : undefined } };
 }

@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import type { CommonError, Result } from '@teacher-platform/contracts';
 import type { FieldCipher } from '../../../shared/field-encryption/index.js';
+import type { FeedbackSelection } from '../../../features/feedback/feedback-scope.js';
 
 export type FeedbackEvidenceType = 'assessment' | 'record' | 'lesson';
 
@@ -21,12 +22,9 @@ export interface FeedbackEvidenceItem {
   followUps?: string[] | null;
 }
 
-export interface AssembleParentFeedbackContextInput {
+export interface AssembleParentFeedbackContextInput extends FeedbackSelection {
   teacherId: string;
   studentId: string;
-  lessonIds?: string[];
-  /** Restrict evidence to the exact confirmed records that started this feedback draft. */
-  recordIds?: string[];
 }
 
 export interface AssembleParentFeedbackContextResult {

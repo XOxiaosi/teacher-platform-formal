@@ -1,6 +1,8 @@
 import type { CommonError, Result } from '@teacher-platform/contracts';
 import type { TeachingQueryTools } from './teaching-query-tools.js';
 
+export const FEEDBACK_DIRECT_WRITING_PROMPT = '你是家长反馈起草助手。平台已准备好本次事实和写作要求。直接按要求返回标题、给家长的正文和一行写作说明。仅依据给定材料润色；略过没有依据的项目。不要查询、调用工具或处理保存，不要输出工具协议、XML 标记或内部过程。';
+
 export interface TeachingRuntimeInput {
   teacherId: string;
   taskId: string;
@@ -11,6 +13,8 @@ export interface TeachingRuntimeInput {
   /** Trusted platform classifications; no user content is stored in the budget ledger. */
   usageChannel?: string;
   functionCategory?: string;
+  /** Trusted standalone generation. The platform assembles facts and persists the draft. */
+  writingMode?: 'feedback_draft';
   teacherPreferences?: { background: string; expression: string; revision: number };
   sessionRef: string | null;
   contextEpoch: number;

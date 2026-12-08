@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { createHash } from 'node:crypto';
 import { validationError } from '@teacher-platform/contracts';
 import type { TeachingContentService } from '../../features/teaching-content/index.js';
-import { parseTeachingDocument, exportTeachingDocument, TeachingDocumentError } from '../../features/teaching-documents/index.js';
+import { parseTeachingDocument, exportTeachingDocument, exportTeachingPresentation, TeachingDocumentError } from '../../features/teaching-documents/index.js';
 import { getTeacherId, sendResult, sendTeacherError } from './api-helpers.js';
 
 const MAX_UPLOAD = 20 * 1024 * 1024;
@@ -54,13 +54,16 @@ export function createTeachingDocumentIoRouter(service: TeachingContentService):
         res.send(Buffer.from(original.value.base64, 'base64')); return;
       }
       const format = req.query.format;
-      if (format !== 'md' && format !== 'docx' && format !== 'pdf') { sendTeacherError(res, validationError('请选择Markdown、Word或PDF')); return; }
-      const result = await service.get({ teacherId: teacher.value, id, version: req.query.version === undefined ? undefined : Number(req.query.version) });
+      if (format !== 'md' && format !== 'docx' && format !== 'pdf' && format !== 'pptx') { sendTeacherError(res, validationError('请选择Markdown、Word、PDF或PPTX')); return; }
+      const result = await service.get({ teacherId: teacher.value, id, version: req.query.version === undefined ? undefined : Number(req.query.version),
+        ...(format === 'pptx' ? { includeDeleted: false } : {}) });
       if (!result.ok) { sendTeacherError(res, result.error); return; }
       const document = result.value;
       const markdown = String(document.payload.markdown || document.payload.extractedText || '');
-      if (!markdown.trim()) { sendTeacherError(res, validationError('该资料没有可导出的正文，请下载原件或先补充正文')); return; }
-      const output = await exportTeachingDocument({ title: document.payload.title, markdown }, format);
+      if (format === 'pptx' && (document.kind !== 'learning_report' || document.deletedAt)) { sendTeacherError(res, validationError('该成果没有可下载的课件')); return; }
+      if (format !== 'pptx' && !markdown.trim()) { sendTeacherError(res, validationError('该资料没有可导出的正文，请下载原件或先补充正文')); return; }
+      const output = format === 'pptx' ? await exportTeachingPresentation(document.payload.presentation)
+        : await exportTeachingDocument({ title: document.payload.title, markdown }, format);
       res.set({ 'Content-Type': output.mimeType, 'Content-Disposition': attachment(output.filename),
         'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
         ...(output.warnings.length ? { 'X-Export-Notice': encodeURIComponent(output.warnings.join('；')) } : {}) });

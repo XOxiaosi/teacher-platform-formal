@@ -14,7 +14,6 @@ import { toFeedbackStatus, toParentFeedbackData } from './feedback-record.js';
 import type {
   CreateFeedbackServiceOptions,
   EvidenceType,
-  FeedbackEvidenceSnapshotInput,
   FeedbackService,
   FeedbackSnapshotData,
   FeedbackStatus,
@@ -278,11 +277,11 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): Fe
           orderBy: { sortOrder: 'asc' },
         });
 
-          const evidence: FeedbackEvidenceSnapshotInput[] = evidenceRecords.map((rec) => ({
+          const evidence: FeedbackSnapshotData['evidence'] = evidenceRecords.map((rec) => ({
             id: rec.recordId ?? undefined,
           sourceVersion: rec.sourceVersion ?? undefined,
           originalDeleted: rec.originalDeletedAtSave ?? undefined,
-            type: rec.type as EvidenceType,
+            type: rec.type as EvidenceType | 'teacher_observation',
           occurredAt: rec.occurredAtTs.toISOString(),
           category: rec.category,
           // P8 phase-3 批5：summary/parentConcerns/followUps 解密（双读：明文旧行直通）

@@ -1,5 +1,9 @@
 # 教师 AI 工作平台项目索引
 
+## A32 教师助手产物与学情反馈
+
+需求见 [PRODUCT A32](../PRODUCT.md#a32教师助手产物与学情反馈2026-12-09)。助手进度使用教学任务的实际步骤事件，产物来自会话保存回执，入口在 `connected/assistant/AssistantProgress.tsx` 和 `AssistantArtifacts.tsx`。编辑课件大纲随学情报告版本保存，由 `features/teaching-documents/export-pptx.ts` 导出。`preview/FeedbackObservations.tsx` 与 `features/feedback/` 承担教师勾选、补充、生成与回读。DSH 单次请求上限在原预算预占事务中校验。实际验证见项目日志 A32。
+
 ## OCTOP-20261203 本机助手内核
 
 本机启动在 `scripts/start-octop-local.ps1`。后端 `app/composition/teaching-runtime-config.ts` 依据本地显式配置选择 Octop，`app/teaching-runtime/octop-runtime.ts` 和 `scripts/octop-teaching-host.py` 对接 Octop Harness。教师平台任务运行器继续绑定教师、工具权限和保存回执，已有加密历史仍通过 `conversation.memory.search` 查阅。项目入口、实际验证和正式发布状态见 README 和 PROJECT_LOG。

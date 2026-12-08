@@ -18,7 +18,7 @@ export interface TeachingRequestPolicy {
   /** Exact user-authored students and domains, bound by the server to one draft. */
   intakeAuthorization?: Pick<CompositeStudentIntakePolicy, 'students' | 'writes'>;
 }
-const SCOPE_REPLY = '目前我可以帮助管理学生、课程、课时、缴费记录、家长反馈和待办。课件或讲稿生成、通用学科问答、投资建议及通用编程暂不在范围内。本次没有修改教学资料，也没有继续之前的任务。';
+const SCOPE_REPLY = '目前我可以帮助管理学生、课程、课时、缴费记录、家长反馈和待办，也能根据已有学情生成讲评课件。通用课件或讲稿、通用学科问答、投资建议及通用编程暂不在范围内。本次没有修改教学资料，也没有继续之前的任务。';
 const FOLLOW_UP = /^(?:继续|好的?|对的?|可以|确认|就这样|按这个|还是|改成|改为|补充|时间是|地点是|名单是|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|\d{1,4}[-/:年月])|(?:还是那个孩子)$/u;
 const RECORD_REQUEST = /^(?:请|帮我|麻烦)?(?:记一条|记个|记录|添加备忘|新增备忘|提醒我|帮我记|记下|设置提醒)/u;
 const READ_REQUEST = /^(?:请|帮我|麻烦|可以帮我)?(?:先|只|仅)?(?:查|看看|看一下|核对|告诉我|解释)|多少|几次|几节|是什么|有没有|是否|为什么|怎么|如何|(?:余额|课表|记录|资料)(?:呢|[？?])$|(?:这(?:节|堂)课|(?:现有|已排|原定)?课程|排课|日程).{0,24}(?:上完|完课|完成|结束)(?:了)?(?:吗|么|没有)[？?]?$/u;
@@ -111,7 +111,9 @@ function discoverProposals(active: string): string[] {
 function unsupported(message: string): boolean {
   if (RECORD_REQUEST.test(message)) return false;
   message = message.split(/[，。；;\n]/u).filter(clause => !/不要|不用|无需|别|停止|不再/u.test(clause)).join('\n');
-  return /(?:写|生成|制作|做一[份个套]|出一[份套]|设计).{0,24}(?:ppt|课件|讲稿|教案|试卷|习题|练习题)|(?:推荐|分析|买|预测|投资).{0,16}(?:股票|基金|比特币)|(?:写|生成|调试).{0,20}(?:python|代码|程序)|(?:create|write|generate).{0,24}(?:ppt|lesson plan|code)/iu.test(message);
+  const presentation = /(?:写|生成|制作|做一[份个套]|出一[份套]|设计|create|write|generate).{0,24}(?:ppt|课件)/iu.test(message);
+  const assessmentPresentation = /学情|逐题得分|测评|成绩|讲评(?:课件|课|\s*ppt)|错题讲评/iu.test(message);
+  return presentation && !assessmentPresentation || /(?:写|生成|制作|做一[份个套]|出一[份套]|设计).{0,24}(?:讲稿|教案|试卷|习题|练习题)|(?:推荐|分析|买|预测|投资).{0,16}(?:股票|基金|比特币)|(?:写|生成|调试).{0,20}(?:python|代码|程序)|(?:create|write|generate).{0,24}(?:lesson plan|code)/iu.test(message);
 }
 
 export function unsupportedTeachingReply(message: string): string | null {

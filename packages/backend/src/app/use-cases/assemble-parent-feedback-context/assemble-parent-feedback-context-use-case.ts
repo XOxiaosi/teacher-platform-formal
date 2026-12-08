@@ -2,6 +2,7 @@ import { err, notFound, ok, validationError } from '@teacher-platform/contracts'
 import { createDatabaseTrustedClock } from '../../../shared/trusted-clock/index.js';
 import { createFieldCipherFromEnv, decryptJsonFieldValue } from '../../../shared/field-encryption/index.js';
 import { feedbackRecordInclude, projectFeedbackEvidence, resolveFeedbackEvidence } from '../../../features/feedback/feedback-evidence-resolver.js';
+import { feedbackPeriodWindow, parseFeedbackPeriod } from '../../../features/feedback/feedback-scope.js';
 import type { AssembleParentFeedbackContextUseCase, CreateAssembleParentFeedbackContextUseCaseOptions } from './types.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -24,14 +25,18 @@ export function createAssembleParentFeedbackContextUseCase(
       }
       const clock = await createDatabaseTrustedClock(prisma).now();
       if (!clock.ok) return clock;
-      const windowEnd = clock.value;
-      const lastFeedback = await prisma.parentFeedback.findFirst({
+      const period = parseFeedbackPeriod(input.period);
+      if (input.period && (!period || input.lessonIds)) return err(validationError('阶段反馈的日期范围无效', 'period'));
+      const phaseWindow = period ? feedbackPeriodWindow(period, clock.value) : null;
+      if (phaseWindow && phaseWindow.start > phaseWindow.end) return err(validationError('阶段范围未开始，请核对日期', 'period'));
+      const windowEnd = phaseWindow?.end ?? clock.value;
+      const lastFeedback = phaseWindow ? null : await prisma.parentFeedback.findFirst({
         where: { teacherId, studentId, status: { in: ['sent', 'reviewed'] } },
         orderBy: { sentAtTs: 'desc' }, select: { sentAtTs: true, updatedAtTs: true },
       });
       const lastAt = lastFeedback?.sentAtTs ?? lastFeedback?.updatedAtTs;
       const maxLookback = new Date(windowEnd.getTime() - 90 * MS_PER_DAY);
-      const windowStart = lastAt ? (lastAt > maxLookback ? lastAt : maxLookback) : new Date(windowEnd.getTime() - 30 * MS_PER_DAY);
+      const windowStart = phaseWindow?.start ?? (lastAt ? (lastAt > maxLookback ? lastAt : maxLookback) : new Date(windowEnd.getTime() - 30 * MS_PER_DAY));
       let lessonIds: string[] = [];
       let selectedLessons: Map<string, string | null> | undefined;
       if (input.lessonIds !== undefined) {
@@ -47,7 +52,8 @@ export function createAssembleParentFeedbackContextUseCase(
       const candidates = await prisma.studentRecord.findMany({ where: {
         teacherId, studentId, reviewStatus: 'confirmed', visibility: 'parent_shareable', redactedAtTs: null,
         ...(input.recordIds ? { id: { in: input.recordIds } } : {}),
-        ...(selectedLessons || input.recordIds ? {} : { occurredAtTs: { gte: maxLookback, lte: windowEnd } }),
+        ...(phaseWindow ? { occurredAtTs: { gte: windowStart, lte: windowEnd }, category: { not: 'parent_communication' } }
+          : selectedLessons || input.recordIds ? {} : { occurredAtTs: { gte: maxLookback, lte: windowEnd } }),
       }, orderBy: [{ occurredAtTs: 'desc' }, { id: 'asc' }],
       include: feedbackRecordInclude });
       if (input.recordIds && candidates.length !== input.recordIds.length) return err(notFound('正式记录不存在'));
@@ -57,12 +63,15 @@ export function createAssembleParentFeedbackContextUseCase(
         if (data.lessonId) return selectedLessons.has(data.lessonId)
           && (!data.scheduleId || selectedLessons.get(data.lessonId) === data.scheduleId);
         return !!data.scheduleId && [...selectedLessons.values()].includes(data.scheduleId);
-      }) : [
+      }) : phaseWindow ? [
+        ...candidates.filter(record => record.category === 'assessment').slice(0, 3),
+        ...candidates.filter(record => record.category !== 'assessment').slice(0, 17),
+      ] : [
         ...candidates.filter(record => record.category === 'assessment' && record.occurredAtTs >= windowStart).slice(0, 3),
         ...candidates.filter(record => record.category !== 'assessment'
           && (record.occurredAtTs >= windowStart || ['important', 'critical'].includes(record.importance))).slice(0, 20),
       ];
-      if (!selectedLessons) {
+      if (!selectedLessons && !phaseWindow) {
         const linkedIds = selected.flatMap(record => {
           const data = decryptJsonFieldValue(cipher, record.structuredData) as { lessonId?: string } | null;
           return data?.lessonId ? [data.lessonId] : [];

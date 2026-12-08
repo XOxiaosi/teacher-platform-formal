@@ -11,7 +11,7 @@ export interface AiBudgetPolicyInput {
 }
 export type AiBudgetPolicy = AiBudgetPolicyInput & { version: number };
 export class AiBudgetError extends Error {
-  constructor(readonly reason: 'invalid' | 'unconfigured' | 'changed' | 'teacher_limit' | 'platform_limit' | 'duplicate' | 'unknown' | 'unavailable', message: string) {
+  constructor(readonly reason: 'invalid' | 'unconfigured' | 'changed' | 'teacher_limit' | 'platform_limit' | 'execution_limit' | 'duplicate' | 'unknown' | 'unavailable', message: string) {
     super(message);
   }
 }

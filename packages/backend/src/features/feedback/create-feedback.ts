@@ -235,6 +235,7 @@ export function createFeedbackWriter(options: CreateFeedbackServiceOptions): Fee
           }
 
           let admittedEvidence = validatedEvidence;
+          let teacherObservation: string | undefined;
           let taskToSave: string | undefined;
           if (input.generationTaskId) {
             const generationTask = await tx.feedbackDraftTask.findFirst({ where: { id: input.generationTaskId, teacherId: input.teacherId },
@@ -244,9 +245,10 @@ export function createFeedbackWriter(options: CreateFeedbackServiceOptions): Fee
             if (generationTask.status !== 'succeeded' || !generationTask.generationCiphertext) {
               return { kind: 'error' as const, error: validationError('该反馈草稿任务尚不可保存', 'generationTaskId') };
             }
-            const payload = decryptJsonFieldValue(cipher, generationTask.generationCiphertext) as { evidence?: FeedbackEvidenceSnapshotInput[]; windowStart?: string; windowEnd?: string; lessonIds?: string[] } | null;
+            const payload = decryptJsonFieldValue(cipher, generationTask.generationCiphertext) as { evidence?: FeedbackEvidenceSnapshotInput[]; windowStart?: string; windowEnd?: string; lessonIds?: string[]; teacherObservation?: string } | null;
             if (!payload || !Array.isArray(payload.evidence)) return { kind: 'error' as const, error: internalError('反馈草稿任务依据无效') };
             admittedEvidence = payload.evidence;
+            teacherObservation = payload.teacherObservation;
             windowStartDate = payload.windowStart ? parseRfc3339Instant(payload.windowStart) ?? null : null;
             windowEndDate = payload.windowEnd ? parseRfc3339Instant(payload.windowEnd) ?? null : null;
             effectiveLessonId = payload.lessonIds?.[0];
@@ -314,6 +316,10 @@ export function createFeedbackWriter(options: CreateFeedbackServiceOptions): Fee
                 sortOrder: index,
               })) });
             }
+            if (teacherObservation) await tx.feedbackEvidence.create({ data: {
+              teacherId: input.teacherId, snapshotId: snapshot.id, type: 'teacher_observation', occurredAtTs: now.value,
+              summary: encryptFieldValue(cipher, teacherObservation), sortOrder: admittedEvidence.length,
+            } });
           }
           return { kind: 'created' as const, data: toParentFeedbackData(feedback, cipher) };
         };

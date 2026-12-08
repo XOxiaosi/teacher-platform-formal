@@ -4,6 +4,7 @@ import { createAiOperations } from './ai-operations.js';
 import { avoidUnsupportedDebtSettlement } from './debt-reply-safety.js';
 import { registerOperationTools } from './operation-tools.js';
 import { deferredIntentRegistry } from './deferred-intent.js';
+import { readSavedExecutionSummaries } from './workspace-receipts.js';
 import { workspaceWriteGuard } from './workspace-write-guard.js';
 import { registerTeachingProposals } from './teaching-proposals.js';
 import { correctionArguments, correctionDeductionMatchesMessage } from './source-write-scope.js';
@@ -341,6 +342,11 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         let savedStepSyncFailed = false;
         const finishSavedPartial = async (error: TeachingRuntimeError): Promise<Result<RunValue, CommonError>> => {
           await operations.report({ teacherId: input.teacherId, requestId: userTurn.id, kind: /timeout|超时/iu.test(error.message) ? 'timeout' : 'runtime_failed' }).catch(() => undefined);
+          if (!directResults.size && error.field === 'DSH_EXECUTION_LIMIT') {
+            const previous = await readSavedExecutionSummaries(db, options.cipher, { teacherId: input.teacherId,
+              conversationId: snapshot.conversationId, taskId: snapshot.id, executionId: execution.id });
+            for (const summary of previous) directResults.set(summary, summary);
+          }
           if (!directResults.size) return finishFailure(claimed, error);
           const partial = await options.tasks.finish({ ...claimed.lease, executionId: claimed.executionId, status: 'partial',
             reply: [...directResults.values(), `以上内容已保存；后续操作未完成：${error.message}`].join('\n'), error: asTaskError(error) });

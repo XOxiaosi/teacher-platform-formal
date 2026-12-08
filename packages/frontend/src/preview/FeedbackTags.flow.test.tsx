@@ -36,6 +36,42 @@ function openNewFeedback() {
 }
 
 describe('tag feedback through the real feedback page', () => {
+  it('sends the adjusted preset and teacher input only after the teacher generates', async () => {
+    const createFeedbackDraftTask = vi.fn().mockRejectedValue(new Error('测试回执'));
+    render(<FeedbackHarness overrides={{ createFeedbackDraftTask }} />);
+    openNewFeedback();
+    fireEvent.click(screen.getByRole('button', { name: '一键填入常用状态' }));
+    expect(screen.getByLabelText('参与积极')).toBeChecked();
+    expect(screen.getByLabelText('小测不错')).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText('需要提醒保持专注'));
+    fireEvent.click(screen.getByRole('button', { name: '一键填入常用状态' }));
+    expect(screen.getByLabelText('参与积极')).not.toBeChecked();
+    expect(screen.getByLabelText('需要提醒保持专注')).toBeChecked();
+    fireEvent.click(screen.getByLabelText('已交代给孩子'));
+    fireEvent.change(screen.getByLabelText('教师补充'), { target: { value: '这节课讲受力分析，作业是讲义第二页。' } });
+    expect(createFeedbackDraftTask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
+    await waitFor(() => expect(createFeedbackDraftTask).toHaveBeenCalledOnce());
+    expect(createFeedbackDraftTask).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', autoSave: true,
+      teacherObservation: '课堂表现：需要提醒保持专注\n知识掌握：掌握不错\n本次作业：已交代给孩子\n教师补充：这节课讲受力分析，作业是讲义第二页。' }));
+  });
+
+  it('submits a date range for stage feedback without carrying over class observations', async () => {
+    const createFeedbackDraftTask = vi.fn().mockRejectedValue(new Error('测试回执'));
+    render(<FeedbackHarness overrides={{ createFeedbackDraftTask }} />);
+    openNewFeedback();
+    fireEvent.change(screen.getByLabelText('教师补充'), { target: { value: '只属于课后反馈的课堂观察' } });
+    fireEvent.change(screen.getByLabelText('反馈类型'), { target: { value: 'period' } });
+    fireEvent.change(screen.getByLabelText('起始日期'), { target: { value: '2026-09-01' } });
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('完整且有效');
+    expect(createFeedbackDraftTask).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-09-30' } });
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
+    await waitFor(() => expect(createFeedbackDraftTask).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', period: { from: '2026-09-01', to: '2026-09-30' } })));
+    expect(createFeedbackDraftTask.mock.calls[0][0]).not.toHaveProperty('teacherObservation');
+  });
+
   it('uses tags as observations without fabricating a fixed feedback, copies manual body only and saves manual edits', async () => {
     const createFeedbackDraftTask = vi.fn();
     const saveFeedback = vi.fn().mockResolvedValue(undefined);

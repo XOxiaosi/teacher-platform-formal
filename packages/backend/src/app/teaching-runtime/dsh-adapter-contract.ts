@@ -76,6 +76,7 @@ export interface DshHostRunRequest {
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   tools: ToolDefinition[];
   budget: DshHostBudgetPolicy;
+  writingMode?: 'feedback_draft';
   teacherPreferences?: { background: string; expression: string; revision: number };
 }
 

@@ -12,6 +12,7 @@ import type { TeachingTaskEventDto } from '../../api/teaching-tasks';
 export type AssistantTaskStatus = 'queued' | 'running' | 'waiting_input' | 'waiting_confirmation' | 'succeeded' | 'failed' | 'partial' | 'unavailable' | 'cancelled';
 export interface AssistantTask {
   id: string;
+  executionId?: string | null;
   status: AssistantTaskStatus;
   summary: string;
   /** Server task version. Used only to de-duplicate workspace refresh notices. */

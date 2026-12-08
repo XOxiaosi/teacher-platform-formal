@@ -1,8 +1,8 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { PreviewActions, studentName, type FeedbackEvidenceItem, type FeedbackSaveInput, type FeedbackSnapshot } from './PreviewApp';
+import { PreviewActions, studentName, type FeedbackSaveInput, type FeedbackSnapshot } from './PreviewApp';
 import { Feedback, today } from './data';
 import { FeedbackLifecycle } from './FeedbackLifecycle';
-import { FeedbackTags } from './FeedbackTags';
+import { FeedbackObservations, summarizeFeedbackObservation, type FeedbackObservation } from './FeedbackObservations';
 import { usePreviewState } from './ui-state';
 import type { FeedbackDraftTask, FeedbackDraftTaskGeneration } from '../contracts/feedback-draft';
 import './feedback.css';
@@ -104,18 +104,20 @@ function FeedbackEvidencePanel({ feedback, loadSnapshot }: { feedback: Feedback;
   return <div className="feedback-evidence-panel"><p className="form-hint">{feedback.title} · 组装于 {formatDate(snapshot.assembledAt)}{snapshot.windowStart && snapshot.windowEnd ? ` · 范围 ${formatDate(snapshot.windowStart)} 至 ${formatDate(snapshot.windowEnd)}` : ''}</p>{snapshot.evidence.length ? <ul aria-label="反馈依据列表">{snapshot.evidence.map((item) => <EvidenceItem key={`${item.id}-${item.sourceVersion || ''}`} item={item} />)}</ul> : <p>这份反馈没有保存可回看的依据快照。</p>}</div>;
 }
 
-function EvidenceItem({ item }: { item: FeedbackEvidenceItem }) {
-  const sourceLabel = item.type === 'assessment' ? '测评' : item.type === 'lesson' ? '课程' : '教学记录';
+function EvidenceItem({ item }: { item: FeedbackSnapshot['evidence'][number] }) {
+  const sourceLabel = item.type === 'assessment' ? '测评' : item.type === 'lesson' ? '课程' : item.type === 'teacher_observation' ? '本次教师观察' : '教学记录';
   return <li><div><Badge variant="outline">{sourceLabel}</Badge><time dateTime={item.occurredAt}>{formatDate(item.occurredAt)}</time>{item.originalDeleted && <Badge variant="secondary">原始材料已删除</Badge>}</div><p>{item.summary || '未保存摘要'}</p>{item.subject && <small>科目：{item.subject}</small>}</li>;
 }
 
-function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, initialTask }: { feedback?: Feedback; actions: PreviewActions; initialStudentId?: string; sourceRecordId?: string; initialTask?: FeedbackDraftTask }) {
-  const draftKey = initialTask ? `feedback.task.${initialTask.id}` : feedback ? `feedback.edit.${feedback.id}` : `feedback.new.draft.${sourceRecordId || initialStudentId || 'empty'}`;
+export function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, sourceLessonId, initialTask }: { feedback?: Feedback; actions: PreviewActions; initialStudentId?: string; sourceRecordId?: string; sourceLessonId?: string; initialTask?: FeedbackDraftTask }) {
+  const draftKey = initialTask ? `feedback.task.${initialTask.id}` : feedback ? `feedback.edit.${feedback.id}` : `feedback.new.draft.${sourceRecordId || sourceLessonId || initialStudentId || 'empty'}`;
   const initialTaskDraft = initialTask ? taskDraft(initialTask) : null;
   const initial: FeedbackDraft = { studentId: initialTask?.studentId || feedback?.studentId || initialStudentId || '', title: initialTaskDraft?.title || feedback?.title || '', content: initialTaskDraft?.content || feedback?.content || '' };
   const [draft, setDraft] = usePreviewState(actions, draftKey, initial);
   const [task, setTask] = useState<FeedbackDraftTask | null>(initialTask || null);
-  const [observationNotes, setObservationNotes] = useState(initialTask?.request.observationNotes || '');
+  const [observation, setObservation] = usePreviewState<FeedbackObservation>(actions, `${draftKey}.observation`, { selected: {}, note: '' });
+  const [kind, setKind] = useState<'lesson' | 'period'>(initialTask?.request.period ? 'period' : 'lesson');
+  const [period, setPeriod] = useState({ from: initialTask?.request.period?.from || '', to: initialTask?.request.period?.to || '' });
   const taskRef = useRef(task);
   const [generating, setGenerating] = useState(initialTask?.status === 'running');
   const [saving, setSaving] = useState(false);
@@ -133,6 +135,7 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
     if (!mounted.current) return;
     if (next.status === 'saved' && next.savedFeedbackId) {
       setDraft({ studentId: '', title: '', content: '' });
+      setObservation({ selected: {}, note: '' });
       setPendingRequest(null); createRequest.current = null;
       void actions.refreshFeedbacks?.();
       actions.close(); actions.toast('反馈已自动保存为草稿，尚未发送。');
@@ -181,11 +184,15 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
     if (inFlight.current) return;
     const studentId = draft.studentId.trim();
     if (!studentId) { setError('请先选择学生，再生成反馈。'); return; }
+    if (kind === 'period' && (Boolean(period.from) !== Boolean(period.to) || period.from > period.to)) { setError('请填写完整且有效的起止日期，或留空使用最近 30 天。'); return; }
     if (task?.status === 'evidence_changed') { setError('生成依据已经变化，请重新新建并核对材料，不能沿用旧依据。'); return; }
     inFlight.current = true; setGenerating(true); setError('');
     try {
       if (!actions.createFeedbackDraftTask) return setError('反馈生成服务尚未连接，请手工编写。');
-      const input = { studentId, ...(sourceRecordId ? { recordIds: [sourceRecordId] } : {}), title: draft.title, content: draft.content, observationNotes, autoSave: true };
+      const teacherObservation = kind === 'lesson' ? summarizeFeedbackObservation(observation) : '';
+      const input = { studentId, ...(sourceRecordId ? { recordIds: [sourceRecordId] } : sourceLessonId ? { lessonIds: [sourceLessonId] } : {}),
+        ...(kind === 'lesson' ? { teacherObservation } : { period: period.from ? period : {} }),
+        title: draft.title, content: draft.content, autoSave: true };
       const intent = JSON.stringify(input);
       if (createRequest.current?.intent !== intent) {
         createRequest.current = { intent, id: crypto.randomUUID() }; setPendingRequest(createRequest.current);
@@ -225,7 +232,8 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
         await actions.saveFeedback(savedDraft);
       } else if (feedback) actions.setData((old) => ({ ...old, feedbacks: old.feedbacks.map((item) => item.id === feedback.id ? { ...item, studentId, title, content, updatedAt: today } : item) }));
       else actions.setData((old) => ({ ...old, feedbacks: [{ id: `f-${Date.now()}`, studentId, title, content, updatedAt: today }, ...old.feedbacks] }));
-      setDraft(feedback ? { studentId, title, content } : { studentId: '', title: '', content: '' }); actions.close(); actions.toast('已保存');
+      setDraft(feedback ? { studentId, title, content } : { studentId: '', title: '', content: '' });
+      setObservation({ selected: {}, note: '' }); actions.close(); actions.toast('已保存');
     } catch (failure) { setError(messageOf(failure, '保存未完成，请重试。')); }
     finally { setSaving(false); }
   };
@@ -241,22 +249,35 @@ function FeedbackForm({ feedback, actions, initialStudentId, sourceRecordId, ini
       actions.toast('已复制反馈初稿');
     } catch { actions.toast('未能复制，请选中正文手动复制。', 'warn'); }
   };
+  const generate = !feedback && actions.createFeedbackDraftTask && <Button type="button" onClick={() => void prepare()}
+    disabled={generating || Boolean(task) || !draft.studentId}>{generating ? '正在生成…' : '生成反馈'}</Button>;
+  const canGenerate = Boolean(generate) && !task;
+  const writeFields = <>
+    <label>标题<Input value={draft.title} disabled={inputsLocked} onChange={(event) => set({ title: event.target.value })} required /></label>
+    <label>正文<Textarea value={draft.content} disabled={inputsLocked} onChange={(event) => set({ content: event.target.value })} required /></label>
+  </>;
+  const saveDraftButton = <Button disabled={generating || saving || taskBlocksSave}>{saving ? '正在保存…' : task?.request.autoSave && task.status === 'succeeded' ? '重试保存草稿' : '保存草稿'}</Button>;
   return <form className="feedback-editor" onSubmit={(event) => void save(event)}>
-    {!feedback && <><label>学生<select aria-label="选择学生" value={draft.studentId} disabled={Boolean(task) || generating} onChange={(event) => { setObservationNotes(''); set({ studentId: event.target.value, title: '', content: '' }); }}><option value="">请选择学生</option>{actions.data.students.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label><p className="form-hint">切换学生会清空本次初稿，请先保存或复制需要保留的内容。</p></>}
+    {!feedback && <><label>学生<select aria-label="选择学生" value={draft.studentId} disabled={Boolean(task) || generating || Boolean(initialStudentId && (sourceRecordId || sourceLessonId))} onChange={(event) => { setObservation({ selected: {}, note: '' }); set({ studentId: event.target.value, title: '', content: '' }); }}><option value="">请选择学生</option>{actions.data.students.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label>
+      {!sourceRecordId && !sourceLessonId && <label>反馈类型<select value={kind} disabled={Boolean(task) || generating} onChange={event => setKind(event.target.value === 'period' ? 'period' : 'lesson')}><option value="lesson">课后反馈</option><option value="period">阶段反馈</option></select></label>}</>}
     {task && <p className="form-hint">此草稿已关联 {studentName(actions.data, task.studentId)}。为保证依据一致，如需换学生请关闭后新建反馈。</p>}
-    {!feedback && actions.createFeedbackDraftTask && <div className="button-row"><Button type="button" variant="outline" onClick={() => void prepare()} disabled={generating || Boolean(task) || !draft.studentId}>{generating ? '正在处理…' : '根据教学记录生成反馈'}</Button><span className="form-hint">生成后自动保存为草稿，不会发送给家长。</span></div>}
-    {!feedback && sourceRecordId && <p className="form-hint">已带入刚刚核对的正式记录，生成时只使用这条记录作为依据。</p>}
+    {!feedback && sourceRecordId && <p className="form-hint">已带入刚核对的教学记录。</p>}
     {task?.status === 'running' && <p role="status" className="form-hint">正在由服务端生成反馈。关闭后也可以从“继续未保存草稿”回来查看结果。</p>}
     {(task?.status === 'failed' || task?.status === 'uncertain') && <p className="form-hint">当前任务会保留，方便核对或重试。若要完全手工写一份反馈，请关闭后新建反馈，避免丢失这次生成任务的状态。</p>}
     {task?.status === 'evidence_changed' && <p className="form-error" role="alert">生成依据已经变化。请重新新建反馈并核对材料，当前草稿不能继续冒充旧依据。</p>}
     {task?.status === 'uncertain' && <p className="form-error" role="alert">生成结果状态不确定，请重试生成，收到成功结果并重新核对后再保存。</p>}
-    {draft.studentId && <FeedbackTags key={draft.studentId} name={studentName(actions.data, draft.studentId)} content={draft.content} disabled={inputsLocked || generating || taskBlocksSave || !!feedback}
-      onObservation={setObservationNotes} />}
-    <label>标题<Input value={draft.title} disabled={inputsLocked} onChange={(event) => set({ title: event.target.value })} required /></label><label>正文<Textarea value={draft.content} disabled={inputsLocked} onChange={(event) => set({ content: event.target.value })} required /></label>
+    {!feedback && kind === 'lesson' && draft.studentId && <FeedbackObservations value={observation} onChange={setObservation}
+      disabled={inputsLocked || generating || Boolean(task)} />}
+    {!feedback && kind === 'period' && <fieldset className="feedback-observations" disabled={inputsLocked || Boolean(task)}><legend>阶段范围</legend>
+      <div className="feedback-period"><label>起始日期<Input type="date" value={period.from} max={period.to || undefined} onChange={event => setPeriod({ ...period, from: event.target.value })} /></label>
+        <label>结束日期<Input type="date" value={period.to} min={period.from || undefined} onChange={event => setPeriod({ ...period, to: event.target.value })} /></label></div>
+      <p className="form-hint">留空默认使用最近 30 天已核对、可分享的记录。</p></fieldset>}
+    {task?.request.teacherObservation && <details><summary>本次提交的课堂观察</summary><p className="feedback-body">{task.request.teacherObservation}</p></details>}
+    {canGenerate ? <details className="feedback-manual-entry"><summary>手动填写反馈</summary>{writeFields}<div className="button-row">{saveDraftButton}</div></details> : writeFields}
     {task?.generation && <FeedbackGenerationContext generation={task.generation} />}
-    <Button type="button" variant="outline" onClick={() => void copyDraft()} disabled={!draft.content.trim() || taskBlocksSave}>复制当前初稿</Button>
+    {draft.content.trim() && <Button type="button" variant="outline" onClick={() => void copyDraft()} disabled={taskBlocksSave}>复制当前初稿</Button>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="dialog-actions">{task && dirty && actions.updateFeedbackDraftTask && <Button type="button" variant="outline" onClick={() => void persist()} disabled={saving || generating}>暂存修改</Button>}{taskAllowsRetry && <Button type="button" variant="outline" onClick={() => void retryGeneration()} disabled={generating || saving}>{generating ? '正在重试…' : '重试生成'}</Button>}<Button type="button" variant="outline" onClick={actions.close} disabled={saving}>取消</Button><Button disabled={generating || saving || taskBlocksSave}>{saving ? '正在保存…' : task?.request.autoSave && task.status === 'succeeded' ? '重试保存草稿' : '保存草稿'}</Button></div>
+    <div className="dialog-actions">{task && dirty && actions.updateFeedbackDraftTask && <Button type="button" variant="outline" onClick={() => void persist()} disabled={saving || generating}>暂存修改</Button>}{taskAllowsRetry && <Button type="button" variant="outline" onClick={() => void retryGeneration()} disabled={generating || saving}>{generating ? '正在重试…' : '重试生成'}</Button>}<Button type="button" variant="outline" onClick={actions.close} disabled={saving}>取消</Button>{canGenerate ? generate : saveDraftButton}</div>
   </form>;
 }
 
@@ -277,7 +298,12 @@ function taskDraft(task: FeedbackDraftTask) {
 }
 
 function FeedbackGenerationContext({ generation }: { generation: FeedbackDraftTaskGeneration }) {
-  return <div className="feedback-generation-context" aria-label="反馈生成依据"><p><b>生成说明：</b>{generation.rationale}</p><p className="form-hint">本次使用 {generation.evidence?.length || 0} 条已核对依据，范围 {generation.windowStart ? formatDate(generation.windowStart) : '未记录'} 至 {generation.windowEnd ? formatDate(generation.windowEnd) : '未记录'}。</p></div>;
+  const records = generation.evidence?.length || 0;
+  return <div className="feedback-generation-context" aria-label="反馈生成依据"><p><b>生成说明：</b>{generation.rationale}</p><p className="form-hint">
+    {generation.teacherObservation ? '已使用你本次提交的课堂观察。' : ''}
+    {records || !generation.teacherObservation ? `已引用 ${records} 条已核对记录。` : ''}
+    {generation.windowStart && generation.windowEnd ? `范围 ${formatDate(generation.windowStart)} 至 ${formatDate(generation.windowEnd)}。` : ''}
+  </p></div>;
 }
 
 export { SettingsPage } from './SettingsConfiguration';

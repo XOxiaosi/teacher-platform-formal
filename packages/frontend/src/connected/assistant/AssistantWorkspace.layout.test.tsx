@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssistantWorkspace } from './AssistantWorkspace';
-import { detail, makeTransport } from './assistant-test-support';
+import { detail, makeTransport, userTurn } from './assistant-test-support';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), turns: vi.fn() }));
 vi.mock('../../api/conversations', () => ({
@@ -67,5 +67,30 @@ describe('assistant persistent chat layout', () => {
     expect(screen.getAllByText('正在处理，请稍候…')).toHaveLength(1);
     expect(screen.queryByText(/tool_result|private query|75%/)).not.toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('keeps task steps collapsed by default and lists only saved artifacts for the conversation', async () => {
+    const transport = makeTransport();
+    api.turns.mockResolvedValue({ previousCursor: null, items: [
+      { ...userTurn('question', '做一份学情报告'), executionId: 'execution-1' },
+      { id: 'saved', kind: 'tool', status: 'success', executionId: 'execution-1', eventKind: 'agent_auto_save_result',
+        toolName: 'content.save', sideEffect: 'create', createdAt: '2026-09-15T12:00:02Z',
+        resultSummary: '教学内容已保存', references: [], artifact: { kind: 'document', id: 'report-1', title: '力与运动讲评', version: 3, hasPresentation: true } },
+      { id: 'failed', kind: 'tool', status: 'failed', createdAt: '2026-09-15T12:00:03Z',
+        artifact: { kind: 'feedback', id: 'bad-draft', title: '未保存的反馈' } },
+    ] });
+    transport.getTasks.mockResolvedValue([{ id: 'task-1', executionId: 'execution-1', status: 'running', summary: '' }]);
+    transport.getTaskEvents.mockResolvedValue({ nextSeq: null, items: [{
+      taskId: 'task-1', executionId: 'execution-1', eventKey: 'step-1', seq: 1, eventKind: 'step_started', role: 'tool',
+      content: 'private_tool_args', step: { id: 'step-id', label: '统计学生学情', status: 'running' },
+    }] });
+    render(<AssistantWorkspace teacherId="teacher-a" transport={transport} />);
+    expect((await screen.findByText('处理过程')).closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByText('正在处理 · 统计学生学情')).toBeInTheDocument();
+    expect(screen.queryByText('private_tool_args')).not.toBeInTheDocument();
+    const sidebar = within(screen.getByRole('complementary', { name: '本次对话产物' }));
+    expect(sidebar.getByRole('link', { name: '力与运动讲评' })).toHaveAttribute('href', '#/results?documentId=report-1&version=3');
+    expect(sidebar.getByRole('button', { name: 'PPT' })).toBeInTheDocument();
+    expect(sidebar.queryByText('未保存的反馈')).not.toBeInTheDocument();
   });
 });

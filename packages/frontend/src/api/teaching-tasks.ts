@@ -25,7 +25,7 @@ export interface TeachingTaskReceipt {
   receivedAt: string;
 }
 
-export type TeachingTaskEventKind = 'message_received' | 'task_state' | 'step_result' | 'task_error' | 'assistant_message';
+export type TeachingTaskEventKind = 'message_received' | 'task_state' | 'step_started' | 'step_result' | 'task_error' | 'assistant_message';
 export interface TeachingTaskEventDto {
   seq: number;
   eventKey: string;
@@ -34,6 +34,7 @@ export interface TeachingTaskEventDto {
   role: 'user' | 'assistant' | 'tool' | 'error';
   content: string;
   createdAt: string;
+  step?: { id: string; label: string; status: 'running' | 'succeeded' | 'failed' };
 }
 
 export function getTeachingRuntimeAvailability(

@@ -164,7 +164,7 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
   const timeoutMs = options.timeoutMs ?? 120_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) return error('DSH_TIMEOUT_INVALID', 'DSH 运行超时配置无效', false);
   const sessionId = dshTeachingSessionId(input);
-  const definitions = safeToolDefinitions(input);
+  const definitions = input.writingMode === 'feedback_draft' ? [] : safeToolDefinitions(input);
   const request: DshHostRunRequest = {
     sessionId,
     executionId: input.executionId,
@@ -176,6 +176,7 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
     tools: definitions,
     sessionRoot,
     budget: policy,
+    ...(input.writingMode ? { writingMode: input.writingMode } : {}),
     ...(input.teacherPreferences ? { teacherPreferences: input.teacherPreferences } : {}),
   };
   const encodedRequest = encodeDshHostRequest(request);
@@ -237,7 +238,8 @@ async function invokeHost(options: RealDshTeachingRuntimeOptions, input: Teachin
           if (!stopping && !hostClosed) child.stdin.write(`${JSON.stringify(acknowledgement)}\n`);
         }
         catch (failure) {
-          budgetFailure = error('DSH_BUDGET_UNAVAILABLE', failure instanceof AiBudgetError ? failure.message : 'AI 额度暂时无法核验，已停止后续调用', false);
+          const field = failure instanceof AiBudgetError && failure.reason === 'execution_limit' ? 'DSH_EXECUTION_LIMIT' : 'DSH_BUDGET_UNAVAILABLE';
+          budgetFailure = error(field, failure instanceof AiBudgetError ? failure.message : 'AI 额度暂时无法核验，已停止后续调用', false);
           child.kill('SIGTERM');
         } finally { activeBudgetOperation = undefined; }
         return;
@@ -374,7 +376,7 @@ export function createRealDshTeachingRuntime(options: RealDshTeachingRuntimeOpti
         policy = { model, version: configured.version, maxInputTokens: configured.maxInputTokens, maxOutputTokens: configured.maxOutputTokens };
       } catch (failure) { return error('DSH_BUDGET_UNAVAILABLE', failure instanceof AiBudgetError ? failure.message : '教学 AI 额度暂时无法读取，已停止调用', false); }
       const budget = createDshBudgetBridge({ service: options.budget!, teacherId: input.teacherId, sessionId: sessionRef,
-        executionId: input.executionId, requestId: input.requestId, onCall: options.onModelCall, policy, metadata: {
+        executionId: input.executionId, requestId: input.requestId, onCall: options.onModelCall, policy, limitExecutionAttempts: true, metadata: {
           taskId: input.taskId,
           executionId: input.executionId,
           channel: input.usageChannel ?? 'unclassified',
