@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createLessonLedgerService, type LessonLedgerBalance } from '../../features/payments/index.js';
 import type { FieldCipher } from '../../shared/field-encryption/index.js';
+import { sourceNumber } from './source-numbers.js';
 
 export const invalidSharedHistory = (message: string) => err(validationError(message, 'parameters'));
 export type HistoryDb = PrismaClient | Prisma.TransactionClient;
@@ -18,6 +19,43 @@ const plain = (value: unknown): value is Record<string, unknown> => Boolean(valu
 const exactKeys = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every(key => keys.includes(key));
 export const sessionStart = (s: SharedSession) => new Date(`${s.day}T${s.start}:00+08:00`);
 export const sessionEnd = (s: SharedSession) => new Date(`${s.day}T${s.end}:00+08:00`);
+
+const FIRST_LESSONS = /(?:录入|补录|先补|只补)\s*前\s*([0-9零〇一二两三四五六七八九十]+)\s*(?:次|堂|节)\s*课?/u;
+const THROUGH_DAY = /(?:只|仅)\s*(?:补(?:录)?|录(?:入)?)到\s*(?:([\d零〇一二三四五六七八九]{4})[年/.-])?([\d零〇一二两三四五六七八九十]{1,3})[月/.-]([\d零〇一二两三四五六七八九十]{1,3})(?:日|号)?/u;
+
+export function isSharedHistoryReference(source: string): boolean {
+  const text = source.trim();
+  const range = FIRST_LESSONS.exec(text) ?? THROUGH_DAY.exec(text);
+  if (range && /^(?:(?:请|帮我|麻烦|先)\s*)*(?:[。！!\s]*)$/u.test(text.slice(0, range.index) + text.slice(range.index + range[0].length))) return true;
+  return /^(?:请|帮我|麻烦)?\s*(?:补录|补记|录入|继续补|重试).{0,5}(?:这|那|上次|上一笔|先前|之前|刚才|前面).{0,12}(?:课|堂|批|次|安排|笔)[。！!\s]*$/u.test(text);
+}
+
+export function sharedHistoryScope(messages: readonly string[]) {
+  const newestFirst = [...messages].reverse();
+  const first = newestFirst.find(source => FIRST_LESSONS.test(source))?.match(FIRST_LESSONS);
+  const through = newestFirst.find(source => THROUGH_DAY.test(source))?.match(THROUGH_DAY);
+  return { first: first ? sourceNumber(first[1]!) : undefined, through };
+}
+
+export function validateSharedHistoryScope(scope: ReturnType<typeof sharedHistoryScope>, sessions: SharedSession[]) {
+  if (scope.first !== undefined && scope.first !== sessions.length) {
+    return invalidSharedHistory('这批堂数和老师指定的范围不一致，尚未补录');
+  }
+  const through = scope.through;
+  if (through) {
+    const years = new Set(sessions.map(session => session.day.slice(0, 4)));
+    const year = through[1] ? sourceNumber(through[1]) : years.size === 1 ? sessions[0]!.day.slice(0, 4) : undefined;
+    const month = sourceNumber(through[2]!);
+    const dateOfMonth = sourceNumber(through[3]!);
+    const day = `${year}-${String(month).padStart(2, '0')}-${String(dateOfMonth).padStart(2, '0')}`;
+    const date = new Date(`${day}T00:00:00Z`);
+    if (!year || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day
+      || sessions.some(session => session.day > day)) {
+      return invalidSharedHistory('这批日期超出老师指定的截止范围，尚未补录');
+    }
+  }
+  return ok(undefined);
+}
 
 export function parseSharedHistory(raw: unknown, now: Date): Result<SharedHistoryRequest, CommonError> {
   if (!plain(raw) || !exactKeys(raw, ['sessions', 'location', 'note']) || !Array.isArray(raw.sessions) || raw.sessions.length < 1 || raw.sessions.length > MAX_HISTORY_SESSIONS) return invalidSharedHistory(`请提供 1 至 ${MAX_HISTORY_SESSIONS} 堂实际历史课程`);

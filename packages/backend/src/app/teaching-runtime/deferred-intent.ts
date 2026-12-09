@@ -1,4 +1,4 @@
-import { explicitReviewRequested, validateSourceWriteScope } from './source-write-scope.js';
+import { canReviewHistoricalGroup, explicitReviewRequested, SOURCE_WRITE_NOT_AUTHORIZED, validateSourceWriteScope } from './source-write-scope.js';
 import { paymentIntentDefaults } from './payment-intent-defaults.js';
 import { resolveStudentCreation } from './student-name-decision.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -18,7 +18,8 @@ import { previewCompletedScheduleVoid, type CompletedScheduleVoidPreview } from 
 import { executeDirectIntent, readDirectIntentReceipt } from './direct-intent-execution.js';
 import { parseCreateCandidate, STUDENT_CREATE_REPLY_HINT } from '../confirmation/teaching-create-actions.js';
 import { previewLessonStatusCorrectionProposal } from './lesson-status-correction-proposal.js';
-import { parseSharedHistory } from './shared-historical-completion-snapshot.js';
+import { buildSharedHistoryCandidate, invalidSharedHistory, isSharedHistoryReference, parseSharedHistory, sharedHistoryScope, validateSharedHistoryScope } from './shared-historical-completion-snapshot.js';
+import { SHARED_HISTORICAL_COMPLETION_TOOL, sharedHistorySummary } from './shared-historical-completion-proposal.js';
 import { teachingBatchLimitError } from './teaching-batch-limits.js';
 
 export interface DeferredIntentOptions {
@@ -27,6 +28,8 @@ export interface DeferredIntentOptions {
   leaseToken: string; leaseEpoch: number;
   recordIntent?: { studentId: string; originalText: string };
   sourceAccess?: TeachingSourceAccess;
+  historicalBackfillFollowUp?: boolean;
+  historicalBackfillSourceMessages?: readonly string[];
 }
 export interface DeferredIntentPlan {
   version: 1; toolName: string; args: Record<string, unknown>; intent: string;
@@ -34,6 +37,7 @@ export interface DeferredIntentPlan {
   sourceSeq: number; referenceTime: string; contextEpoch: number; planHash: string;
   completedVoid?: CompletedScheduleVoidPreview;
   attendanceCorrectionHash?: string;
+  sharedHistoryHash?: string;
   intentResolution?: 'clear' | 'needs_clarification';
 }
 class IntentRollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('intent proposal rollback'); } }
@@ -51,6 +55,8 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
     const materialReview = requiresMaterialCandidateReview(definition.name);
     return registry.register(deferredDefinition(definition), async (raw, context) => {
       if (context.teacherId !== options.teacherId) return err(notFound('会话不存在'));
+      if (options.historicalBackfillFollowUp && definition.name !== SHARED_HISTORICAL_COMPLETION_TOOL)
+        return err(validationError('这条消息只接续小班补录，请另发消息办理其他事项', 'authorization'));
       const batchLimit = object(raw) ? teachingBatchLimitError(definition.name, raw) : undefined;
       if (batchLimit) return err(batchLimit);
       const supplied = jsonArguments(raw);
@@ -127,7 +133,14 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           const sourceText = decryptFieldValue(options.cipher, source.content);
           const sourceHash = intentHash(sourceText);
           const attendanceCorrection = definition.name === 'lessons.statusCorrection.prepare';
-          const requiresReview = materialReview || explicitReviewRequested(sourceText);
+          const historicalGroup = definition.name === SHARED_HISTORICAL_COMPLETION_TOOL;
+          const scoped = validateSourceWriteScope(sourceText, definition.name, sourceProof, now);
+          if (historicalGroup && isSharedHistoryReference(sourceText) && options.historicalBackfillFollowUp !== true)
+            return err(validationError('没找到这次补录的原安排，请明确学生和课次日期', 'historySource'));
+          const contextualReview = historicalGroup && (scoped.ok ? options.historicalBackfillFollowUp === true
+            : scoped.error.message === SOURCE_WRITE_NOT_AUTHORIZED)
+            && canReviewHistoricalGroup(sourceText, options.historicalBackfillFollowUp === true);
+          const requiresReview = materialReview || explicitReviewRequested(sourceText) || contextualReview;
           const prior = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
             actionName: INTENT_ACTION, status: 'consumed', ...(requiresReview && { autoSaveOnly: true }) }, orderBy: { createdAtTs: 'desc' } });
           for (const row of prior) {
@@ -137,11 +150,38 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             if (object(plan) && plan.intentResolution === 'clear' && plan.sourceHash === sourceHash && plan.toolName === definition.name
               && intentHash(replayArgs) === intentHash(args)) return readDirectIntentReceipt(tx, options.cipher, toPendingActionData(row, options.cipher));
           }
-          const scoped = validateSourceWriteScope(sourceText, definition.name, sourceProof, now);
-          if (!scoped.ok) return scoped;
-          if (definition.name === 'lessons.backfillGroupComplete.prepare') {
+          if (!scoped.ok && !contextualReview) return scoped;
+          let sharedHistoryHash: string | undefined;
+          let groupSummary: string | undefined;
+          if (historicalGroup) {
             const history = parseSharedHistory(args, now);
             if (!history.ok) return history;
+            const earlier = contextualReview ? options.historicalBackfillSourceMessages ?? [] : [];
+            const scope = sharedHistoryScope([...earlier, sourceText]);
+            const range = validateSharedHistoryScope(scope, history.value.sessions);
+            if (!range.ok) return range;
+            if (scope.first !== undefined && earlier.length && isSharedHistoryReference(sourceText)) {
+              const sourceHashes = new Set(earlier.map(intentHash));
+              const previews = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
+                actionName: INTENT_ACTION, status: 'pending', expiresAtTs: { gt: now } },
+                orderBy: [{ createdAtTs: 'desc' }, { id: 'desc' }], take: 8, select: { parameters: true } });
+              for (const row of previews) {
+                const priorPlan = decryptJsonFieldValue(options.cipher, row.parameters);
+                if (!object(priorPlan) || !priorPlan.sharedHistoryHash || priorPlan.toolName !== definition.name
+                  || typeof priorPlan.sourceHash !== 'string' || !sourceHashes.has(priorPlan.sourceHash)) continue;
+                const before = parseSharedHistory(priorPlan.args, now);
+                if (!before.ok) continue;
+                if (intentHash(before.value.sessions.slice(0, scope.first)) !== intentHash(history.value.sessions))
+                  return invalidSharedHistory('请按原补录清单的日期顺序选择前几堂，尚未补录');
+                break;
+              }
+            }
+            if (requiresReview || intentResolution !== 'clear') {
+              const preview = await buildSharedHistoryCandidate(tx, options.teacherId, history.value, options.cipher);
+              if (!preview.ok) return preview;
+              sharedHistoryHash = intentHash(preview.value);
+              groupSummary = `尚未保存。请核对以下课程后确认。\n${sharedHistorySummary(preview.value)}`;
+            }
           }
           if (definition.name === 'lessons.complete.prepare' && Array.isArray(args.attendance)) {
             const absent = args.attendance.filter(row => object(row) && row.status === 'absent');
@@ -192,7 +232,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             attendanceCorrectionHash = intentHash(preview.value.parameters);
           }
           const summary = (clarificationQuestion ? `请确认：${clarificationQuestion}\n` : '') + materialPreview
-            + (correctionSummary ?? intentSummary(definition.name, summaryArgs, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args))) + impact;
+            + (groupSummary ?? correctionSummary ?? intentSummary(definition.name, summaryArgs, intent, await intentStudentNames(tx, options.cipher, options.teacherId, args))) + impact;
           if (summary.length > MAX_INTENT_SUMMARY) return err(validationError('确认内容过长，请分次整理', 'arguments'));
           if (definition.name === 'students.create.prepare') {
             await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${options.teacherId}))::text`;
@@ -206,7 +246,9 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             sourceTurnId: source.id, sourceSeq: source.seq, sourceHash,
             referenceTime: now.toISOString(), contextEpoch: task.contextEpoch, ...(completedVoid && { completedVoid }),
             ...(attendanceCorrectionHash && { attendanceCorrectionHash }),
-            ...(typeof intentResolution === 'string' ? { intentResolution: intentResolution as DeferredIntentPlan['intentResolution'] } : {}) };
+            ...(sharedHistoryHash && { sharedHistoryHash }),
+            ...(contextualReview ? { intentResolution: 'needs_clarification' as const }
+              : typeof intentResolution === 'string' ? { intentResolution: intentResolution as DeferredIntentPlan['intentResolution'] } : {}) };
           const parameters = { ...body, planHash: intentHash(body) };
           const previous = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
             status: 'pending', batchParentId: null, actionName: { in: [INTENT_ACTION, legacyIntentAction(definition.name)] } } });

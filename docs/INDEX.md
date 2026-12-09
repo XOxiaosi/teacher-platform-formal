@@ -2,7 +2,7 @@
 
 ## A32 教师助手产物与学情反馈
 
-需求见 [PRODUCT A32](../PRODUCT.md#a32教师助手产物与学情反馈2026-12-09)。助手进度使用教学任务的实际步骤事件，产物来自会话保存回执，入口在 `connected/assistant/AssistantProgress.tsx` 和 `AssistantArtifacts.tsx`。编辑课件大纲随学情报告版本保存，由 `features/teaching-documents/export-pptx.ts` 导出。`preview/FeedbackObservations.tsx` 与 `features/feedback/` 承担教师勾选、补充、生成与回读。DSH 单次请求上限在原预算预占事务中校验。实际验证见项目日志 A32。
+需求见 [PRODUCT A32](../PRODUCT.md#a32教师助手产物与学情反馈2026-12-09)。助手进度使用教学任务的实际步骤事件，产物来自会话保存回执，入口在 `connected/assistant/AssistantProgress.tsx` 和 `AssistantArtifacts.tsx`。编辑课件大纲随学情报告版本保存，由 `features/teaching-documents/export-pptx.ts` 导出。`preview/FeedbackObservations.tsx` 与 `features/feedback/` 承担教师勾选、补充、生成与回读。`app/use-cases/generate-feedback-draft/feedback-fact-draft.ts` 用教师提交的事实和核对后的记录组织新版网页草稿。DSH 单次请求上限在原预算预占事务中校验。实际验证见项目日志 A32。
 
 ## OCTOP-20261203 本机助手内核
 
@@ -56,6 +56,7 @@
 ## A26 清晰指令直接执行
 
 - 助手批量上限及超限提示入口为 `teaching-batch-limits.ts`，适用于历史补录和批量建档。原确认服务保存完整的批量明细，DSH 和助手任务回复保留可公开的超限说明。
+- `history-backfill-continuation.ts` 负责同一会话的补录资料接续，`shared-historical-completion-snapshot.ts` 核对日期范围与正式课次状态，`deferred-intent*.ts` 负责保存和确认更新后的单张补录卡。
 `deferred-intent-format.ts`提供语义清晰/待澄清的协议；`deferred-intent.ts`绑定当前消息与任务并区分执行方式；`direct-intent-execution.ts`复用原业务执行器，在同事务保存结果和真实来源审计。`deferred-intent-executor.ts`兼容直接执行与确认回执重放；`task-runtime-runner.ts`汇总实际结果，`dsh-intent-confirmation-prompt.ts`指导只在关键歧义时补问。网页`business-outcomes.ts`保留结果导航并合并重复正文，微信沿用同任务最终回复。验收入口为`direct-intent-execution.test.ts`、原意图/确认测试和`DirectExecution.test.tsx`；需求见PRODUCT A26，状态见PROJECT_LOG A26。
 
 ## 独立首页设计交付定位

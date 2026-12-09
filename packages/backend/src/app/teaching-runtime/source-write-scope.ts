@@ -2,6 +2,8 @@ import { err, ok, validationError } from '@teacher-platform/contracts';
 import { object } from './deferred-intent-format.js';
 import { hasSourceAmount, hasSourceNumber, hasSourcePrice } from './source-numbers.js';
 
+export const SOURCE_WRITE_NOT_AUTHORIZED = '原话没有授权这项操作';
+
 /** Do not let the model invent an explicit correction quantity. Omission still
  * lets the business use case derive the historical quantity from the ledger. */
 export function correctionArguments(args: unknown): unknown {
@@ -49,6 +51,16 @@ const rules: Array<[RegExp, RegExp]> = [
 
 const unquotedSource = (source: string) => source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
 
+/** A conversational reference can open a review, never authorize a debit. */
+export function canReviewHistoricalGroup(source: string, hasBackfillContext: boolean): boolean {
+  const text = unquotedSource(source).trim();
+  if (!text || /^(?:如果|假如|比如|转发|引用|家长说|学生说|假设|(?:请|帮我|麻烦)?(?:先)?(?:查|看|核对))|(?:只|仅)(?:查|看|核对)|停止|取消|撤回|撤销/u.test(text)
+    || /(?:不要|不用|别|不必|无需|先不|不再).{0,12}(?:补|录入|处理|办理|登记|扣)/u.test(text)) return false;
+  if (hasBackfillContext) return true;
+  const historicalCourse = /课/u.test(text) && /[一二三四五六七八九十\d]+月|国庆|上周|上个月|昨天|上过|已经上|之前上|历史/u.test(text);
+  return historicalCourse && /(?:请|帮我|麻烦|你帮|直接).{0,8}(?:处理|办理|登记|记下|录入|补上|补录)|^(?:补录|补记|录入)/u.test(text);
+}
+
 /** Undo is an independent business write, never an automatic repair step. */
 export function explicitUndoRequest(message: string): boolean {
   const text = message.trim();
@@ -82,7 +94,7 @@ export function validateSourceWriteScope(source: string, tool: string, args: unk
   if (/^(?:lessons|payments)\./u.test(tool) && /撤回|撤销/u.test(text.replace(/(?:原因[是为：:]|备注[为：:]).*$/u, ''))) return err(validationError('撤回必须使用原写入回执，不得另写一笔补偿操作', 'authorization'));
   const rule = rules.find(([pattern]) => pattern.test(tool));
   if (rule && (!rule[1].test(text) || /^(?:如果|假如|比如|转发|引用|家长说|学生说)|(?:不要|不用|别|不必).{0,12}(?:缴费|付款|交|付|收|扣课|完课|补录|删除|取消)/u.test(text)))
-    return err(validationError('原话没有授权这项操作', 'authorization'));
+    return err(validationError(SOURCE_WRITE_NOT_AUTHORIZED, 'authorization'));
   const numericEvidence = (n: unknown) => hasSourceNumber(text, n);
   const dayEvidence = (value: string) => {
     const day = value.slice(0, 10), [y, m, d] = day.split('-').map(Number);

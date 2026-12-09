@@ -1,10 +1,11 @@
-import { FEEDBACK_METHODOLOGY, LESSON_FEEDBACK_STYLE, PERIOD_FEEDBACK_STYLE } from '../../../features/feedback/feedback-methodology.js';
+import { FEEDBACK_METHODOLOGY } from '../../../features/feedback/feedback-methodology.js';
 import { err, internalError, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createFieldCipherFromEnv, decryptFieldValue } from '../../../shared/field-encryption/index.js';
 import { resolveFeedbackEvidence } from '../../../features/feedback/feedback-evidence-resolver.js';
 import { hasFeedbackControlMarkup } from '../../../features/feedback/feedback-model-output.js';
 import { dshTeachingSessionId } from '../../teaching-runtime/dsh-runtime-driver.js';
 import type { FeedbackEvidenceItem } from '../assemble-parent-feedback-context/types.js';
+import { FACT_DRAFT_PLAN_INSTRUCTION, recordsForFactDraft, renderFactFeedback } from './feedback-fact-draft.js';
 import type {
   CreateGenerateFeedbackDraftUseCaseOptions,
   GenerateFeedbackDraftUseCase,
@@ -69,19 +70,21 @@ export function createGenerateFeedbackDraftUseCase(
         references: finalEvidence, cipher });
       if (!admitted.ok) return admitted;
 
-      const historyFeedback = await prisma.parentFeedback.findMany({ where: { teacherId: input.teacherId, studentId: input.studentId, deletedAtTs: null, status: { not: 'archived' } },
+      const kind = input.period ? 'period' : input.teacherObservation !== undefined ? 'lesson' : null;
+      const historyFeedback = kind ? [] : await prisma.parentFeedback.findMany({ where: { teacherId: input.teacherId, studentId: input.studentId, deletedAtTs: null, status: { not: 'archived' } },
         orderBy: { createdAtTs: 'desc' }, take: 3, select: { title: true, content: true } });
       const messages = buildMessages({
         student: { ...student, name: decryptFieldValue(cipher, student.name), grade: decryptFieldValue(cipher, student.grade),
           stageGoal: null },
         lessons: [],
-        evidence: admitted.value,
+        evidence: recordsForFactDraft(kind, input.teacherObservation, admitted.value),
         tone: input.tone ?? 'warm',
         classSize: input.classSize,
         parentType: input.parentType,
         focus: input.focus,
         observationNotes: input.observationNotes,
         teacherObservation: input.teacherObservation,
+        factPlanOnly: kind !== null,
         ...(input.period ? { period: { from: assembled.value.windowStart, to: assembled.value.windowEnd } } : {}),
         historyFeedback: historyFeedback.map(item => ({ title: decryptFieldValue(cipher, item.title).slice(0, 200), content: decryptFieldValue(cipher, item.content).slice(0, 1500) })),
       });
@@ -94,16 +97,17 @@ export function createGenerateFeedbackDraftUseCase(
       if (!current.ok) return current;
       const name = decryptFieldValue(cipher, student.name);
       const parsed = parseDraft(response.value, name);
-      const content = input.teacherObservation === undefined ? parsed.content
-        : omitUnobservedLessonItems(parsed.content, input.teacherObservation, current.value);
-      if (!content.trim()) return err(validationError('AI 尚未返回完整反馈内容', 'content'));
+      const draft = kind ? renderFactFeedback({ kind, name, tone: input.tone, observation: input.teacherObservation,
+        evidence: current.value, modelPlan: parsed.content }) : parsed;
+      if (!draft.content.trim()) return err(validationError('AI 尚未返回完整反馈内容', 'content'));
+      if (kind && hasFeedbackControlMarkup(draft.content)) {
+        return err(validationError('本次未生成可保存的反馈正文，请核对依据后再试。', 'content'));
+      }
 
       return ok({
         studentId: student.id,
         lessonIds: finalLessonIds,
-        title: input.period ? `${name}阶段反馈` : input.teacherObservation !== undefined ? `${name}课后反馈` : parsed.title,
-        content,
-        rationale: parsed.rationale,
+        ...draft,
         source: 'ai' as const,
         evidence: current.value,
         windowStart: assembled.value.windowStart,
@@ -224,6 +228,7 @@ function buildMessages(input: {
   observationNotes?: string;
   teacherObservation?: string;
   period?: { from: string; to: string };
+  factPlanOnly: boolean;
 }): DraftMessage[] {
   const lessonText = input.lessons
     .map((lesson, index) => [
@@ -237,7 +242,7 @@ function buildMessages(input: {
     .join('\n\n');
 
   const evidenceText = input.evidence.length > 0
-    ? input.evidence.map(formatEvidenceItem).join('\n')
+    ? input.evidence.map((item, index) => `${input.factPlanOnly ? `记录 ${index + 1}：` : ''}${formatEvidenceItem(item)}`).join('\n')
     : '（暂无可信记录）';
 
   const historyText = input.historyFeedback.length > 0
@@ -248,7 +253,7 @@ function buildMessages(input: {
   return [
     {
       role: 'system',
-      content: input.period ? PERIOD_FEEDBACK_STYLE : input.teacherObservation !== undefined ? LESSON_FEEDBACK_STYLE : SYSTEM_PROMPT,
+      content: input.factPlanOnly ? FACT_DRAFT_PLAN_INSTRUCTION : SYSTEM_PROMPT,
     },
     {
       role: 'user',
@@ -269,36 +274,10 @@ function buildMessages(input: {
         '学生可信记录（成绩/档案）：',
         evidenceText,
         '',
-        '该生近期历史反馈（仅沟通背景和避免雷同，不是本次课堂事实）：',
-        historyText,
+        ...(!input.factPlanOnly ? ['该生近期历史反馈（仅沟通背景和避免雷同，不是本次课堂事实）：', historyText] : []),
       ].join('\n'),
     },
   ];
-}
-
-const LESSON_EVIDENCE_TOPICS = [
-  /小测|小考|(?:随堂|课堂|当堂|课上)(?:测试|测验|检测)/u,
-  /(?:上(?:一?[次节堂回]|周)|此前|之前)(?:课(?:后)?)?(?:布置的|留的|的)?(?:作业|练习)/u,
-];
-
-/** Keep the teacher's own facts and validated records distinct from model filler. */
-function omitUnobservedLessonItems(content: string, observation: string, evidence: FeedbackEvidenceItem[]) {
-  const sources = [observation, ...evidence.flatMap(item => [item.summary, item.examName])].join('\n');
-  const unsupported = LESSON_EVIDENCE_TOPICS.filter(topic => !topic.test(sources));
-  if (!unsupported.some(topic => topic.test(content))) return content;
-  return content.replace(/[^。！？!?\n]+[。！？!?]?/gu, sentence => {
-    const ending = sentence.match(/[。！？!?]$/u)?.[0] ?? '';
-    const parts = (ending ? sentence.slice(0, -1) : sentence).split(/([，,；;])/u);
-    const kept: string[] = [];
-    let removed = false;
-    for (let index = 0; index < parts.length; index += 2) {
-      const clause = parts[index].trim();
-      const danglingNote = removed && /^(?:所以|因此|该部分|这部分)?\s*(?:就)?(?:先不说|先不提|不展开|不赘述|暂不说明|暂不提及|暂略过|略过不写)/u.test(clause);
-      if (unsupported.some(topic => topic.test(clause)) || danglingNote) { removed = true; continue; }
-      if (clause) kept.push(`${kept.length ? parts[index - 1] : ''}${clause}`);
-    }
-    return kept.length ? kept.join('') + ending : '';
-  }).trim();
 }
 
 function parseDraft(content: string, studentName: string) {

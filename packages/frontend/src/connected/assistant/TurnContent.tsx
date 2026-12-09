@@ -115,6 +115,7 @@ function Presentation({ document, showSummary = true }: { document: Presentation
 interface ConfirmationActionProps {
   status?: ConfirmationStatus;
   busy?: boolean;
+  waitingForUpdate?: boolean;
   error?: string;
   receipt?: string;
   modifying?: boolean;
@@ -171,7 +172,8 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
     {intent ? <div className="assistant-intake-details" aria-label="本次执行意图与内容"><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{afterSummary}</p></div>
       : intake || batch ? <div className="assistant-intake-details" aria-label={batch ? "本次安排明细" : "完整安排明细"}><MarkdownContent content={intake ? intakeSummaryDisplay(turn.afterSummary) : turn.afterSummary} collapseDuplicates={false} /></div>
       : <p className="assistant-change-after"><span>拟调整为</span>{turn.afterSummary}</p>}
-    {eligible && <div className="assistant-confirmation-actions">
+    {eligible && action?.waitingForUpdate && <p role="status">正在处理你刚发的消息，等更新后再核对。</p>}
+    {eligible && !action?.waitingForUpdate && <div className="assistant-confirmation-actions">
       {demoMode && <p>这是演示数据，不会写入资料。</p>}
       {action?.error && <p role="alert">{action.error}</p>}
       <div><Button type="button" disabled={action?.busy} onClick={action?.onConfirm}><CheckCircle2 size={16} />{action?.busy && !action?.cancelling && !action?.modifying ? demoMode ? '正在演示确认…' : intent ? '正在执行…' : '正在保存…' : demoMode ? '演示确认' : intent ? '确认并执行' : intake || batch ? '确认全部保存' : '确认'}</Button>

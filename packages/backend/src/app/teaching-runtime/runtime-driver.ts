@@ -1,7 +1,7 @@
 import type { CommonError, Result } from '@teacher-platform/contracts';
 import type { TeachingQueryTools } from './teaching-query-tools.js';
 
-export const FEEDBACK_DIRECT_WRITING_PROMPT = '你是家长反馈起草助手。平台已准备好本次事实和写作要求。直接按要求返回标题、给家长的正文和一行写作说明。仅依据给定材料润色；略过没有依据的项目。不要查询、调用工具或处理保存，不要输出工具协议、XML 标记或内部过程。';
+export const FEEDBACK_DIRECT_WRITING_PROMPT = '你是家长反馈起草助手。平台已准备好本次事实和输出格式。要求编号计划时，只选择已提供的记录编号和指定选项，正文由平台生成。要求润色正文时，仅依据给定材料润色，返回标题、给家长的正文和一行写作说明，略过没有依据的项目。不要查询、调用工具或处理保存，不要输出工具协议、XML 标记或内部过程。';
 
 export interface TeachingRuntimeInput {
   teacherId: string;
@@ -19,7 +19,7 @@ export interface TeachingRuntimeInput {
   sessionRef: string | null;
   contextEpoch: number;
   checkpoint: TeachingRuntimeCheckpoint | null;
-  /** Current execution seed only; visible conversation history is retrieved on demand. */
+  /** Current execution seed, optionally with bounded read-only follow-up context. */
   history: readonly { role: 'user' | 'assistant'; content: string }[];
   tools: TeachingQueryTools;
   signal: AbortSignal;

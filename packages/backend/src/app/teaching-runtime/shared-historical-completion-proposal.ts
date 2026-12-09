@@ -18,10 +18,10 @@ export interface SharedHistoricalCompletionProposalOptions {
   getClient: () => Promise<PrismaClient>; teacherId: string; conversationId: string; signer: ActionTokenSigner; cipher: FieldCipher;
 }
 
-function summary(candidate: SharedHistoryCandidate): string {
+export function sharedHistorySummary(candidate: SharedHistoryCandidate): string {
   const names = new Map(candidate.students.map(s => [s.id, s.name]));
   const sessions = candidate.sessions.map((s, i) => `${s.day} ${s.start}–${s.end}（北京时间）：${s.attendances.map(a => `${names.get(a.studentId)}${a.status === 'attended' ? '出勤' : '缺勤'}扣 ${a.deductionUnits} 次`).join('、')}${candidate.snapshots[i]?.status === 'completed' ? '（已结算，不重复扣课）' : ''}`);
-  return `补录 ${candidate.sessions.length} 堂小班历史课；${sessions.join('；')}；${candidate.students.map(s => `${s.name}剩余 ${s.before.remaining} → ${s.after.remaining} 次`).join('；')}。确认后整批写入课程、逐人出勤和扣课流水。`;
+  return `补录 ${candidate.sessions.length} 堂小班历史课。地点：${candidate.location}。${candidate.note ? `备注：${candidate.note}。` : ''}\n${sessions.join('\n')}\n${candidate.students.map(s => `${s.name}剩余 ${s.before.remaining} → ${s.after.remaining} 次`).join('、')}。确认后整批写入课程、逐人出勤和扣课流水。`;
 }
 
 export function registerSharedHistoricalCompletionProposal(registry: ToolRegistry, options: SharedHistoricalCompletionProposalOptions): void {
@@ -55,7 +55,7 @@ export function registerSharedHistoricalCompletionProposal(registry: ToolRegistr
     const pending = createPendingActionService({ prisma: db, cipher: options.cipher, actionTokenSigner: options.signer, conversationOwner: {
       async getOwnedConversation(input) { const row = await db.conversation.findFirst({ where: { teacherId: input.teacherId, id: input.conversationId, status: 'active' } }); return row ? ok({ id: row.id, status: row.status }) : err(notFound('会话不存在')); },
     } });
-    const text = summary(candidate);
+    const text = sharedHistorySummary(candidate);
     const saved = await pending.createPendingAction({ teacherId: options.teacherId, conversationId: options.conversationId, toolCallId,
       actionName: SHARED_HISTORICAL_COMPLETION_ACTION, target: { type: 'Student', id: candidate.students[0]!.id }, parameters,
       beforeSummary: candidate.students.map(s => `${s.name}剩余 ${s.before.remaining} 次`).join('；'), afterSummary: text });

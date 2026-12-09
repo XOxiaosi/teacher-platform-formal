@@ -319,7 +319,7 @@ function FeedbackGenerationContext({ generation }: { generation: FeedbackDraftTa
   const records = generation.evidence?.length || 0;
   return <div className="feedback-generation-context" aria-label="反馈生成依据"><p><b>生成说明：</b>{generation.rationale}</p><p className="form-hint">
     {generation.teacherObservation ? '已使用你本次提交的课堂观察。' : ''}
-    {records || !generation.teacherObservation ? `已引用 ${records} 条已核对记录。` : ''}
+    {records || !generation.teacherObservation ? `已核对 ${records} 条记录。` : ''}
     {generation.windowStart && generation.windowEnd ? `范围 ${formatDate(generation.windowStart)} 至 ${formatDate(generation.windowEnd)}。` : ''}
   </p></div>;
 }

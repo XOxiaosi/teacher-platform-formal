@@ -117,6 +117,10 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
   const tasks = session.tasks.length ? session.tasks : messageState?.task ? [messageState.task] : [];
   const latestTask = tasks[0];
   const activeExecutions = new Set(tasks.filter(task => task.status === 'running' || task.status === 'queued').map(task => task.executionId));
+  const submittedExecution = messageState?.task?.executionId;
+  const awaitingNewReply = Boolean(messageState?.pendingTurn && (messageState.sending || !submittedExecution
+    || !session.turns.some(turn => turn.executionId === submittedExecution
+      && (turn.kind === 'assistant' || turn.kind === 'confirmation' || turn.kind === 'error'))));
   const progress = assistantProgressByExecution(session.events);
   const contentSignature = `${visibleTurns.map(turn => `${turn.id}:${'content' in turn ? turn.content.length : turn.kind}`).join('|')}|${liveTail?.eventKey ?? ''}:${liveTail?.content.length ?? 0}|${session.events.at(-1)?.seq ?? ''}`;
   useLayoutEffect(() => {
@@ -339,6 +343,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
           <div key={turn.id} className="assistant-turn-with-process">{timeLabels.has(turn.id) && <time className="assistant-time-divider" dateTime={turn.createdAt}>{timeLabels.get(turn.id)}</time>}<TurnContent turn={turn} testOnlyMode={presentationMode === 'formal' && transport?.runtimeAvailability === 'test_only'} demoMode={presentationMode === 'sample' && transport?.runtimeAvailability === 'test_only'}
             confirmation={turn.kind === 'confirmation' ? {
               status: confirmationStatuses[turn.actionId], busy: confirmationBusy[turn.actionId], modifying: revisionBusyBatchId !== null, cancelling: confirmationCancelling[turn.actionId],
+              waitingForUpdate: awaitingNewReply && turn.parameterSummary.toolName === 'lessons.backfillGroupComplete.prepare',
               error: confirmationError[turn.actionId] ?? requestChangesErrors[turn.actionId], receipt: confirmationReceipts[turn.actionId],
               onConfirm: () => { void finishConfirmation(turn, 'confirm'); }, onModify: () => { void requestConfirmationChanges(turn.actionId, [turn]); },
               onCancel: () => { void finishConfirmation(turn, 'cancel'); },

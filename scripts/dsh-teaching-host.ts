@@ -47,7 +47,13 @@ function businessError(error: { code: string; message: string; field?: string })
   const batchLimitNotice = publicTeachingBatchLimitNotice(error);
   if (batchLimitNotice) return new Error(`${error.code}: ${batchLimitNotice}`);
   const publicMessages = new Set(['参与名单与课程形式不一致', '参与学生不存在', '请明确不重复的参与学生名单',
-    '请补充同一天内有效的开始和结束时间', '请提供具体日期，或每周星期以准备最近一次上课的确认卡']);
+    '请补充同一天内有效的开始和结束时间', '请提供具体日期，或每周星期以准备最近一次上课的确认卡',
+    '这批堂数和老师指定的范围不一致，尚未补录', '这批日期超出老师指定的截止范围，尚未补录',
+    '请按原补录清单的日期顺序选择前几堂，尚未补录',
+    '没找到这次补录的原安排，请明确学生和课次日期', '这条消息只接续小班补录，请另发消息办理其他事项',
+    '每堂必须给出有效北京时间和实际成员的出勤情况', '请明确每名实际成员及出勤状态',
+    '已有课程时间、形式或成员与补录不一致，请核对原课', '该时段存在重叠课程，请先核对',
+    '已有完课的出勤或扣课不同，请先核对原记录', '只能补录已经结束的课程', '历史课程不能重复或互相重叠']);
   const message = publicMessages.has(error.message) ? error.message
     : error.code === 'NOT_FOUND' ? '未找到可操作的教学资料，请先查询并使用返回的学生编号。'
       : error.code === 'VALIDATION_ERROR' ? '参数不符合要求，请核对本轮提供的信息，不要原样重复调用。'

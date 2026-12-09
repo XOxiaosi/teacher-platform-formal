@@ -10,6 +10,7 @@ import { AiBudgetError } from '../../features/provider-usage/ai-budget-policy.js
 import type { TrustedClock } from '../../shared/trusted-clock/index.js';
 import { safeToolDefinitions } from './real-dsh-runtime.js';
 import { unsupportedTeachingReply } from './teaching-request-policy.js';
+import { HISTORICAL_BACKFILL_CONTEXT_PREFIX } from './history-backfill-continuation.js';
 
 export const OCTOP_RUNTIME_VERSION = 'octop-v1';
 
@@ -95,7 +96,10 @@ export function createOctopTeachingRuntime(options: OctopOptions): TeachingRunti
       let stage = 'start';
       let stopMessage = 'Octop 未完成本次请求，请核对已有操作回执。';
       try {
-        send({ sessionId, model: options.model, message: input.message, prompt, tools: definitions,
+        const backfillContext = directFeedback ? undefined : input.history.find(turn => turn.role === 'assistant'
+          && turn.content.startsWith(HISTORICAL_BACKFILL_CONTEXT_PREFIX));
+        const message = backfillContext ? `${backfillContext.content}\n\n本轮教师原话：\n${input.message}` : input.message;
+        send({ sessionId, model: options.model, message, prompt, tools: definitions,
           maxInputTokens: policy.maxInputTokens, maxOutputTokens: policy.maxOutputTokens });
         for await (const line of lines) {
           if (signal.aborted || line.length > 1_000_000) throw new Error('OCTOP_PROTOCOL');

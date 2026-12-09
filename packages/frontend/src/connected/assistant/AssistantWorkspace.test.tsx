@@ -133,6 +133,30 @@ describe('persistent assistant chat', () => {
     expect(screen.getAllByText(content)).toHaveLength(1);
   });
 
+  it('waits for the new small-group backfill card before offering confirmation again', async () => {
+    const transport = makeTransport();
+    const task = { id: 'updated-task', executionId: 'updated-execution', status: 'waiting_confirmation' as const, summary: '' };
+    const accepted = deferred<{ accepted: true; task: typeof task }>();
+    transport.sendMessage.mockReturnValue(accepted.promise);
+    const original: ConfirmationTurnDto = { ...proposal(), actionName: 'assistant.intent', afterSummary: '补录 15 堂',
+      executionId: 'previous-execution', parameterSummary: { toolName: 'lessons.backfillGroupComplete.prepare' } };
+    const updated: ConfirmationTurnDto = { ...original, id: 'updated-card', actionId: 'updated-action',
+      actionToken: 'updated-token', executionId: task.executionId, afterSummary: '补录 10 堂' };
+    api.turns.mockResolvedValue({ items: [original], previousCursor: null });
+    render(<AssistantWorkspace teacherId="teacher-a" transport={transport} />);
+    expect(await screen.findByRole('button', { name: '确认并执行' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('交给教学助手的工作'), { target: { value: '先只补到十月三十一日' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByText('正在处理你刚发的消息，等更新后再核对。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认并执行' })).not.toBeInTheDocument();
+    api.turns.mockResolvedValue({ items: [{ ...original, status: 'cancelled', actionToken: null }, updated], previousCursor: null });
+    api.confirm.mockResolvedValue({ pendingAction: { id: updated.actionId, status: 'consumed' }, result: { summary: '已补录 10 堂' } });
+    await act(async () => accepted.resolve({ accepted: true, task }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认并执行' }));
+    expect(api.confirm).toHaveBeenCalledWith('teacher-a', updated.actionId, updated.actionToken);
+    expect(await screen.findByText('已补录 10 堂')).toBeInTheDocument();
+  });
+
   it.each([
     ['scheduling.rule.setEnabled', 'RecurrenceRule', '#/schedules', '查看课表'],
     ['materials.candidate.update', 'CaptureCandidate', '#/captures', '查看待核对材料'],

@@ -7,7 +7,7 @@ import { createFeedbackServices } from '../../../src/app/composition/feedback-se
 import type { TeachingRuntimeDriver } from '../../../src/app/teaching-runtime/runtime-driver.js';
 import { feedbackRecordInclude, projectFeedbackEvidence } from '../../../src/features/feedback/feedback-evidence-resolver.js';
 import type { FeedbackDraftEvidence, FeedbackDraftGeneratorExecutor } from '../../../src/features/feedback/types.js';
-import { cipher, createStudentFixture, prisma, seedAuthoritativeEvidence, TEACHER_A, TEACHER_B } from './feedback-service.fixtures.js';
+import { cipher, createLessonFixture, createStudentFixture, prisma, seedAuthoritativeEvidence, TEACHER_A, TEACHER_B } from './feedback-service.fixtures.js';
 
 function setup(evidence: FeedbackDraftEvidence[] = [], failSave = false) {
   const context = { execute: vi.fn(async ({ studentId }: { studentId: string }) => ok({ studentId, lessonIds: [], evidence,
@@ -41,29 +41,113 @@ describe('teacher feedback generation saves a draft automatically', () => {
   });
 
   it.each([
-    { observations: '', reply: '家长您好，今天讲了受力分析，目前课上没有安排小测，上次作业这次也没有提交相关信息，所以就先不说了。作业是讲义第二页。',
-      expected: '家长您好，今天讲了受力分析。作业是讲义第二页。' },
-    { observations: '\n课堂小测：未安排小测\n上次作业：还有题目需要订正', reply: '家长您好，今天讲了受力分析。本节课没有安排小测，上次作业还有题目需要订正。作业是讲义第二页。',
-      expected: '家长您好，今天讲了受力分析。本节课没有安排小测，上次作业还有题目需要订正。作业是讲义第二页。' },
-  ])('removes unsupported lesson clauses but keeps explicit observations and the rest of the feedback', async ({ observations, reply, expected }) => {
+    { observations: '', note: '今天讲了受力分析，作业是讲义第二页。',
+      reply: '今天测验满分，上次作业准确率很高。',
+      expected: ['听得很专注', '今天讲了受力分析，作业是讲义第二页。'], excluded: ['测验', '上次作业', '满分'] },
+    { observations: '课堂小测：未安排小测\n上次作业：还有题目需要订正\n本次作业：本次未布置作业\n', note: '今天讲了受力分析。',
+      reply: '孩子今天的小测得了98分，作业全部正确。另布置讲义第二页，请家长监督。',
+      expected: ['今天讲了受力分析。', '没有安排小测', '上次作业还有题目需要订正', '没有布置作业'],
+      excluded: ['98分', '全部正确', '讲义第二页', '家长监督'] },
+  ])('drafts from the selected classroom facts even when the model invents or reverses them', async ({ observations, note, reply, expected, excluded }) => {
     const student = await createStudentFixture(TEACHER_A, '反馈测试学生');
     await seedAuthoritativeEvidence(student.id, TEACHER_A, [{ id: 'old-observation', type: 'record', occurredAt: '2026-09-01T00:00:00.000Z', category: 'lesson_observation', summary: '上周讲了欧姆定律' }]);
     const run = vi.fn<TeachingRuntimeDriver['run']>().mockResolvedValue(ok({ sessionRef: 'observation-draft', status: 'succeeded', checkpoint: null,
       reply: `标题：模型拟的标题\n内容：${reply}\n所以这样写：来自老师本次勾选和补充。`,
       cost: { modelCalls: 1, inputTokens: 100, outputTokens: 40, toolCalls: 0, synthetic: true } }));
     const { feedbackDraftTasks } = createFeedbackServices(prisma, async () => prisma, cipher, { availability: 'test', runtimeVersion: 'dsh-v1', run });
-    const teacherObservation = `课堂表现：听课专注\n教师补充：今天讲了受力分析，作业是讲义第二页。${observations}`;
+    const teacherObservation = `课堂表现：听课专注\n${observations}教师补充：${note}`;
     const result = await feedbackDraftTasks.create({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'observations-alone', autoSave: true, teacherObservation });
     expect(result).toMatchObject({ ok: true, value: { task: { status: 'saved', savedFeedbackId: expect.any(String) } } });
     if (!result.ok || !result.value.task.savedFeedbackId) throw new Error('no saved feedback');
     expect(run).toHaveBeenCalledOnce();
-    expect(run.mock.calls[0][0].message).toContain('作业是讲义第二页');
+    expect(run.mock.calls[0][0].message).toContain(note);
     expect(run.mock.calls[0][0].message).not.toContain('上周讲了欧姆定律');
     const service = createFeedbackService({ prisma, cipher });
     const feedbackId = result.value.task.savedFeedbackId;
-    expect(await service.getFeedback({ teacherId: TEACHER_A, feedbackId })).toMatchObject({ ok: true, value: { title: '反馈测试学生课后反馈', content: expected, status: 'draft', sentAt: null } });
+    const saved = await service.getFeedback({ teacherId: TEACHER_A, feedbackId });
+    expect(saved).toMatchObject({ ok: true, value: { title: '反馈测试学生课后反馈', status: 'draft', sentAt: null } });
+    if (!saved.ok) throw new Error(saved.error.message);
+    for (const fact of expected) expect(saved.value.content).toContain(fact);
+    for (const unsupported of excluded) expect(saved.value.content).not.toContain(unsupported);
     expect(await service.getFeedbackSnapshot({ teacherId: TEACHER_A, feedbackId })).toMatchObject({ ok: true, value: { evidence: [{ type: 'teacher_observation', summary: teacherObservation }] } });
     expect(await service.getFeedbackSnapshot({ teacherId: TEACHER_B, feedbackId })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+  });
+
+  it.each([true, false])('keeps linked older facts separate from current observations (observed: %s)', async observed => {
+    const student = await createStudentFixture(TEACHER_A, '关联记录学生');
+    const lesson = await createLessonFixture(TEACHER_A, student.id);
+    const older = '本节课小测得了98分，布置讲义第二页。';
+    await seedAuthoritativeEvidence(student.id, TEACHER_A, [{ id: 'linked-older-observation', type: 'record',
+      occurredAt: '2026-08-24T16:30:00.000Z', category: 'lesson_observation', summary: older }]);
+    await prisma.studentRecord.update({ where: { id: 'linked-older-observation' },
+      data: { structuredData: cipher.encryptJson({ lessonId: lesson.id }) } });
+    const run = vi.fn<TeachingRuntimeDriver['run']>().mockResolvedValue(ok({ sessionRef: 'linked-fact-draft', status: 'succeeded', checkpoint: null,
+      reply: '标题：关联课堂\n内容：{"records":[1],"lead":"notes"}\n所以这样写：按记录组织。',
+      cost: { modelCalls: 1, inputTokens: 100, outputTokens: 40, toolCalls: 0, synthetic: true } }));
+    const { feedbackDraftTasks } = createFeedbackServices(prisma, async () => prisma, cipher, { availability: 'test', runtimeVersion: 'dsh-v1', run });
+    const teacherObservation = observed ? '课堂小测：未安排小测\n本次作业：本次未布置作业\n教师补充：本节课练习了摩擦力。' : '';
+    const result = await feedbackDraftTasks.create({ teacherId: TEACHER_A, studentId: student.id, lessonIds: [lesson.id],
+      clientRequestId: 'linked-observation', autoSave: true, teacherObservation });
+    expect(result).toMatchObject({ ok: true, value: { task: { status: 'saved', savedFeedbackId: expect.any(String) } } });
+    if (!result.ok || !result.value.task.savedFeedbackId) throw new Error('no saved draft');
+    const feedbackId = result.value.task.savedFeedbackId;
+    const service = createFeedbackService({ prisma, cipher });
+    const saved = await service.getFeedback({ teacherId: TEACHER_A, feedbackId });
+    expect(saved).toMatchObject({ ok: true, value: { status: 'draft', sentAt: null } });
+    if (!saved.ok) throw new Error(saved.error.message);
+    const modelInput = run.mock.calls[0][0].message;
+    if (observed) {
+      expect(saved.value.content).toContain('本节课没有安排小测。');
+      expect(saved.value.content).toContain('这次没有布置作业。');
+      expect(saved.value.content).toContain('本节课练习了摩擦力。');
+      expect(saved.value.content).not.toMatch(/98分|讲义第二页/u);
+      expect(modelInput).not.toContain(older);
+    } else {
+      expect(saved.value.content).toContain(`2026年8月25日的记录：${older}`);
+      expect(modelInput).toContain(older);
+    }
+    expect(await service.getFeedbackSnapshot({ teacherId: TEACHER_A, feedbackId })).toMatchObject({ ok: true, value: {
+      evidence: expect.arrayContaining([expect.objectContaining({ id: 'linked-older-observation', summary: older })]),
+    } });
+  });
+
+  it('selects phase records by number without saving a fabricated plan field or out-of-range record', async () => {
+    const student = await createStudentFixture(TEACHER_A, '阶段反馈学生');
+    await seedAuthoritativeEvidence(student.id, TEACHER_A, [
+      { id: 'phase-earlier-observation', type: 'record', occurredAt: '2026-09-01T08:00:00Z', category: 'lesson_observation', summary: '会检查图像横轴单位' },
+      { id: 'phase-later-observation', type: 'record', occurredAt: '2026-09-02T08:00:00Z', category: 'lesson_observation', summary: '受力图还需要多练' },
+      { id: 'phase-outside-observation', type: 'record', occurredAt: '2026-08-31T08:00:00Z', category: 'lesson_observation', summary: '范围外学了动量' },
+    ]);
+    const run = vi.fn<TeachingRuntimeDriver['run']>().mockResolvedValue(ok({ sessionRef: 'phase-fact-draft', status: 'succeeded', checkpoint: null,
+      reply: '标题：擅自拟标题\n内容：{"records":[2],"lead":"observation","extra":"物理听写得98分"}\n所以这样写：家长需要督促每天两小时。',
+      cost: { modelCalls: 1, inputTokens: 100, outputTokens: 40, toolCalls: 0, synthetic: true } }));
+    const { feedbackDraftTasks } = createFeedbackServices(prisma, async () => prisma, cipher, { availability: 'test', runtimeVersion: 'dsh-v1', run });
+    const result = await feedbackDraftTasks.create({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'phase-facts', autoSave: true,
+      period: { from: '2026-09-01', to: '2026-09-02' } });
+    expect(result).toMatchObject({ ok: true, value: { task: { status: 'saved', savedFeedbackId: expect.any(String) } } });
+    if (!result.ok || !result.value.task.savedFeedbackId) throw new Error('no saved phase feedback');
+    const service = createFeedbackService({ prisma, cipher });
+    const saved = await service.getFeedback({ teacherId: TEACHER_A, feedbackId: result.value.task.savedFeedbackId });
+    expect(saved).toMatchObject({ ok: true, value: { title: '阶段反馈学生阶段反馈', status: 'draft', sentAt: null } });
+    if (!saved.ok) throw new Error(saved.error.message);
+    expect(saved.value.content).toContain('9月1日，会检查图像横轴单位。');
+    expect(saved.value.content).not.toMatch(/受力图|动量|98分|两小时/u);
+    expect(run.mock.calls[0][0].message).not.toContain('范围外学了动量');
+    const snapshot = await service.getFeedbackSnapshot({ teacherId: TEACHER_A, feedbackId: result.value.task.savedFeedbackId });
+    expect(snapshot).toMatchObject({ ok: true, value: { evidence: [{ id: 'phase-later-observation' }, { id: 'phase-earlier-observation' }] } });
+  });
+
+  it('does not call the model or fall back to stale records when the classroom observation is empty', async () => {
+    const student = await createStudentFixture(TEACHER_A, '没有观察的学生');
+    await seedAuthoritativeEvidence(student.id, TEACHER_A, [{ id: 'old-fact', type: 'record',
+      occurredAt: '2026-09-01T08:00:00Z', category: 'lesson_observation', summary: '以前做了光学实验' }]);
+    const run = vi.fn<TeachingRuntimeDriver['run']>();
+    const { feedbackDraftTasks } = createFeedbackServices(prisma, async () => prisma, cipher, { availability: 'test', runtimeVersion: 'dsh-v1', run });
+    expect(await feedbackDraftTasks.create({ teacherId: TEACHER_A, studentId: student.id,
+      clientRequestId: 'no-lesson-fact', teacherObservation: '', autoSave: true }))
+      .toMatchObject({ ok: true, value: { task: { status: 'failed', savedFeedbackId: null, error: { code: 'VALIDATION_ERROR' } } } });
+    expect(run).not.toHaveBeenCalled();
+    expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(0);
   });
 
   it('saves one encrypted draft and evidence snapshot, never reviewed or sent; repeated creation returns the same receipt', async () => {

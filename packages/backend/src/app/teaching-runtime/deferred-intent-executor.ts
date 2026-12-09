@@ -15,6 +15,7 @@ import type { TeachingSourceAccess } from '../../features/teaching-tasks/types.j
 import { parseCompletedScheduleVoid, previewCompletedScheduleVoid } from '../confirmation/completed-schedule-void.js';
 import { intakeAuthorizationFromSource } from './source-intake-authorization.js';
 import { explicitReviewRequested } from './source-write-scope.js';
+import { SHARED_HISTORICAL_COMPLETION_TOOL } from './shared-historical-completion-proposal.js';
 
 const invalid = (message: string) => err(validationError(message, 'intentConfirmation'));
 const VERIFIED_COMPLETION_READBACKS = new Set(['lessons.complete.prepare', 'lessons.backfillComplete.prepare',
@@ -25,6 +26,8 @@ function readPlan(value: unknown): DeferredIntentPlan | null {
     || typeof value.executionId !== 'string' || typeof value.sourceTurnId !== 'string' || typeof value.sourceHash !== 'string'
     || !Number.isSafeInteger(value.sourceSeq)
     || (value.attendanceCorrectionHash !== undefined && (typeof value.attendanceCorrectionHash !== 'string' || !/^[a-f0-9]{64}$/u.test(value.attendanceCorrectionHash)))
+    || (value.sharedHistoryHash !== undefined && (value.toolName !== SHARED_HISTORICAL_COMPLETION_TOOL
+      || typeof value.sharedHistoryHash !== 'string' || !/^[a-f0-9]{64}$/u.test(value.sharedHistoryHash)))
     || typeof value.referenceTime !== 'string' || !Number.isInteger(value.contextEpoch) || typeof value.planHash !== 'string') return null;
   const { planHash, ...body } = value;
   return intentHash(body) === planHash ? value as unknown as DeferredIntentPlan : null;
@@ -38,6 +41,9 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
     const plan = readPlan(input.parameters);
     if (!plan || input.target.type !== 'TeacherPreference' || input.target.id !== input.teacherId) return invalid('意图确认内容无效');
     if (input.executionSource === 'agent-autosave' && plan.intentResolution !== 'clear') return invalid('语义尚未明确，不能直接执行');
+    if (input.executionSource === 'agent-autosave' && plan.sharedHistoryHash) return invalid('请先核对小班补录确认卡');
+    if (input.executionSource !== 'agent-autosave' && plan.toolName === SHARED_HISTORICAL_COMPLETION_TOOL && !plan.sharedHistoryHash)
+      return invalid('旧补录卡缺少课次和余额的核对记录，请重新生成小班补录卡');
     if (input.executionSource === 'agent-autosave' && requiresMaterialCandidateReview(plan.toolName)) return invalid('请先核对材料候选并确认');
     if (plan.toolName === 'lessons.statusCorrection.prepare') {
       if (input.executionSource === 'agent-autosave' && plan.attendanceCorrectionHash) return invalid('请先核对出勤更正确认卡');
@@ -58,6 +64,13 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
       return err(notFound('原意图已变化或任务已失效，请重新确认'));
     if (input.executionSource === 'agent-autosave' && explicitReviewRequested(sourceText))
       return invalid('老师要求先核对，请先确认操作卡');
+    if (plan.sharedHistoryHash) {
+      const later = await tx.conversationTurn.findMany({ where: { teacherId: input.teacherId, conversationId: parent.conversationId,
+        role: 'user', seq: { gt: plan.sourceSeq } }, select: { content: true, redactedAtTs: true, invalidatedAtTs: true }, take: 17 });
+      const assent = /^(?:对|对的|是|是的|是这样|好的?|就这样|确认(?:补录)?|同意|可以|没问题|谢谢)[\s。！!]*$/u;
+      if (later.length >= 17 || later.some(turn => turn.redactedAtTs || turn.invalidatedAtTs || !assent.test(decryptFieldValue(cipher, turn.content).trim())))
+        return invalid('老师已更新补录范围，请核对新的补录卡');
+    }
     if (!await memorySourcesCurrent(tx, input.teacherId, plan.executionId, sourceAccess))
       return invalid('历史记忆来源已删除或更改，请发送新消息重新整理意图');
     if (plan.toolName === 'scheduling.cancel.prepare' && typeof plan.args.scheduleId === 'string') {
@@ -95,6 +108,11 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
     if (!child || child.id === parent.id) return invalid('意图操作归属不一致');
     if (plan.attendanceCorrectionHash && intentHash(decryptJsonFieldValue(cipher, child.parameters)) !== plan.attendanceCorrectionHash)
       return invalid('出勤或课时余额已变化，请重新核对出勤更正');
+    if (plan.sharedHistoryHash) {
+      const snapshot = decryptJsonFieldValue(cipher, child.parameters);
+      if (!object(snapshot) || !object(snapshot.candidate) || intentHash(snapshot.candidate) !== plan.sharedHistoryHash)
+        return invalid('课程、出勤或余额已变化，请重新核对小班补录');
+    }
     if (child.status === 'consumed') {
       const receiptOwner = child.batchParentId ? await tx.pendingAction.findFirst({ where: { id: child.batchParentId, teacherId: input.teacherId,
         conversationId: parent.conversationId, actionName: INTENT_ACTION, status: 'consumed' }, select: { id: true } }) : child;

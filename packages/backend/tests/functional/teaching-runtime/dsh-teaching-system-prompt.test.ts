@@ -19,7 +19,8 @@ const prompt = (message: string, names: string[] = [], history: Array<{ role: 'u
 it('uses only the direct-writing prompt for standalone parent feedback', () => {
   const request = { message: '根据核对的课堂事实起草家长反馈', writingMode: 'feedback_draft' as const, tools: [] };
   const direct = teachingSystemPrompt(request, at);
-  expect(direct).toContain('直接按要求返回标题、给家长的正文和一行写作说明');
+  expect(direct).toContain('要求编号计划时，只选择已提供的记录编号和指定选项，正文由平台生成');
+  expect(direct).toContain('要求润色正文时，仅依据给定材料润色，返回标题、给家长的正文和一行写作说明');
   expect(direct).not.toMatch(/feedback\.(?:methodology|prepare|saveDraft)/u);
   expect(prompt(request.message, ['feedback.prepare', 'feedback.saveDraft'])).toContain('feedback.prepare');
 });
