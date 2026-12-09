@@ -1,3 +1,4 @@
+import { MAX_HISTORY_SESSIONS } from './teaching-batch-limits.js';
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, notFound, ok, versionConflict } from '@teacher-platform/contracts';
@@ -25,9 +26,9 @@ function summary(candidate: SharedHistoryCandidate): string {
 
 export function registerSharedHistoricalCompletionProposal(registry: ToolRegistry, options: SharedHistoricalCompletionProposalOptions): void {
   registry.register({ name: SHARED_HISTORICAL_COMPLETION_TOOL, sideEffect: 'create',
-    description: '准备一张多人历史小班补录确认卡，不直接写入。逐堂提供真实北京时间和当堂全部实际成员的明确出勤，不能从次数猜日期或缺勤。出勤默认扣1次、缺勤扣0次，可明确修改扣次；不同学生可参加不同堂数。已有同课复用，不重复扣课。',
+    description: `准备一张多人历史小班补录确认卡，每批最多 ${MAX_HISTORY_SESSIONS} 堂，不直接写入。逐堂提供真实北京时间和当堂全部实际成员的明确出勤，不能从次数猜日期或缺勤。出勤默认扣1次、缺勤扣0次，可明确修改扣次；不同学生可参加不同堂数。已有同课复用，不重复扣课。`,
     parameters: { type: 'object', additionalProperties: false, properties: {
-      sessions: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', additionalProperties: false, properties: {
+      sessions: { type: 'array', minItems: 1, maxItems: MAX_HISTORY_SESSIONS, items: { type: 'object', additionalProperties: false, properties: {
         day: { type: 'string', description: '教师明确提供的实际北京时间 YYYY-MM-DD' }, start: { type: 'string' }, end: { type: 'string' },
         attendances: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', additionalProperties: false, properties: {
           studentId: { type: 'string', description: '查询得到的本教师已有学生 ID；尚未加入该堂课程的学生不要列入' }, status: { type: 'string', enum: ['attended', 'absent'] },

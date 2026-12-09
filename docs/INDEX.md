@@ -55,6 +55,7 @@
 
 ## A26 清晰指令直接执行
 
+- 助手批量上限及超限提示入口为 `teaching-batch-limits.ts`，适用于历史补录和批量建档。原确认服务保存完整的批量明细，DSH 和助手任务回复保留可公开的超限说明。
 `deferred-intent-format.ts`提供语义清晰/待澄清的协议；`deferred-intent.ts`绑定当前消息与任务并区分执行方式；`direct-intent-execution.ts`复用原业务执行器，在同事务保存结果和真实来源审计。`deferred-intent-executor.ts`兼容直接执行与确认回执重放；`task-runtime-runner.ts`汇总实际结果，`dsh-intent-confirmation-prompt.ts`指导只在关键歧义时补问。网页`business-outcomes.ts`保留结果导航并合并重复正文，微信沿用同任务最终回复。验收入口为`direct-intent-execution.test.ts`、原意图/确认测试和`DirectExecution.test.tsx`；需求见PRODUCT A26，状态见PROJECT_LOG A26。
 
 ## 独立首页设计交付定位

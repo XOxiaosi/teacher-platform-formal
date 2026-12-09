@@ -1,3 +1,4 @@
+import { MAX_HISTORY_SESSIONS } from './teaching-batch-limits.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createLessonLedgerService, type LessonLedgerBalance } from '../../features/payments/index.js';
@@ -19,7 +20,7 @@ export const sessionStart = (s: SharedSession) => new Date(`${s.day}T${s.start}:
 export const sessionEnd = (s: SharedSession) => new Date(`${s.day}T${s.end}:00+08:00`);
 
 export function parseSharedHistory(raw: unknown, now: Date): Result<SharedHistoryRequest, CommonError> {
-  if (!plain(raw) || !exactKeys(raw, ['sessions', 'location', 'note']) || !Array.isArray(raw.sessions) || raw.sessions.length < 1 || raw.sessions.length > 10) return invalidSharedHistory('请提供 1 至 10 堂实际历史课程');
+  if (!plain(raw) || !exactKeys(raw, ['sessions', 'location', 'note']) || !Array.isArray(raw.sessions) || raw.sessions.length < 1 || raw.sessions.length > MAX_HISTORY_SESSIONS) return invalidSharedHistory(`请提供 1 至 ${MAX_HISTORY_SESSIONS} 堂实际历史课程`);
   if (raw.location !== undefined && (typeof raw.location !== 'string' || raw.location.length > 200)) return invalidSharedHistory('地点格式无效');
   if (raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > 1000)) return invalidSharedHistory('备注格式无效');
   const sessions: SharedSession[] = [];

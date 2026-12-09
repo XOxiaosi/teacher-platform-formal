@@ -19,6 +19,7 @@ import { executeDirectIntent, readDirectIntentReceipt } from './direct-intent-ex
 import { parseCreateCandidate, STUDENT_CREATE_REPLY_HINT } from '../confirmation/teaching-create-actions.js';
 import { previewLessonStatusCorrectionProposal } from './lesson-status-correction-proposal.js';
 import { parseSharedHistory } from './shared-historical-completion-snapshot.js';
+import { teachingBatchLimitError } from './teaching-batch-limits.js';
 
 export interface DeferredIntentOptions {
   getClient: () => Promise<PrismaClient>; cipher: FieldCipher; signer: ActionTokenSigner;
@@ -50,6 +51,8 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
     const materialReview = requiresMaterialCandidateReview(definition.name);
     return registry.register(deferredDefinition(definition), async (raw, context) => {
       if (context.teacherId !== options.teacherId) return err(notFound('会话不存在'));
+      const batchLimit = object(raw) ? teachingBatchLimitError(definition.name, raw) : undefined;
+      if (batchLimit) return err(batchLimit);
       const supplied = jsonArguments(raw);
       if (!supplied || supplied.intent !== undefined && (typeof supplied.intent !== 'string' || supplied.intent.length > 4_000)
         || supplied.replaceIntentId !== undefined && (typeof supplied.replaceIntentId !== 'string' || supplied.replaceIntentId.length > 128)

@@ -132,6 +132,7 @@ COPY --from=build /app/scripts/dsh-intent-confirmation-prompt.ts ./scripts/dsh-i
 COPY --from=build /app/scripts/dsh-teaching-content-prompt.ts ./scripts/dsh-teaching-content-prompt.ts
 COPY --from=build /app/packages/backend/src/app/teaching-runtime/dsh-adapter-contract.ts ./packages/backend/src/app/teaching-runtime/dsh-adapter-contract.ts
 COPY --from=build /app/packages/backend/src/app/teaching-runtime/runtime-driver.ts ./packages/backend/src/app/teaching-runtime/runtime-driver.ts
+COPY --from=build /app/packages/backend/src/app/teaching-runtime/teaching-batch-limits.ts ./packages/backend/src/app/teaching-runtime/teaching-batch-limits.ts
 COPY --from=build /app/packages/backend/src/app/teaching-runtime/teaching-capabilities.ts ./packages/backend/src/app/teaching-runtime/teaching-capabilities.ts
 # Exercise the trimmed runtime, not the larger build tree. No provider call.
 RUN cd /opt/dsh \

@@ -49,6 +49,13 @@ const rules: Array<[RegExp, RegExp]> = [
 
 const unquotedSource = (source: string) => source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
 
+/** Undo is an independent business write, never an automatic repair step. */
+export function explicitUndoRequest(message: string): boolean {
+  const text = message.trim();
+  if (/(?:不要|不必|无需|别|不能|禁止|不允许).{0,8}(?:撤回|撤销|撤消|撤掉|回滚|回退|还原|undo)/iu.test(text)) return false;
+  return /撤回|撤销|撤消|撤掉|回滚|回退|还原|undo|恢复.{0,8}(?:原状|原来|之前|上次)|取消.{0,8}(?:刚才|上次|之前)/iu.test(text);
+}
+
 export function explicitReviewRequested(source: string): boolean {
   const text = unquotedSource(source);
   const review = /(?:先|只|仅)\s*(?:(?:给(?:我)?|发(?:给我)?|出|展示|生成|准备)?\s*(?:一张)?\s*(?:核对卡|确认卡|预览)|(?:给我|让我|由我)\s*(?:核对|确认))|(?:确认|核对)(?:完|好)?(?:以后|之后|后)\s*再(?:保存|写入|执行|更正|扣课)/gu;

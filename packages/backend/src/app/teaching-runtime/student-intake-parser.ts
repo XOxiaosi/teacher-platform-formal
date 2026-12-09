@@ -1,3 +1,4 @@
+import { MAX_HISTORY_SESSIONS, MAX_INTAKE_STUDENTS } from './teaching-batch-limits.js';
 import { createHash } from 'node:crypto';
 import { err, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { parseCreateCandidate } from '../confirmation/teaching-create-actions.js';
@@ -22,7 +23,7 @@ export function intakeWeeklySchedules(request: Pick<StudentIntakeRequest, 'weekl
 
 export function parseStudentIntake(raw: unknown, now: Date): Result<StudentIntakeRequest, CommonError> {
   if (!plainIntake(raw) || !keys(raw, ['students', 'weeklySchedule', 'weeklySchedules', 'onceSchedule', 'historySessions', 'historyFormat', 'location', 'note'])
-    || !Array.isArray(raw.students) || !raw.students.length || raw.students.length > 10) return invalidIntake('请提供 1 至 10 名学生及完整安排');
+    || !Array.isArray(raw.students) || !raw.students.length || raw.students.length > MAX_INTAKE_STUDENTS) return invalidIntake(`请提供 1 至 ${MAX_INTAKE_STUDENTS} 名学生及完整安排`);
   const students: IntakeStudent[] = [];
   for (const s of raw.students) {
     if (!plainIntake(s) || !keys(s, ['key', 'name', 'grade', 'studentId', 'unitPriceCents', 'payment']) || !text(s.key, 64)
@@ -84,6 +85,7 @@ export function parseStudentIntake(raw: unknown, now: Date): Result<StudentIntak
   let historySessions: SharedSession[] = [];
   if (raw.historySessions !== undefined) {
     if (!Array.isArray(raw.historySessions)) return invalidIntake('历史课程格式无效');
+    if (raw.historySessions.length > MAX_HISTORY_SESSIONS) return invalidIntake(`同一批最多补录 ${MAX_HISTORY_SESSIONS} 堂历史课程`);
     const transformed = [];
     for (const s of raw.historySessions) {
       if (!plainIntake(s) || !keys(s, ['day', 'start', 'end', 'attendances']) || !Array.isArray(s.attendances)) return invalidIntake('历史课程格式无效');

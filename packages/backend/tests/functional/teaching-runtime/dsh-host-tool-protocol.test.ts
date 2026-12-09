@@ -191,6 +191,18 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     await expect(pending).rejects.toThrow('参与名单与课程形式不一致');
     expect(bridge.failed).toBe(false);
   });
+  it.each([
+    ['history.31', '历史补录本次提交了 31 堂，单批最多 30 堂。'],
+    ['students.201', '批量建档本次提交了 201 人，单批最多 200 人。'],
+  ])('forwards the safe batch rejection %s and drops internal error text', async (reason, notice) => {
+    const bridge = createHostToolBridge(request, vi.fn());
+    const pending = bridge.execute('students.balance', {});
+    bridge.receive({ ...response(), result: { ok: false, error: {
+      code: 'VALIDATION_ERROR', field: `teachingBatchLimit.${reason}`, message: 'sensitive-original',
+    } } });
+    await expect(pending).rejects.toThrow(`VALIDATION_ERROR: ${notice}本批未保存，请分批提交。`);
+    expect(bridge.failed).toBe(false);
+  });
   it('retains the final explanation after tool failure and counts cached input exactly once', () => {
     const result = summarizeDshTurn([
       { type: 'assistant/message', data: { usage: { inputTokens: 10, cacheReadTokens: 90, outputTokens: 20, totalTokens: 120 }, message: { content: [] } } },

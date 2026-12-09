@@ -9,6 +9,7 @@ export const bridgeFiles = [
   'scripts/dsh-teaching-content-prompt.ts',
   'packages/backend/src/app/teaching-runtime/dsh-adapter-contract.ts',
   'packages/backend/src/app/teaching-runtime/runtime-driver.ts',
+  'packages/backend/src/app/teaching-runtime/teaching-batch-limits.ts',
   'packages/backend/src/app/teaching-runtime/teaching-capabilities.ts',
 ];
 

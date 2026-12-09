@@ -90,7 +90,7 @@ describe('PendingActionService.createPendingAction', () => {
     if (created.ok) expect(created.value.pendingAction.afterSummary).toBe(expanded.afterSummary);
     const ordinary = await service.createPendingAction(createInput(conversation.id, { ...expanded, toolCallId: 'ordinary' }));
     expect(ordinary.ok).toBe(false);
-    for (const oversized of [{ afterSummary: 'x'.repeat(8_001) }, { parameters: { snapshot: 'x'.repeat(65_537) } }]) {
+    for (const oversized of [{ afterSummary: 'x'.repeat(131_073) }, { parameters: { snapshot: 'x'.repeat(1_048_577) } }]) {
       expect((await service.createPendingAction(createInput(conversation.id, {
         actionName: 'students.intake', toolCallId: 'oversized', ...oversized,
       }))).ok).toBe(false);

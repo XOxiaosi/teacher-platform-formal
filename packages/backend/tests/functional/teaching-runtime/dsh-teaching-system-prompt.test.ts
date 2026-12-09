@@ -70,7 +70,7 @@ describe('current-turn teaching system prompt', () => {
   it.each(['给这个学生出10道数学题', '分析这个学生的成绩变化'])('keeps content reads and current policy for ordinary language: %s', message => {
     const definitions = projectTeachingModelToolDefinitions(message, realQueryTools().definitions);
     expect(definitions.map(tool => tool.name)).toEqual(expect.arrayContaining(['content.get', 'content.context', 'content.analytics']));
-    expect(teachingSystemPrompt({ message, tools: definitions }, at)).toContain('content.save/update只保存和修订learning_report/exercise草稿');
+    expect(teachingSystemPrompt({ message, tools: definitions }, at)).toContain('content.save/update只能自动保存和修订learning_report/exercise生成草稿');
   });
   it('routes requests for a report and assessment presentation to the saved-content tools', () => {
     const message = '按我的习惯给小林做一份学情报告，再做一份讲评课PPT';

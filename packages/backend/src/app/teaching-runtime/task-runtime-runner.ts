@@ -7,8 +7,9 @@ import { deferredIntentRegistry } from './deferred-intent.js';
 import { readSavedExecutionSummaries } from './workspace-receipts.js';
 import { workspaceWriteGuard } from './workspace-write-guard.js';
 import { registerTeachingProposals } from './teaching-proposals.js';
-import { correctionArguments, correctionDeductionMatchesMessage } from './source-write-scope.js';
-export { correctionArguments, correctionDeductionMatchesMessage } from './source-write-scope.js';
+import { correctionArguments, correctionDeductionMatchesMessage, explicitUndoRequest } from './source-write-scope.js';
+export { correctionArguments, correctionDeductionMatchesMessage, explicitUndoRequest } from './source-write-scope.js';
+import { publicTeachingBatchLimitNotice } from './teaching-batch-limits.js';
 import type { ActionTokenSigner } from '../../features/pending-action/index.js';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -337,11 +338,13 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         if (monitor.lost) return failed(runtimeFailure('教学任务租约已丢失，拒绝启动运行器', false));
         const preparedIds = new Set<string>();
         const directResults = new Map<string, string>();
+        const batchLimitNotices = new Set<string>();
         let hadToolError = false;
         let correctionNeedsTeacherCount = false;
         let savedStepSyncFailed = false;
         const finishSavedPartial = async (error: TeachingRuntimeError): Promise<Result<RunValue, CommonError>> => {
           await operations.report({ teacherId: input.teacherId, requestId: userTurn.id, kind: /timeout|超时/iu.test(error.message) ? 'timeout' : 'runtime_failed' }).catch(() => undefined);
+          if (batchLimitNotices.size) error = { ...error, message: [...batchLimitNotices].join('\n'), retryable: false };
           if (!directResults.size && error.field === 'DSH_EXECUTION_LIMIT') {
             const previous = await readSavedExecutionSummaries(db, options.cipher, { teacherId: input.teacherId,
               conversationId: snapshot.conversationId, taskId: snapshot.id, executionId: execution.id });
@@ -387,7 +390,9 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
               if (['lessons.statusCorrection.prepare', 'lessons.correctAttendance'].includes(name)
                 && result.error.field === 'deductionUnits') correctionNeedsTeacherCount = true;
               hadToolError = true;
-              await operations.report({ teacherId: input.teacherId, requestId: userTurn.id,
+              const notice = publicTeachingBatchLimitNotice(result.error);
+              if (notice) batchLimitNotices.add(notice);
+              else await operations.report({ teacherId: input.teacherId, requestId: userTurn.id,
                 kind: result.error.code === 'NOT_FOUND' || /authorization|teacher|permission/iu.test(result.error.field ?? '') ? 'access_denied' : 'write_failed', toolName: name }).catch(() => undefined);
             }
             if (result.ok && result.value && typeof result.value === 'object'
@@ -443,6 +448,10 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
             : !preparedIds.size && !hadToolError && output.value.status === 'succeeded' ? saved
               : [saved, !preparedIds.size && !hadToolError ? output.value.clarification ?? output.value.reply : output.value.reply].join('\n');
         }
+        if (batchLimitNotices.size) {
+          const resolved = directResults.size || preparedIds.size ? output.value.reply : '';
+          output.value.reply = [resolved, ...[...batchLimitNotices].filter(notice => !resolved.includes(notice))].filter(Boolean).join('\n');
+        }
         const outputCheckpoint = validCheckpoint(
           output.value.checkpoint,
           snapshot.runtimeVersion,
@@ -465,9 +474,9 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           executionId: claimed.executionId,
           status: finishStatus,
           reply: savedStepSyncFailed ? `${output.value.reply}\n上述内容已保存，结果显示同步未完成，可查看相关资料。`
-            : partialToolFailure ? `${output.value.reply}\n部分步骤未完成，请核对已保存结果后再继续。` : output.value.reply,
+            : partialToolFailure && !batchLimitNotices.size ? `${output.value.reply}\n部分步骤未完成，请核对已保存结果后再继续。` : output.value.reply,
           ...(savedStepSyncFailed ? { error: { code: 'SAVED_RESULT_SYNC_FAILED', message: '业务已保存，结果显示同步未完成', retryable: true } }
-            : partialToolFailure ? { error: { code: 'TOOL_STEP_FAILED', message: '部分步骤未完成，请核对已保存结果后再继续', retryable: true } } : {}),
+            : partialToolFailure ? { error: { code: 'TOOL_STEP_FAILED', message: [...batchLimitNotices].join('\n') || '部分步骤未完成，请核对已保存结果后再继续', retryable: !batchLimitNotices.size } } : {}),
         });
         return finished.ok
           ? ok({ status: finishStatus, executionId: claimed.executionId })
@@ -482,12 +491,6 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
   };
 }
 
-/** Undo is an independent business write, never an automatic repair step. */
-export function explicitUndoRequest(message: string): boolean {
-  const text = message.trim();
-  if (/(?:不要|不必|无需|别|不能|禁止|不允许).{0,8}(?:撤回|撤销|撤消|撤掉|回滚|回退|还原|undo)/iu.test(text)) return false;
-  return /撤回|撤销|撤消|撤掉|回滚|回退|还原|undo|恢复.{0,8}(?:原状|原来|之前|上次)|取消.{0,8}(?:刚才|上次|之前)/iu.test(text);
-}
 
 /** Only a single, unambiguous request to undo the latest write qualifies. */
 export function singleLatestUndoRequest(message: string): boolean {

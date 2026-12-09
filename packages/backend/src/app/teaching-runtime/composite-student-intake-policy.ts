@@ -12,11 +12,11 @@ const DENIAL = /不要|不用|无需|别|停止|不再|不想|不打算|不准�
 const READ = /^(?:(?:请|帮我|麻烦|可以帮我)\s*)?(?:先|只|仅)?(?:查|看|核对|告诉我|解释|分析)|多少|几次|几节|是什么|有没有|是否|为什么|怎么|如何/u;
 const QUESTION = /[？?]|(?:吗|么)\s*[。！!]?$/u;
 const NON_EXECUTING = /(?:只|仅)(?:查|看|核对|读取|读)|(?:不要|不用|不)(?:保存|写入|执行)|假设|举例|示例|比如/u;
-const COMMAND = /^(?:(?:请|麻烦|帮我|替我|给我|直接|现在|马上|我想|我要|我需要)\s*){0,4}(?:新增|新建|添加|创建|登记|加)\s*(10|[2-9]|两|二|三|四|五|六|七|八|九|十)\s*(?:个|名|位)\s*(?:新)?学生(?:档案)?\s*[:：]?\s*/u;
+const COMMAND = /^(?:(?:请|麻烦|帮我|替我|给我|直接|现在|马上|我想|我要|我需要)\s*){0,4}(?:批量\s*)?(?:新增|新建|添加|创建|登记|加)\s*(\d{1,3}|[一二两三四五六七八九十百零]{1,5})\s*(?:个|名|位)\s*(?:新)?学生(?:档案)?\s*[:：]?\s*/u;
 const SINGLE_COMMAND = /^(?:(?:请|麻烦|帮我|替我|给我|直接|现在|马上|我想|我要|我需要)\s*){0,4}(?:新增|新建|添加|创建|登记|加)\s*(?:(?:第(?:[一二三四五六七八九十]+|[1-9][0-9]?)|一|1)(?:名|个|位))?\s*(?:新)?学生(?:档案)?\s*[:：，,]?\s*/u;
 const SINGLE_GRADE = /(?:小学[一二三四五六]年级|初中[一二三]年级|高中[一二三]年级|初[一二三]年级|高[一二三]年级|初[一二三]|高[一二三]|[一二三四五六七八九]年级)/u;
 const SHARED_GRADE = /(?:年级\s*)?(?:都(?:是)?|均(?:为|是)?)\s*((?:小学[一二三四五六]年级|初中[一二三]年级|高中[一二三]年级|初[一二三]年级|高[一二三]年级|初[一二三]|高[一二三]|[一二三四五六七八九]年级))/u;
-const GROUP_GRADE = /(?:(前|头|最前)|(另|其余|剩余|后面))\s*(?:([0-9一二两三四五六七八九十百]+)\s*(?:个|名|位|人))?\s*(?:都|均|是|为|分别是|分别为)?\s*((?:小学[一二三四五六]年级|初中[一二三]年级|高中[一二三]年级|初[一二三]年级|高[一二三]年级|初[一二三]|高[一二三]|[一二三四五六七八九]年级))/gu;
+const GROUP_GRADE = /(?:(前|头|最前)|(另|其余|剩余|后面))\s*(?:([0-9一二两三四五六七八九十百零]+)\s*(?:个|名|位|人))?\s*(?:都|均|是|为|分别是|分别为)?\s*((?:小学[一二三四五六]年级|初中[一二三]年级|高中[一二三]年级|初[一二三]年级|高[一二三]年级|初[一二三]|高[一二三]|[一二三四五六七八九]年级))/gu;
 const UNCERTAIN_NAME = /某|待(?:定|补|填|录入|确认|提供|核实)|未(?:定|命名|填|提供|确定)|未知|不详|匿名|无名|名字|姓名|年级|新生|学生|这个|那个|稍后|以后|缺失|不确定|不清楚|不知道/u;
 const COUNT = '[0-9一二两三四五六七八九十百]+';
 const PAYMENT = new RegExp(`(?:预交|预付|已交|已付|缴)(?:了)?\\s*${COUNT}\\s*(?:节|次|课时|元)|(?:登记|记录|录入|新增).{0,12}(?:缴费|付款|购买课时)`, 'u');
@@ -267,18 +267,27 @@ function completeSingleIntakeGrade(message: string, history: readonly Turn[]): {
   return { students: [{ name: student.name, grade: answers[0]![1]! }], messages: [student.message, message] };
 }
 
+function intakeCount(value: string): number {
+  if (/^\d{1,3}$/u.test(value)) return Number(value);
+  const digit = (character: string) => '零一二三四五六七八九'.indexOf(character === '两' ? '二' : character);
+  const match = /^(?:([一二两三四五六七八九])百)?(?:(?:([一二两三四五六七八九])?十)?(?:零?([一二两三四五六七八九]))?)$/u.exec(value);
+  if (!match) return 0;
+  const [, hundreds, tens, units] = match;
+  return (hundreds ? digit(hundreds) * 100 : 0) + (value.includes('十') ? (tens ? digit(tens) : 1) * 10 : 0) + (units ? digit(units) : 0);
+}
+
 function parseStudents(message: string): CompositeStudentIntakePolicy['students'] | null {
   // A source prefix governs the following clauses too; stripping just that
   // prefix must never promote a forwarded command into teacher authority.
   if (QUESTION.test(message) || NON_EXECUTING.test(message) || SOURCE.test(message)) return null;
   const text = activeText(message);
   const command = COMMAND.exec(text);
-  if (!command) {
+  const count = command ? intakeCount(command[1]!) : 0;
+  if (!command || count < 2) {
     const single = parseSingleStudent(message);
     return single ? [{ name: single.name, grade: single.grade ?? '' }] : null;
   }
-  const rest = text.slice(command[0].length);
-  const count = Number(command[1]) || ({ 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[command[1]!];
+  const rest = text.slice(command[0].length).replace(/^名单\s*[:：]\s*/u, '');
   const groups = [...rest.matchAll(GROUP_GRADE)];
   const grade = groups.length ? null : SHARED_GRADE.exec(rest);
   if (!grade) {
@@ -296,7 +305,7 @@ function parseStudents(message: string): CompositeStudentIntakePolicy['students'
     for (const group of groups) {
       const label = group[1] ?? group[2];
       const gradeValue = group[4]!;
-      const amount = group[3] ? Number(group[3]) || ({ 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[group[3]!] : count - cursor;
+      const amount = group[3] ? intakeCount(group[3]) : count - cursor;
       if (!amount || amount < 1 || cursor + amount > count || label === '前' && cursor !== 0 || label !== '前' && cursor === 0) return null;
       for (const name of names.slice(cursor, cursor + amount)) result.push({ name, grade: gradeValue });
       cursor += amount;

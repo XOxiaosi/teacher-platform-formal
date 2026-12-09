@@ -7,6 +7,7 @@ import {
   type DshHostToolResult,
 } from '../packages/backend/src/app/teaching-runtime/dsh-adapter-contract.js';
 import { TEACHING_CAPABILITIES, isAdmittedTeachingCapability } from '../packages/backend/src/app/teaching-runtime/teaching-capabilities.js';
+import { publicTeachingBatchLimitNotice } from '../packages/backend/src/app/teaching-runtime/teaching-batch-limits.js';
 import { budgetedStream, createTextRequestMeter, createHostBudgetBridge, DshBudgetHostError, settledUsage, validHostBudget } from './dsh-host-budget.js';
 /** One-shot pinned-DSH host; JSONL protocol uses stdout, diagnostics use stderr. */
 type HostRequest = DshHostRunRequest;
@@ -42,7 +43,9 @@ const MAX_FRAME_BYTES = DSH_HOST_FRAME_MAX_BYTES;
 function wireToolName(name: string): string { return name.replaceAll('.', '_'); }
 function object(value: unknown): value is Record<string, any> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value); }
 function protocolError() { return new Error('DSH_TOOL_PROTOCOL_REJECTED'); }
-function businessError(error: { code: string; message: string }): Error {
+function businessError(error: { code: string; message: string; field?: string }): Error {
+  const batchLimitNotice = publicTeachingBatchLimitNotice(error);
+  if (batchLimitNotice) return new Error(`${error.code}: ${batchLimitNotice}`);
   const publicMessages = new Set(['参与名单与课程形式不一致', '参与学生不存在', '请明确不重复的参与学生名单',
     '请补充同一天内有效的开始和结束时间', '请提供具体日期，或每周星期以准备最近一次上课的确认卡']);
   const message = publicMessages.has(error.message) ? error.message
@@ -151,7 +154,7 @@ export const TEACHING_SYSTEM_PROMPT = [
   '历史课程每堂只列教师明确的实际参与人；某学生只参加最近两次，不自动把她加入更早课程或记为缺勤，只有教师明确说明缺勤时才填absent。学生参加次数不相同时，不能推测是哪两次，先补问具体日期。复合草稿的历史形式用historyFormat填写一对一或小班；教师明确小班时，即使整份草稿只有一名学生，也必须填写historyFormat为小班，不能只在weeklySchedules或onceSchedule的format中填写。未说明历史形式时可省略，由平台按整份草稿学生人数默认一人一对一、多人小班；多人小班中某一堂只有一人参加仍保持小班。历史补录默认每次出勤扣1次，在确认卡显示并允许修改，缺勤扣0；复合任务的余额由平台合并本次购课与历史扣课计算，不能因新生当前余额为0就要求先付款确认。扣课后按正式余额与流水回读。',
   '单独排课支持仅一次和每周重复，使用 scheduling.prepare 准备一张确认卡；复合建档任务的单次课或周课则放入 students.intake.prepare 的onceSchedule或weeklySchedules，不另出排课卡。准备每周规则前先用 scheduling.rules.list 核对，已有相同星期、时间、参与名单及有效范围的规则就复用，不重复准备或保存。教师已给出星期、时间和名单就足够：每周未给起始日期时传 weekdays，让工具按北京时间建议最近未开始的一次；地点可待补，结束日期可省略，一人默认一对一、多人默认小班。将具体日期、名单和默认值展示给教师修改确认，不为这些默认项额外追问。',
   '只对学生归属不明、缺少开始结束时间或实质冲突等无法继续的事项追问；不编造学生事实、地点、金额或课时。排课不需要教学内容。单独 scheduling.prepare 的 participants 必须使用 students.list/get 返回的学生 ID，不得传姓名；复合草稿使用上方稳定key。教师明确小班时保留小班，即使目前只有一个孩子。',
-  '工具返回参数错误时按具体原因核对，不能把它说成权限不足；同样参数不重复尝试，信息不足就向教师说明。错误后的解释必须保留，逐项写明未保存和待确认。',
+  '工具返回参数错误时按具体原因核对，不能把它说成权限不足；同样参数不重复尝试，信息不足就向教师说明。错误后的解释必须保留，逐项写明未保存和待确认。批次超限时复述本批数量、上限和未保存提醒，请教师分批提交。',
   '混合安排如需补充信息，本轮先询问；教师补齐后在当前执行中重新准备完整各项提案，不沿用上一轮未发布的子提案。只有本次全部所需事项准备完毕，才能报告已整理好待确认。',
   '排课确认卡只是待确认，教师确认后才保存，不得自行确认。单独备忘请求先准备操作，用简短文字展示内容，教师确认后才保存。严格区分排课和完课：保存单次或每周排期均不扣课，不得把排课确认说成扣课。',
   '管理每周重复排课时，先用 scheduling.rules.list 核对规则，并用 scheduling.list 核对已生成的后续课程。教师明确暂停或恢复时用 scheduling.rule.setEnabled.prepare；明确从某日替换后续规则时用 scheduling.rule.replaceFrom.prepare，并提供完整的新规则；明确从某日结束规则时用 scheduling.rule.endFrom.prepare。只恢复教师明确指出的已取消单次课程时用 scheduling.restore.prepare。变更日期、规则内容和影响范围必须在一张确认卡中显示，冲突或字段不足时先澄清；确认前不修改排期。',

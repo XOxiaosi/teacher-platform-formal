@@ -13,6 +13,8 @@ import { createTeachingTaskRuntimeRunner } from '../../../src/app/teaching-runti
 import { createLessonLedgerService } from '../../../src/features/payments/index.js';
 import { toAgentTurnDtos } from '../../../src/app/routes/conversation-response.js';
 import { createChangelogService, withChangelog } from '../../../src/shared/changelog/index.js';
+import { createConfirmationTransactionPort } from '../../../src/app/confirmation/confirmation-transaction-port.js';
+import { createConfirmPendingActionUseCase } from '../../../src/app/use-cases/confirm-pending-action/index.js';
 
 let database: IsolatedPostgres;
 let prisma: PrismaClient;
@@ -198,6 +200,84 @@ describe('clear current instructions execute directly; ambiguous instructions wa
     const ledger = createLessonLedgerService({ getClient: async () => prisma, cipher });
     for (const student of students) expect(await ledger.calculateBalance({ teacherId: s.teacherId, studentId: student.id })).toMatchObject({ ok: true, value: { attended: 2, remaining: -2 } });
   });
+  it('rejects 31 shared historical lessons atomically and saves all 30 in one batch', async () => {
+    const s = await setup();
+    const source = await s.source('补录合成学生甲、合成学生乙的小班历史课，两人每次都出勤，各扣1次');
+    const students = await Promise.all(['合成学生甲', '合成学生乙'].map(name => prisma.student.create({ data: { teacherId: s.teacherId, name } })));
+    const sessions = Array.from({ length: 31 }, (_, index) => ({
+      day: new Date(Date.UTC(2020, 8, 5 + index * 7)).toISOString().slice(0, 10), start: '19:00', end: '21:00',
+      attendances: students.map(student => ({ studentId: student.id, status: 'attended', deductionUnits: 1 })),
+    }));
+    const count = () => prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_deduction' } });
+    expect(await source.run('lessons.backfillGroupComplete.prepare', { ...clear, sessions }))
+      .toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', message: expect.stringContaining('30') } });
+    expect(await prisma.schedule.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await count()).toBe(0);
+
+    const valid = { ...clear, sessions: sessions.slice(0, 30) };
+    const result = await source.run('lessons.backfillGroupComplete.prepare', valid);
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true, value: { saved: true } });
+    expect(await prisma.schedule.count({ where: { teacherId: s.teacherId, status: 'completed' } })).toBe(30);
+    expect(await prisma.lesson.count({ where: { teacherId: s.teacherId, status: 'attended' } })).toBe(60);
+    const ledger = createLessonLedgerService({ getClient: async () => prisma, cipher });
+    for (const student of students) expect(await ledger.calculateBalance({ teacherId: s.teacherId, studentId: student.id }))
+      .toMatchObject({ ok: true, value: { remaining: -30 } });
+    expect(await source.run('lessons.backfillGroupComplete.prepare', valid)).toEqual(result);
+    expect(await count()).toBe(60);
+  }, 30_000);
+
+  it.each([false, true])('rejects 201 students and saves an explicitly named 200-student batch only once (review=%s)', async review => {
+    const s = await setup();
+    const letters = '甲乙丙丁戊己庚辛壬癸春夏秋冬风云';
+    const students = Array.from({ length: 201 }, (_, index) => ({
+      key: `s${index}`, name: `合成${letters[Math.floor(index / 16)]}${letters[index % 16]}`,
+    }));
+    const valid = students.slice(0, 200);
+    const source = await s.source(`${review ? '批量添加200' : '新增二百'}名学生：名单：${valid.map(student => student.name).join('、')}${review ? '，先给我确认卡' : ''}`);
+    const count = () => prisma.student.count({ where: { teacherId: s.teacherId } });
+    expect(await source.run('students.intake.prepare', { ...clear, students }))
+      .toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', message: expect.stringContaining('200') } });
+    expect(await count()).toBe(0);
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    const result = await source.run('students.intake.prepare', { ...clear, students: valid });
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true, value: { saved: !review } });
+    if (review) {
+      expect(await count()).toBe(0);
+      if (!result.ok) throw new Error('expected confirmation');
+      const { pendingActionId } = result.value as { pendingActionId: string };
+      const token = signer.sign(pendingActionId);
+      if (!token.ok) throw new Error('expected confirmation token');
+      const confirm = createConfirmPendingActionUseCase({ actionTokenSigner: signer,
+        transaction: createConfirmationTransactionPort({ rawPrisma: prisma, cipher }) });
+      const input = { teacherId: s.teacherId, pendingActionId, actionToken: token.value };
+      const saved = await confirm.confirm(input);
+      expect(saved, JSON.stringify(saved)).toMatchObject({ ok: true, value: { result: { references: expect.any(Array) } } });
+      if (saved.ok) expect(saved.value.result.references.filter(ref => ref.type === 'Student')).toHaveLength(200);
+      expect(await confirm.confirm(input)).toEqual(saved);
+    } else {
+      expect(await source.run('students.intake.prepare', { ...clear, students: valid })).toEqual(result);
+    }
+    expect(await count()).toBe(200);
+  }, 45_000);
+
+  it('keeps the concrete batch limit in the durable reply even if the model gives a generic explanation', async () => {
+    const s = await setup();
+    const received = await s.receive('补录31堂小班历史课');
+    if (!received.ok) throw new Error('receive');
+    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, actionTokenSigner: signer,
+      driver: { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
+        const rejected = await input.tools.execute('lessons.backfillGroupComplete.prepare', { ...clear, sessions: Array(31).fill(null) });
+        expect(rejected).toMatchObject({ ok: false, error: { field: 'teachingBatchLimit.history.31' } });
+        return ok({ reply: '参数不符合要求，请稍后再试。', status: 'waiting_input' as const,
+          sessionRef: `synthetic:${input.taskId}`, checkpoint: null,
+          cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 1, synthetic: true } });
+      } } });
+    expect(await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id })).toMatchObject({ ok: true });
+    const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: received.value.receipt.executionId } });
+    expect(decryptFieldValue(cipher, execution.reply!)).toBe('历史补录本次提交了 31 堂，单批最多 30 堂。本批未保存，请分批提交。');
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
+  });
+
   it('returns the real saved summary through the runtime and refresh projection instead of a confirmation card', async () => {
     const s = await setup(); const received = await s.receive('新增备忘，周六备课');
     if (!received.ok) throw new Error('receive');

@@ -1,3 +1,4 @@
+import { MAX_HISTORY_SESSIONS } from './teaching-batch-limits.js';
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, notFound, ok, validationError, versionConflict, type CommonError, type Result } from '@teacher-platform/contracts';
@@ -64,7 +65,7 @@ function parseRequest(raw: unknown, now: Date): Result<{
   if (raw.deductionPerSession !== 0) return invalid('本次必须明确每节零扣课');
   if (raw.location !== undefined && (typeof raw.location !== 'string' || raw.location.length > 200)) return invalid('上课地点无效');
   if (raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > 1000)) return invalid('课程备注无效');
-  if (!Array.isArray(raw.sessions) || raw.sessions.length < 1 || raw.sessions.length > 10) return invalid('请提供 1 至 10 次历史小班课');
+  if (!Array.isArray(raw.sessions) || raw.sessions.length < 1 || raw.sessions.length > MAX_HISTORY_SESSIONS) return invalid(`请提供 1 至 ${MAX_HISTORY_SESSIONS} 次历史小班课`);
   const sessions: Session[] = [];
   const seen = new Set<string>();
   for (const item of raw.sessions) {
@@ -107,7 +108,7 @@ function storedCandidate(raw: unknown): Result<Candidate, CommonError> {
   const c = raw.candidate;
   if (typeof c.studentName !== 'string' || !c.studentName.trim() || typeof c.studentGrade !== 'string'
     || !c.studentGrade.trim() || typeof c.anchorStudentId !== 'string' || typeof c.anchorUpdatedAt !== 'string'
-    || !plain(c.anchorBalance) || !Array.isArray(c.sessions) || !c.sessions.length || c.sessions.length > 10
+    || !plain(c.anchorBalance) || !Array.isArray(c.sessions) || !c.sessions.length || c.sessions.length > MAX_HISTORY_SESSIONS
     || typeof c.location !== 'string' || typeof c.note !== 'string' || c.deductionPerSession !== 0) return invalid('确认快照无效');
   for (const session of c.sessions) {
     if (!plain(session) || !validDay(session.day) || !validTime(session.start) || !validTime(session.end)
@@ -123,12 +124,12 @@ function storedCandidate(raw: unknown): Result<Candidate, CommonError> {
 
 export function registerHistoricalMemberZeroProposal(registry: ToolRegistry, options: Options): void {
   registry.register({ name: TOOL, sideEffect: 'create',
-    description: '准备一张建档、补缺失历史小班、加入已有已完成小班并记录新学生出勤的确认卡。仅用于明确每节零扣课；确认前不写入，确认后两名学生账本不变。',
+    description: `准备一张建档、补缺失历史小班、加入已有已完成小班并记录新学生出勤的确认卡。仅用于明确每节零扣课；确认前不写入，确认后两名学生账本不变。单批最多 ${MAX_HISTORY_SESSIONS} 堂。`,
     parameters: { type: 'object', additionalProperties: false, properties: {
       studentName: { type: 'string', description: '需要建档的新学生姓名' },
       studentGrade: { type: 'string', description: '新学生年级' },
       anchorStudentId: { type: 'string', description: '已有小班学生 ID，必须来自 students.list/get' },
-      sessions: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', additionalProperties: false,
+      sessions: { type: 'array', minItems: 1, maxItems: MAX_HISTORY_SESSIONS, items: { type: 'object', additionalProperties: false,
         properties: { day: { type: 'string', description: '北京时间 YYYY-MM-DD' },
           start: { type: 'string', description: 'HH:mm' }, end: { type: 'string', description: 'HH:mm' } },
         required: ['day', 'start', 'end'] } },

@@ -1,3 +1,4 @@
+import { MAX_HISTORY_SESSIONS } from './teaching-batch-limits.js';
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, notFound, ok, validationError, versionConflict, type CommonError, type Result } from '@teacher-platform/contracts';
@@ -78,7 +79,7 @@ function parseRequest(raw: unknown, now: Date): Result<{
     return invalid('历史完课信息包含不支持的字段');
   }
   if (typeof raw.studentId !== 'string' || !raw.studentId.trim() || raw.studentId.length > 128) return invalid('请先查询并明确学生');
-  if (!Array.isArray(raw.sessions) || raw.sessions.length < 1 || raw.sessions.length > 10) return invalid('请提供 1 至 10 次实际上课时间');
+  if (!Array.isArray(raw.sessions) || raw.sessions.length < 1 || raw.sessions.length > MAX_HISTORY_SESSIONS) return invalid(`请提供 1 至 ${MAX_HISTORY_SESSIONS} 次实际上课时间`);
   if (raw.format !== '一对一' && raw.format !== '小班') return invalid('请明确实际上课形式');
   if (raw.deductionPerSession !== 1) return invalid('本次必须明确每节课扣减 1 次');
   if (raw.location !== undefined && (typeof raw.location !== 'string' || raw.location.length > 200)) return invalid('上课地点格式无效或过长');
@@ -137,7 +138,7 @@ function sameBalance(left: LessonLedgerBalance, right: LessonLedgerBalance): boo
 function candidateFromStored(raw: unknown): Result<HistoricalCompletionCandidate, CommonError> {
   if (!plain(raw) || !plain(raw.candidate)) return invalid('历史完课确认快照无效');
   const value = raw.candidate as unknown as HistoricalCompletionCandidate;
-  if (typeof value.studentId !== 'string' || !Array.isArray(value.sessions) || !value.sessions.length
+  if (typeof value.studentId !== 'string' || !Array.isArray(value.sessions) || !value.sessions.length || value.sessions.length > MAX_HISTORY_SESSIONS
     || !plain(value.expectedBalance) || !plain(value.expectedBalanceAfter)
     || typeof value.expectedStudentUpdatedAt !== 'string' || value.deductionPerSession !== 1
     || !['一对一', '小班'].includes(value.format) || typeof value.location !== 'string' || typeof value.note !== 'string') {
@@ -157,10 +158,10 @@ function afterBalance(before: LessonLedgerBalance, additionalAttendance: number)
 
 export function registerHistoricalCompletionProposal(registry: ToolRegistry, options: ProposalOptions): void {
   registry.register({ name: TOOL, sideEffect: 'create',
-    description: '准备一张“补录历史完课并扣课”的确认卡，不直接写入。仅用于已结束、实际出勤且教师已明确每节扣 1 次的单个学生课次；确认后原子写入课表、出勤、扣课流水并回读余额。已有对应课程会复用，不重复建课。',
+    description: `准备一张“补录历史完课并扣课”的确认卡，不直接写入。仅用于已结束、实际出勤且教师已明确每节扣 1 次的单个学生课次；确认后原子写入课表、出勤、扣课流水并回读余额。已有对应课程会复用，不重复建课。单批最多 ${MAX_HISTORY_SESSIONS} 堂。`,
     parameters: { type: 'object', additionalProperties: false, properties: {
       studentId: { type: 'string', description: '必须先用 students.list/get 查询得到的本教师学生 ID' },
-      sessions: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', additionalProperties: false,
+      sessions: { type: 'array', minItems: 1, maxItems: MAX_HISTORY_SESSIONS, items: { type: 'object', additionalProperties: false,
         properties: { day: { type: 'string', description: '北京时间 YYYY-MM-DD' }, start: { type: 'string', description: 'HH:mm' }, end: { type: 'string', description: 'HH:mm' } },
         required: ['day', 'start', 'end'] } },
       format: { type: 'string', enum: ['一对一', '小班'] }, location: { type: 'string' }, note: { type: 'string' },
