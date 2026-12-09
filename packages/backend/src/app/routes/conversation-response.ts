@@ -219,7 +219,7 @@ function toToolTurnDto(
       status: 'success',
       inputSummary: isRecord(turn.toolResults) && typeof turn.toolResults.pendingActionId === 'string'
         ? { pendingActionId: turn.toolResults.pendingActionId } : {},
-      resultSummary: truncate(turn.content, PREVIEW_MAX_LENGTH),
+      resultSummary: turn.content.trim(),
       references: confirmationResultReferences(result.references),
       error: null,
     };

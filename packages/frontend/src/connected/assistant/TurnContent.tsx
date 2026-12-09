@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { CheckCircle2, FileCheck2, Pencil } from 'lucide-react';
 import { confirmationDestination, isConfirmableActionName } from './confirmation-actions';
+import { isGroupBackfillCard } from './business-outcomes';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
@@ -166,8 +167,10 @@ function ConfirmationContent({ turn, action, testOnlyMode = false, demoMode = fa
     </div>;
   }
   const afterSummary = intent && saved ? savedIntentSummary(turn.afterSummary) : turn.afterSummary;
+  const reviewTitle = isGroupBackfillCard(turn) ? '核对补录'
+    : intent ? '确认执行意图' : intake ? '确认本次完整安排' : batch ? '确认以下安排' : '确认变更';
   return <Card className="assistant-confirmation"><CardContent>
-    <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : intent ? '确认执行意图' : intake ? '确认本次完整安排' : batch ? '确认以下安排' : '确认变更' : saved ? demoMode ? '演示已确认' : intent ? '操作已完成' : '变更已保存' : '变更记录'}</h3>{description && <p>{description}</p>}</div></div>
+    <div className="assistant-confirmation-heading"><span className="assistant-confirmation-icon">{saved ? <CheckCircle2 size={17} /> : <FileCheck2 size={17} />}</span><div><h3>{cannotVerifyTestOnlyResult ? '无法核实保存状态' : eligible ? demoMode ? '演示确认' : reviewTitle : saved ? demoMode ? '演示已确认' : intent ? '操作已完成' : '变更已保存' : '变更记录'}</h3>{description && <p>{description}</p>}</div></div>
     {beforeSummary && <p className="assistant-change-before">原有内容：{beforeSummary}</p>}
     {intent ? <div className="assistant-intake-details" aria-label="本次执行意图与内容"><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{afterSummary}</p></div>
       : intake || batch ? <div className="assistant-intake-details" aria-label={batch ? "本次安排明细" : "完整安排明细"}><MarkdownContent content={intake ? intakeSummaryDisplay(turn.afterSummary) : turn.afterSummary} collapseDuplicates={false} /></div>

@@ -32,13 +32,14 @@ describe('A01 conversation turn association compatibility', () => {
   });
 
   it('renders persisted confirmation receipts as readable results without an orphan tool call', () => {
+    const summary = `已完成登记。\n${'已保存课次，学员出勤与课时已核对。\n'.repeat(7)}最后一名学员剩余 -10 次。`;
     const [dto] = toAgentTurnDtos([{
       ...baseTurn,
       id: 'turn-confirmation-result',
       role: 'tool',
-      content: '已完成：已登记缴费记录',
+      content: summary,
       eventKind: 'pending_action_confirmation_result',
-      toolResults: { version: 1, pendingActionId: 'private-action-id', result: { summary: '已完成：已登记缴费记录', references: [
+      toolResults: { version: 1, pendingActionId: 'private-action-id', result: { summary, references: [
         { type: 'Student', id: 'student/private-id' },
         { type: 'Schedule', id: 'schedule-private-id' },
         { type: 'Lesson', id: 'lesson-private-id' },
@@ -51,7 +52,7 @@ describe('A01 conversation turn association compatibility', () => {
     }]);
     expect(dto).toMatchObject({
       kind: 'tool', toolName: 'confirmation.result', displayName: '确认操作结果',
-      sideEffect: 'read', status: 'success', resultSummary: '已完成：已登记缴费记录',
+      sideEffect: 'read', status: 'success', resultSummary: summary,
       inputSummary: { pendingActionId: 'private-action-id' },
       references: [
         { type: 'Student', id: 'student/private-id', label: '查看学生', route: 'students/student%2Fprivate-id' },

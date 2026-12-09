@@ -210,7 +210,8 @@ describe('feedback settings', () => {
     fireEvent.submit(screen.getByRole('dialog').querySelector('form') as HTMLFormElement);
     await screen.findByText('课后反馈');
     expect(screen.getByText(/第一段/)).toBeInTheDocument();
-    expect(screen.getByText(/王浩然 · 草稿/)).toBeInTheDocument();
+    expect(screen.getByText(/王浩然 ·/)).toBeInTheDocument();
+    expect(screen.getByText('草稿', { selector: '[data-slot="badge"]' })).toBeInTheDocument();
   });
 
   it('rejects blank student, title, or body without saving', () => {

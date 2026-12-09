@@ -17,13 +17,10 @@ export function assistantProgressByExecution(events: AssistantTaskEvent[]): Map<
 export function AssistantProgress({ steps, running }: { steps: Step[]; running: boolean }) {
   if (!steps.length) return null;
   const active = [...steps].reverse().find(step => step.status === 'running');
-  const failed = steps.some(step => step.status !== 'succeeded');
   return <details className="assistant-progress">
     <summary>
       <span>处理过程</span>
-      <span role={running ? 'status' : undefined}>{running
-        ? active ? `正在处理 · ${active.label}` : '正在整理结果'
-        : failed ? '有步骤未完成' : `已完成 ${steps.length} 步`}</span>
+      {running && <span role="status">{active ? `正在处理 · ${active.label}` : '正在整理结果'}</span>}
     </summary>
     <ol>{steps.map(step => <li key={step.id}>
       {step.status === 'succeeded' ? <Check size={14} aria-hidden="true" />

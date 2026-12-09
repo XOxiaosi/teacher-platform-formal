@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createMaterialCapture, uploadMaterial, type MaterialAsset } from '../../api/materials';
+import { ApiError } from '../../api/client';
 import { createTeachingConversation } from '../../api/teaching-tasks';
 import './captures.css';
 import { Dialog } from '../../preview/Chrome';
@@ -47,6 +48,7 @@ export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved
   async function submit() {
     if (lock.current || !entriesRef.current.length) return;
     lock.current = true; setBusy(true); setError(''); controller.current = new AbortController();
+    let registering = false;
     try {
       const next = entriesRef.current;
       for (const [index, entry] of next.entries()) {
@@ -59,6 +61,7 @@ export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved
       if (inAssistant && !resolvedConversation.current) resolvedConversation.current = (await createTeachingConversation(teacherId)).id;
       if (!active.current) return;
       setStatus('原件已上传，正在保存材料…'); setAwaitingReceipt(true);
+      registering = true;
       await createMaterialCapture({ clientRequestId: requestId.current, assetIds: next.map(entry => entry.asset!.id), text,
         ...(resolvedConversation.current ? { conversationId: resolvedConversation.current } : {}) });
       if (!active.current) return;
@@ -66,7 +69,18 @@ export function MaterialUpload({ teacherId, conversationId, inAssistant, onSaved
       setStatus(next.some(entry => entry.type === 'audio') ? '音频材料已保存；音频识别目前暂不可用。请到待核对材料查看原件、补充文字并人工核对。' : '图片材料已保存；请到待核对材料逐张发起识别并人工核对结果。识别不会自动写入学生档案。');
       try { await onSaved?.(resolvedConversation.current); }
       catch { if (active.current) setError('材料已保存，页面暂未刷新。请打开待核对材料查看，无需重复提交。'); }
-    } catch (failure) { if (active.current) setError(failure instanceof Error ? failure.message : '材料尚未完整提交，请重试。'); }
+    } catch (failure) {
+      if (!active.current) return;
+      if (registering && !awaitingReceipt && failure instanceof ApiError
+        && (failure.status === 413 || failure.status === 400 && failure.error.code === 'VALIDATION_ERROR')) {
+        setAwaitingReceipt(false);
+        setStatus('原件已上传，可以修改后提交。');
+        requestId.current = crypto.randomUUID();
+        setError(failure.status === 413 ? '这组材料的登记信息太长，请缩短说明或分组提交。' : failure.message);
+      } else {
+        setError(failure instanceof Error ? failure.message : '材料尚未完整提交，请重试。');
+      }
+    }
     finally { lock.current = false; if (active.current) setBusy(false); }
   }
   const content = <div className="material-upload-content">

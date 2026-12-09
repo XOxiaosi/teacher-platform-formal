@@ -14,7 +14,7 @@ import { MaterialUpload } from '../captures/MaterialUpload';
 import { isConfirmableActionName } from './confirmation-actions';
 import { conversationTimeLabels } from './conversation-time';
 import { confirmationErrorText } from './confirmation-error';
-import { collapseSavedReceiptText, hasMatchingIntentCard } from './business-outcomes';
+import { collapseConfirmationCards, collapseSavedReceiptText, hasMatchingIntentCard, isGroupBackfillCard } from './business-outcomes';
 import { AssistantProgress, assistantProgressByExecution } from './AssistantProgress';
 import { AssistantArtifacts } from './AssistantArtifacts';
 
@@ -103,7 +103,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     setRevisionBusyBatchId(null);
   }, [teacherId, conversationId]);
   const visibleTurns = mergePendingTurn(
-    collapseSavedReceiptText(collapseExecutionErrors(session.turns)).filter(turn => !isRuntimeStateMarker(turn)
+    collapseConfirmationCards(collapseSavedReceiptText(collapseExecutionErrors(session.turns))).filter(turn => !isRuntimeStateMarker(turn)
       && (turn.kind !== 'tool' || isVisibleBusinessOutcome(turn))
       && (turn.kind !== 'assistant' || !hasMatchingIntentCard(turn.content, turn.executionId, session.turns))),
     messageState?.pendingTurn,
@@ -343,7 +343,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
           <div key={turn.id} className="assistant-turn-with-process">{timeLabels.has(turn.id) && <time className="assistant-time-divider" dateTime={turn.createdAt}>{timeLabels.get(turn.id)}</time>}<TurnContent turn={turn} testOnlyMode={presentationMode === 'formal' && transport?.runtimeAvailability === 'test_only'} demoMode={presentationMode === 'sample' && transport?.runtimeAvailability === 'test_only'}
             confirmation={turn.kind === 'confirmation' ? {
               status: confirmationStatuses[turn.actionId], busy: confirmationBusy[turn.actionId], modifying: revisionBusyBatchId !== null, cancelling: confirmationCancelling[turn.actionId],
-              waitingForUpdate: awaitingNewReply && turn.parameterSummary.toolName === 'lessons.backfillGroupComplete.prepare',
+              waitingForUpdate: isGroupBackfillCard(turn) && (awaitingNewReply || Boolean(turn.executionId && activeExecutions.has(turn.executionId))),
               error: confirmationError[turn.actionId] ?? requestChangesErrors[turn.actionId], receipt: confirmationReceipts[turn.actionId],
               onConfirm: () => { void finishConfirmation(turn, 'confirm'); }, onModify: () => { void requestConfirmationChanges(turn.actionId, [turn]); },
               onCancel: () => { void finishConfirmation(turn, 'cancel'); },

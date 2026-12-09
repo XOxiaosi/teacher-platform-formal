@@ -42,7 +42,7 @@ export function FeedbackObservations({ value, onChange, disabled }: {
         }} /><span>{choice}</span>
       </label>)}</div>
     </div>)}
-    <label>教师补充<Textarea value={value.note} maxLength={800} placeholder="可补充这节课讲了什么、学生的具体表现，或作业内容。"
+    <label>教师补充<Textarea value={value.note} placeholder="可补充这节课讲了什么、学生的具体表现，或作业内容。"
       onChange={event => onChange({ ...value, note: event.target.value })} /></label>
   </fieldset>;
 }

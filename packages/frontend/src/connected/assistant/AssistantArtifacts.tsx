@@ -42,7 +42,7 @@ async function readFeedback(teacherId: string, id: string) {
 export function AssistantArtifacts({ teacherId, turns }: { teacherId: string; turns: AgentTurnDto[] }) {
   const artifacts = artifactEntries(turns);
   const [manualOpen, setOpen] = useState<boolean>();
-  const open = manualOpen ?? artifacts.length > 0;
+  const open = manualOpen ?? false;
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
   const [busy, setBusy] = useState(false);
   const [deleted, setDeleted] = useState<Record<string, boolean>>({});
@@ -93,15 +93,15 @@ export function AssistantArtifacts({ teacherId, turns }: { teacherId: string; tu
     }
   }
 
-  return <aside className="assistant-artifacts" aria-label="本次对话产物" data-open={open}>
+  if (!artifacts.length) return null;
+  return <aside className="assistant-artifacts" aria-label="本次对话成果" data-open={open}>
     <div className="assistant-artifact-heading">
-      <h2><LibraryBig size={16} aria-hidden="true" /> 产物 <span>{artifacts.length || ''}</span></h2>
+      <h2><LibraryBig size={16} aria-hidden="true" /> 成果 <span>{artifacts.length}</span></h2>
       <button type="button" className="assistant-artifact-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
-        <LibraryBig size={16} aria-hidden="true" />产物 {artifacts.length || ''}<ChevronDown size={14} aria-hidden="true" />
+        <LibraryBig size={16} aria-hidden="true" />成果 {artifacts.length}<ChevronDown size={14} aria-hidden="true" />
       </button>
     </div>
     <div className="assistant-artifact-body" id={listId}>
-      {!artifacts.length && <p className="assistant-artifact-empty">本次对话保存的内容会出现在这里。</p>}
       <ul>{artifacts.map(({ key, item }) => <li key={key}>
         <FileText size={17} aria-hidden="true" />
         <div>

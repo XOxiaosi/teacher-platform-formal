@@ -133,6 +133,20 @@ describe('persistent assistant chat', () => {
     expect(screen.getAllByText(content)).toHaveLength(1);
   });
 
+  it('uses a saved receipt instead of repeating its completed confirmation card', async () => {
+    const saved = { ...proposal(), status: 'consumed', actionToken: null };
+    api.turns.mockResolvedValue({ items: [saved, {
+      id: 'payment-result', conversationId: saved.conversationId, kind: 'tool', status: 'success',
+      sideEffect: 'create', eventKind: 'pending_action_confirmation_result', toolName: 'confirmation.result',
+      error: null, references: [], inputSummary: { pendingActionId: saved.actionId }, resultSummary: '课程已保存。',
+      createdAt: '2026-09-19T12:00:01Z',
+    }], previousCursor: null });
+    render(<AssistantWorkspace teacherId="teacher-a" transport={makeTransport()} />);
+    expect(await screen.findByText('课程已保存。')).toBeInTheDocument();
+    expect(screen.queryByText(saved.afterSummary)).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: '本次对话成果' })).not.toBeInTheDocument();
+  });
+
   it('waits for the new small-group backfill card before offering confirmation again', async () => {
     const transport = makeTransport();
     const task = { id: 'updated-task', executionId: 'updated-execution', status: 'waiting_confirmation' as const, summary: '' };
@@ -149,10 +163,18 @@ describe('persistent assistant chat', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByText('正在处理你刚发的消息，等更新后再核对。')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '确认并执行' })).not.toBeInTheDocument();
-    api.turns.mockResolvedValue({ items: [{ ...original, status: 'cancelled', actionToken: null }, updated], previousCursor: null });
+    api.turns.mockResolvedValue({ items: [
+      { ...original, status: 'cancelled', actionToken: null },
+      { ...updated, id: 'trial-card', actionId: 'trial-action', status: 'cancelled', actionToken: null, afterSummary: '试办 1 堂' },
+      { ...updated, id: 'repeated-card-projection' },
+      updated,
+    ], previousCursor: null });
     api.confirm.mockResolvedValue({ pendingAction: { id: updated.actionId, status: 'consumed' }, result: { summary: '已补录 10 堂' } });
     await act(async () => accepted.resolve({ accepted: true, task }));
-    fireEvent.click(await screen.findByRole('button', { name: '确认并执行' }));
+    const confirm = await screen.findByRole('button', { name: '确认并执行' });
+    expect(screen.queryByText('试办 1 堂')).not.toBeInTheDocument();
+    expect(screen.getAllByText('补录 10 堂')).toHaveLength(1);
+    fireEvent.click(confirm);
     expect(api.confirm).toHaveBeenCalledWith('teacher-a', updated.actionId, updated.actionToken);
     expect(await screen.findByText('已补录 10 堂')).toBeInTheDocument();
   });

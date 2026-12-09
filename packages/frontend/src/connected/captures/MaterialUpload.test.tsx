@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MaterialUpload } from './MaterialUpload';
+import { ApiError } from '../../api/client';
 const api = vi.hoisted(() => ({ upload: vi.fn(), capture: vi.fn(), conversation: vi.fn() }));
 vi.mock('../../api/materials', () => ({ uploadMaterial: api.upload, createMaterialCapture: api.capture }));
 vi.mock('../../api/teaching-tasks', () => ({ createTeachingConversation: api.conversation }));
@@ -49,6 +50,23 @@ describe('formal material input', () => {
     fireEvent.click(screen.getByRole('button', { name: '重试本次提交' })); await screen.findByText(/音频识别目前暂不可用/);
     expect(api.upload).toHaveBeenCalledTimes(1);
     expect(api.capture.mock.calls[0][0]).toEqual(api.capture.mock.calls[1][0]);
+  });
+  it('lets the teacher edit after a definite registration rejection without uploading again', async () => {
+    api.capture.mockRejectedValueOnce(new ApiError({ code: 'INTERNAL_ERROR', message: 'request too large' }, 413));
+    render(<MaterialUpload teacherId="teacher-a" />);
+    fireEvent.click(screen.getByRole('button', { name: '图片与语音' }));
+    await select([file('课堂.png')]);
+    const description = screen.getByLabelText('补充说明（可选）');
+    fireEvent.change(description, { target: { value: '较长的说明' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交材料' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('请缩短说明或分组提交');
+    expect(description).toBeEnabled();
+    fireEvent.change(description, { target: { value: '课堂笔记' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交材料' }));
+    await screen.findByText(/图片材料已保存/);
+    expect(api.upload).toHaveBeenCalledTimes(1);
+    expect(api.capture.mock.calls[1][0]).toMatchObject({ assetIds: api.capture.mock.calls[0][0].assetIds, text: '课堂笔记' });
+    expect(api.capture.mock.calls[1][0].clientRequestId).not.toBe(api.capture.mock.calls[0][0].clientRequestId);
   });
   it('rejects mixed image/audio and multiple audio without discarding the valid selection', async () => {
     render(<MaterialUpload teacherId="teacher-a" />); fireEvent.click(screen.getByRole('button', { name: '图片与语音' }));

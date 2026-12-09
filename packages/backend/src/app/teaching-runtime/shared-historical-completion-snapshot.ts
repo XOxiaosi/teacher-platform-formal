@@ -58,7 +58,9 @@ export function validateSharedHistoryScope(scope: ReturnType<typeof sharedHistor
 }
 
 export function parseSharedHistory(raw: unknown, now: Date): Result<SharedHistoryRequest, CommonError> {
-  if (!plain(raw) || !exactKeys(raw, ['sessions', 'location', 'note']) || !Array.isArray(raw.sessions) || raw.sessions.length < 1 || raw.sessions.length > MAX_HISTORY_SESSIONS) return invalidSharedHistory(`请提供 1 至 ${MAX_HISTORY_SESSIONS} 堂实际历史课程`);
+  if (!plain(raw) || !exactKeys(raw, ['sessions', 'location', 'note'])) return invalidSharedHistory('尚未整理出有效的小班补录清单');
+  if (!Array.isArray(raw.sessions) || !raw.sessions.length) return invalidSharedHistory('请先列出实际要补录的小班课次');
+  if (raw.sessions.length > MAX_HISTORY_SESSIONS) return invalidSharedHistory(`请提供 1 至 ${MAX_HISTORY_SESSIONS} 堂实际历史课程`);
   if (raw.location !== undefined && (typeof raw.location !== 'string' || raw.location.length > 200)) return invalidSharedHistory('地点格式无效');
   if (raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > 1000)) return invalidSharedHistory('备注格式无效');
   const sessions: SharedSession[] = [];

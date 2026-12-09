@@ -48,6 +48,7 @@ describe('tag feedback through the real feedback page', () => {
     expect(screen.getByLabelText('参与积极')).not.toBeChecked();
     expect(screen.getByLabelText('需要提醒保持专注')).toBeChecked();
     fireEvent.click(screen.getByLabelText('已交代给孩子'));
+    expect(screen.getByLabelText('教师补充')).not.toHaveAttribute('maxlength');
     fireEvent.change(screen.getByLabelText('教师补充'), { target: { value: '这节课讲受力分析，作业是讲义第二页。' } });
     expect(createFeedbackDraftTask).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
@@ -119,7 +120,7 @@ describe('tag feedback through the real feedback page', () => {
   it('keeps a failed generation task blocked from tag replacement, copying and saving', async () => {
     const failed: FeedbackDraftTask = {
       id: 'failed-task', studentId: 's2', status: 'failed', version: 1, attemptCount: 1, retryable: true,
-      request: { studentId: 's2', title: '原始标题', content: '需要重新核对的原始正文' }, draft: null, generation: null,
+      request: { studentId: 's2', title: '原始标题', content: '需要重新核对的原始正文', teacherObservation: '课堂表现：参与积极' }, draft: null, generation: null,
       error: { code: 'MODEL_UNAVAILABLE', message: '模型暂不可用' }, savedFeedbackId: null,
       createdAt: '2026-10-03T00:00:00Z', updatedAt: '2026-10-03T00:00:00Z',
     };
@@ -129,7 +130,8 @@ describe('tag feedback through the real feedback page', () => {
     render(<FeedbackHarness overrides={{ listFeedbackDraftTasks: vi.fn().mockResolvedValue([failed]), saveFeedback, createFeedbackDraftTask, retryFeedbackDraftTask }} />);
     fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
     expect(screen.getByLabelText('选择学生')).toBeDisabled();
-    expect(screen.getByLabelText('参与积极')).toBeDisabled();
+    expect(screen.queryByLabelText('参与积极')).not.toBeInTheDocument();
+    expect(screen.getByText('本次提交的课堂观察')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '复制当前初稿' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('正文'), { target: { value: '手改正文仍不能冒充已成功生成的任务。' } });

@@ -20,8 +20,23 @@ export interface SharedHistoricalCompletionProposalOptions {
 
 export function sharedHistorySummary(candidate: SharedHistoryCandidate): string {
   const names = new Map(candidate.students.map(s => [s.id, s.name]));
-  const sessions = candidate.sessions.map((s, i) => `${s.day} ${s.start}–${s.end}（北京时间）：${s.attendances.map(a => `${names.get(a.studentId)}${a.status === 'attended' ? '出勤' : '缺勤'}扣 ${a.deductionUnits} 次`).join('、')}${candidate.snapshots[i]?.status === 'completed' ? '（已结算，不重复扣课）' : ''}`);
-  return `补录 ${candidate.sessions.length} 堂小班历史课。地点：${candidate.location}。${candidate.note ? `备注：${candidate.note}。` : ''}\n${sessions.join('\n')}\n${candidate.students.map(s => `${s.name}剩余 ${s.before.remaining} → ${s.after.remaining} 次`).join('、')}。确认后整批写入课程、逐人出勤和扣课流水。`;
+  const groups = new Map<string, { days: string[]; detail: string }>();
+  for (const [index, session] of candidate.sessions.entries()) {
+    const settled = candidate.snapshots[index]?.status === 'completed';
+    const key = JSON.stringify([session.start, session.end, session.attendances, settled]);
+    const existing = groups.get(key);
+    if (existing) existing.days.push(session.day);
+    else {
+      const attendance = session.attendances.map(a => `${names.get(a.studentId)}${a.status === 'attended' ? '出勤' : '缺勤'}扣 ${a.deductionUnits} 次`).join('、');
+      const detail = `${session.start}–${session.end} ${attendance}${settled ? '（已结算，不重复扣课）' : ''}`;
+      groups.set(key, { days: [session.day], detail });
+    }
+  }
+  const sessions = [...groups.values()].map(group => `${group.days.join('、')}\n${group.detail}`);
+  const location = candidate.location === '待补充' ? '' : ` 地点 ${candidate.location}。`;
+  const note = candidate.note ? ` 备注 ${candidate.note}。` : '';
+  const balances = candidate.students.map(s => `${s.name}剩余 ${s.before.remaining} → ${s.after.remaining} 次`).join('、');
+  return [`补录 ${candidate.sessions.length} 堂小班历史课（北京时间）。${location}${note}`, ...sessions, balances].join('\n');
 }
 
 export function registerSharedHistoricalCompletionProposal(registry: ToolRegistry, options: SharedHistoricalCompletionProposalOptions): void {

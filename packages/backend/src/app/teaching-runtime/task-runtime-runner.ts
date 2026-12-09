@@ -19,6 +19,8 @@ import type { TeachingTaskLease, TeachingTaskService, TeachingSourceAccess } fro
 import { createTeachingQueryTools, type TeachingQueryTools } from './teaching-query-tools.js';
 import { createTeachingRegistry } from './create-teaching-registry.js';
 import { historyBackfillContinuation } from './history-backfill-continuation.js';
+import { SHARED_HISTORICAL_COMPLETION_TOOL } from './shared-historical-completion-proposal.js';
+import { object } from './deferred-intent-format.js';
 import { toTaskRuntimeAvailability, type TeachingRuntimeCheckpoint, type TeachingRuntimeDriver, type TeachingRuntimeError } from './runtime-driver.js';
 import { sourceRefsFromQuery } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { createTeacherPreferencesService } from '../../features/teacher-preferences/teacher-preferences-service.js';
@@ -127,19 +129,27 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
       definitions: base.definitions,
       async execute(name, args) {
         const read = base.definitions.find(tool => tool.name === name)?.sideEffect === 'read';
-        const fingerprint = hash({ name, args, ...(read && readEpoch > 0 ? { readEpoch } : {}) });
+        let fingerprint = hash({ name, args, ...(read && readEpoch > 0 ? { readEpoch } : {}) });
         // Fresh teaching facts are scoped to one execution. A process retry
         // within that execution reuses the receipt; a later user message gets
         // a new execution and must query the current source of truth again.
-        const stepKey = `query:${claimed.executionId}:${name}:${fingerprint}`;
-        const prepared = await options.tasks.prepareStep({
-          ...claimed.lease,
-          executionId: claimed.executionId,
-          stepKey,
-          inputFingerprint: fingerprint,
-          kind: 'query',
-          sourceRefs: [],
-        });
+        let stepKey: string;
+        let prepared: Awaited<ReturnType<TeachingTaskService['prepareStep']>>;
+        while (true) {
+          stepKey = `query:${claimed.executionId}:${name}:${fingerprint}`;
+          prepared = await options.tasks.prepareStep({ ...claimed.lease, executionId: claimed.executionId,
+            stepKey, inputFingerprint: fingerprint, kind: 'query', sourceRefs: [] });
+          if (!prepared.ok || prepared.value.status !== 'succeeded' || name !== SHARED_HISTORICAL_COMPLETION_TOOL) break;
+          const result = prepared.value.result;
+          if (!object(result) || result.status !== 'pending_confirmation' || typeof result.pendingActionId !== 'string'
+            || typeof result.toolCallId !== 'string') break;
+          const cancelled = await (await getClient()).pendingAction.findFirst({ where: { id: result.pendingActionId,
+            teacherId: claimed.lease.teacherId, toolCallId: result.toolCallId, status: 'cancelled' }, select: { id: true } });
+          if (!cancelled) break;
+          // A superseded preview is a historical receipt. Let the registry
+          // check the current draft before returning another approval target.
+          fingerprint = hash({ fingerprint, cancelled: cancelled.id });
+        }
         if (!prepared.ok) return err(prepared.error);
         if (prepared.value.status === 'succeeded') { if (!read) readEpoch++; return ok(prepared.value.result); }
         if (prepared.value.status !== 'running') {

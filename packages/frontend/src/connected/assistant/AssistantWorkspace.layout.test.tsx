@@ -89,7 +89,7 @@ describe('assistant persistent chat layout', () => {
     expect((await screen.findByText('处理过程')).closest('details')).not.toHaveAttribute('open');
     expect(screen.getByText('正在处理 · 统计学生学情')).toBeInTheDocument();
     expect(screen.queryByText('private_tool_args')).not.toBeInTheDocument();
-    const sidebar = within(screen.getByRole('complementary', { name: '本次对话产物' }));
+    const sidebar = within(screen.getByRole('complementary', { name: '本次对话成果' }));
     expect(sidebar.getByRole('link', { name: '力与运动讲评' })).toHaveAttribute('href', '#/results?documentId=report-1&version=3');
     expect(sidebar.getByRole('button', { name: 'PPT' })).toBeInTheDocument();
     expect(sidebar.queryByText('未保存的反馈')).not.toBeInTheDocument();

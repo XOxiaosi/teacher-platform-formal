@@ -180,7 +180,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
               const preview = await buildSharedHistoryCandidate(tx, options.teacherId, history.value, options.cipher);
               if (!preview.ok) return preview;
               sharedHistoryHash = intentHash(preview.value);
-              groupSummary = `尚未保存。请核对以下课程后确认。\n${sharedHistorySummary(preview.value)}`;
+              groupSummary = `尚未保存。\n${sharedHistorySummary(preview.value)}`;
             }
           }
           if (definition.name === 'lessons.complete.prepare' && Array.isArray(args.attendance)) {
@@ -200,15 +200,32 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             return err(validationError(typeof clarificationQuestion === 'string' && clarificationQuestion.trim()
               ? clarificationQuestion.trim() : '请明确要删除的课程后再执行', 'scheduleId'));
           }
-          const key = [options.executionId, options.sourceTurnId, definition.name, args];
-          if (intentResolution === 'clear') key.push('clear');
+          const previous = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
+            status: 'pending', batchParentId: null, actionName: { in: [INTENT_ACTION, legacyIntentAction(definition.name)] } } });
+          const siblingReviews = new Set<string>();
+          let matchingReview: typeof previous[number] | undefined;
+          if (historicalGroup) {
+            for (const row of previous) {
+              const plan = decryptJsonFieldValue(options.cipher, row.parameters);
+              if (row.actionName !== INTENT_ACTION || !object(plan) || plan.toolName !== definition.name || plan.sourceTurnId !== source.id) continue;
+              siblingReviews.add(row.id);
+              if (sharedHistoryHash && plan.sharedHistoryHash === sharedHistoryHash && row.expiresAtTs > now
+                && (!matchingReview || row.createdAtTs > matchingReview.createdAtTs)) matchingReview = row;
+            }
+          }
+          const key = [options.executionId, options.sourceTurnId, definition.name,
+            sharedHistoryHash ? { review: sharedHistoryHash, previous: [...siblingReviews].sort() } : args];
+          if (!sharedHistoryHash && intentResolution === 'clear') key.push('clear');
           const toolCallId = `intent:${intentHash(key)}`;
-          const existing = await tx.pendingAction.findUnique({ where: { teacherId_toolCallId: { teacherId: options.teacherId, toolCallId } } });
+          const existing = matchingReview ?? await tx.pendingAction.findUnique({ where: { teacherId_toolCallId: { teacherId: options.teacherId, toolCallId } } });
           if (existing) {
             const action = toPendingActionData(existing, options.cipher);
+            siblingReviews.delete(existing.id);
+            if (matchingReview && siblingReviews.size) await tx.pendingAction.updateMany({ where: { id: { in: [...siblingReviews] },
+              teacherId: options.teacherId, status: 'pending' }, data: { status: 'cancelled', cancelledAtTs: now, updatedAtTs: now } });
             if (action.status === 'consumed' && intentResolution === 'clear' && (!requiresReview || existing.autoSaveOnly))
               return readDirectIntentReceipt(tx, options.cipher, action);
-            return ok({ pendingActionId: action.id, toolCallId, summary: action.afterSummary,
+            return ok({ pendingActionId: action.id, toolCallId: action.toolCallId, summary: action.afterSummary,
               status: action.status === 'consumed' ? 'already_saved' : action.status === 'pending' ? 'pending_confirmation' : action.status,
               saved: action.status === 'consumed' });
           }
@@ -250,14 +267,12 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             ...(contextualReview ? { intentResolution: 'needs_clarification' as const }
               : typeof intentResolution === 'string' ? { intentResolution: intentResolution as DeferredIntentPlan['intentResolution'] } : {}) };
           const parameters = { ...body, planHash: intentHash(body) };
-          const previous = await tx.pendingAction.findMany({ where: { teacherId: options.teacherId, conversationId: options.conversationId,
-            status: 'pending', batchParentId: null, actionName: { in: [INTENT_ACTION, legacyIntentAction(definition.name)] } } });
           const obsolete = previous.filter(row => {
             if (row.actionName !== INTENT_ACTION) return row.createdAtTs <= source.createdAtTs && row.batchTaskId === null;
             const plan = decryptJsonFieldValue(options.cipher, row.parameters);
             return object(plan) && (typeof plan.sourceSeq === 'number' && plan.sourceSeq < source.seq!
               || definition.name === 'students.intake.prepare' && plan.toolName === definition.name && plan.sourceTurnId === source.id
-              || row.id === replaceIntentId);
+              || siblingReviews.has(row.id) || row.id === replaceIntentId);
           });
           if (replaceIntentId && !previous.some(row => row.id === replaceIntentId && row.actionName === INTENT_ACTION))
             return err(notFound('要修订的意图卡不存在或已失效'));
