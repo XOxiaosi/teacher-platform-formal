@@ -5,14 +5,13 @@ import { createSyntheticTeachingRuntime } from '../../../src/app/teaching-runtim
 import type { TeachingRuntimeInput } from '../../../src/app/teaching-runtime/runtime-driver.js';
 import { createActionTokenSigner } from '../../../src/features/pending-action/index.js';
 import { createTeachingTaskService } from '../../../src/features/teaching-tasks/index.js';
-import { createFieldCipher, decryptFieldValue, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
+import { createFieldCipher, loadEncryptionKey } from '../../../src/shared/field-encryption/index.js';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolated-postgres.js';
 
 const cipher = createFieldCipher(loadEncryptionKey().key);
 const original = '阿甲和阿乙的课每周六晚上七到九，九月份四次课，国庆节二四六三次课，十月份十七二十四三十一，你帮我处理一下';
 const checkIn = '要补录以下10堂小班课：9月5日、12日、19日、26日，10月2日、4日、6日、17日、24日、31日。两人都出勤、各扣1课时吗？';
 const reviewReply = '已整理好，请核对意图后确认。尚未保存。';
-const backfillTool = 'lessons.backfillGroupComplete.prepare';
 let database: IsolatedPostgres;
 
 beforeAll(async () => { database = await createIsolatedPostgres(); });
@@ -64,7 +63,7 @@ describe('bounded history for historical class backfill follow-ups', () => {
     expect(active.task.id).not.toBe(past.task.id);
     expect(active.input).toMatchObject({ message: followUp, requestId: active.receipt.userTurnId, history: [
       { role: 'user', content: original },
-      { role: 'assistant', content: expect.stringContaining('不是写入授权或保存回执') },
+      { role: 'assistant', content: expect.stringContaining('同一笔历史补录') },
       { role: 'user', content: followUp },
     ] });
     expect(active.input.history[1]!.content).toContain(clarified);
@@ -88,33 +87,18 @@ describe('bounded history for historical class backfill follow-ups', () => {
     expect(active.input.history).toEqual([{ role: 'user', content: '对的' }]);
   });
 
-  it.each(['pending', 'cancelled', 'expired', 'missing'])('requires a linked review receipt when the generic reply has a %s card', async (status) => {
+  it('continues from the teacher’s original request without depending on a card', async () => {
     const { prisma, teacherId, conversation, send } = fixture();
     const current = await conversation();
-    const students = await Promise.all(['阿甲', '阿乙'].map(name => prisma.student.create({ data: { teacherId, name } })));
-    const previous = await send(current, original, status === 'missing' ? reviewReply : undefined, teacherId, async input => {
-      if (status === 'missing') return;
-      const result = await input.tools.execute(backfillTool, { intentResolution: 'clear',
-        sessions: ['09-05', '09-12', '09-19', '09-26', '10-02', '10-04', '10-06', '10-17', '10-24', '10-31']
-          .map(date => ({ day: `2020-${date}`, start: '19:00', end: '21:00',
-            attendances: students.map(student => ({ studentId: student.id, status: 'attended', deductionUnits: 1 })) })),
-      });
-      expect(result).toMatchObject({ ok: true, value: { saved: false, status: 'pending_confirmation' } });
-    });
-    const reply = await prisma.conversationTurn.findFirstOrThrow({ where: {
-      teacherId, conversationId: current, executionId: previous.receipt.executionId, eventKind: 'assistant_message',
-    } });
-    expect(decryptFieldValue(cipher, reply.content)).toBe(reviewReply);
-    if (status === 'cancelled') await prisma.pendingAction.updateMany({ where: { teacherId }, data: { status, cancelledAtTs: new Date() } });
-    if (status === 'expired') await prisma.pendingAction.updateMany({ where: { teacherId }, data: { expiresAtTs: new Date('2000-01-01T00:00:00Z') } });
+    await send(current, original, reviewReply);
     const followUp = '先只补到10/31';
     const active = await send(current, followUp);
-    expect(active.input.history).toEqual(status === 'pending' ? [
+    expect(active.input.history).toEqual([
       { role: 'user', content: original },
       { role: 'assistant', content: expect.stringContaining('教师此前原话') },
       { role: 'user', content: followUp },
-    ] : [{ role: 'user', content: followUp }]);
-    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId } })).toBe(0);
+    ]);
+    expect(await prisma.pendingAction.count({ where: { teacherId } })).toBe(0);
     expect(await prisma.schedule.count({ where: { teacherId } })).toBe(0);
   });
 

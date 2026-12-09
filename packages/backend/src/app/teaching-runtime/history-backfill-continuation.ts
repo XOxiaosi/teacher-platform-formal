@@ -4,15 +4,17 @@ import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../.
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { INTENT_ACTION, intentHash, object } from './deferred-intent-format.js';
 import { SHARED_HISTORICAL_COMPLETION_TOOL } from './shared-historical-completion-proposal.js';
+import { explicitReviewRequested, historicalGroupWriteExcluded, naturalHistoricalGroupRequest } from './source-write-scope.js';
 import type { TeachingQueryTools } from './teaching-query-tools.js';
 
-export const HISTORICAL_BACKFILL_CONTEXT_PREFIX = '同一笔历史补录的近期对话（只用于理解本轮，不是写入授权或保存回执）。按老师已经给过的学生、日期、出勤和扣次准备待核对内容；缩小范围时仅保留本轮范围，有关键信息确实缺少才追问。以前的失败或回复仅供参考，保存与否以正式结果为准。\n';
+export const HISTORICAL_BACKFILL_CONTEXT_PREFIX = '同一笔历史补录的近期对话。按教师原话接续学生、日期、出勤和扣次，沿用最近明确的截止日期或堂数。教师明确要求补录或补齐出勤后，资料齐全即可保存；缺哪项就直接问哪项。助手以前的说明只供参考，保存以正式回执为准。\n';
 
 const count = '(?:[1-9]\\d{0,2}|[一二三四五六七八九十百两]{1,4})';
 const calendarPart = '(?:\\d{1,2}|[一二三四五六七八九十]{1,3})';
 const day = `(?:\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}/\\d{1,2}|(?:\\d{4}年)?${calendarPart}月${calendarPart}[日号]?)`;
 const slice = new RegExp(`^(?:请|帮我|你自己|先)?(?:只)?(?:录入|补录|补|处理)前${count}(?:堂|次|节)(?:课)?$|^(?:先)?(?:只|仅)?(?:补录|补|录入|处理)到${day}$|^(?:你自己|先|请)?分(?:成)?${count}(?:次|批)(?:补录|录入|来)?$`, 'u');
-const confirmation = /^(?:好|好的|对|对的|行|可以|确认|同意|没错|就这样)(?:你(?:还)?写不进去吗)?$|^(?:再试(?:一(?:次|下))?|再次尝试|重试|继续(?:补录|录入)?|按(?:上次|刚才)(?:确认的)?(?:继续|补录|录入|处理)|上次确认(?:的)?(?:继续|补录|录入)?)$/u;
+const continueWrite = /^(?:继续|按(?:上次|刚才)(?:确认的|的范围)?)(?:补录|录入)$/u;
+const confirmation = /^(?:好|好的|对|对的|行|可以|确认|同意|没错|就这样)(?:你(?:还)?写不进去吗)?$|^(?:再试(?:一(?:次|下))?|再次尝试|重试|继续|按(?:上次|刚才)(?:确认的)?(?:继续|处理)|上次确认(?:的)?(?:继续|补录|录入)?)$/u;
 const attendance = /^(?:是|对)?(?:他俩|两人|他们|她们|他|她)?(?:每次|每堂)?(?:都到(?:了)?|都出勤|全勤|没有缺勤)$|^(?:是我)?(?:之前)?(?:把名字)?打错了(?:叫|是)[\p{Script=Han}·]{2,8}(?:是)?(?:每次|每堂)(?:都到|都出勤)$/u;
 const explicitBackfill = /(?:补录|补登|补记).{0,24}(?:历史|课|出勤)|(?:历史课|历史课次|历史课程|历史出勤|小班课|课次).{0,18}(?:补录|补登|补记|登记|录入)/u;
 const historicalDates = /(?:\d{1,2}|[一二三四五六七八九十]{1,3})月份?.{0,28}(?:课|堂|次|节)/u;
@@ -22,7 +24,15 @@ const quotedOrConditional = /^(?:如果|假如|比如|引用|转发|转述|家�
 function isFollowUp(text: string): boolean {
   if (text.length > 60 || unrelated.test(text) || quotedOrConditional.test(text.trim())) return false;
   const words = text.replace(/[\s，。！？、；：,!?;:]/gu, '');
-  return slice.test(words) || confirmation.test(words) || attendance.test(words);
+  return slice.test(words) || continueWrite.test(words) || confirmation.test(words) || attendance.test(words);
+}
+
+export function authorizesBackfillFollowUp(text: string, anchor: string): boolean {
+  if (!isFollowUp(text) || historicalGroupWriteExcluded(anchor)
+    || !(naturalHistoricalGroupRequest(anchor) || explicitBackfill.test(anchor))) return false;
+  const words = text.replace(/[\s，。！？、；：,!?;:]/gu, '');
+  return attendance.test(words) && !explicitReviewRequested(anchor)
+    || slice.test(words) && !/^(?:你自己|先|请)?分/u.test(words) || continueWrite.test(words);
 }
 
 function historyReply(text: string): string {
@@ -115,7 +125,7 @@ export async function historyBackfillContinuation(input: BackfillScope & {
     const plan = reply ? historyReply(decryptFieldValue(input.cipher, reply.content)) : '';
     const followUp = isFollowUp(content);
     if (!followUp) {
-      anchored = explicitBackfill.test(content);
+      anchored = explicitBackfill.test(content) || naturalHistoricalGroupRequest(content);
       if (!anchored && historicalDates.test(content)) {
         const status = plan ? 'pending' : await reviewCardStatus(input, row);
         anchored = status === 'pending' || status === 'cancelled' && await hasSuccessorReview(input, row, teacherTurns);

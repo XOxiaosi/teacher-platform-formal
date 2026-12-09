@@ -202,50 +202,29 @@ describe('clear current instructions execute directly; ambiguous instructions wa
     const ledger = createLessonLedgerService({ getClient: async () => prisma, cipher });
     for (const student of students) expect(await ledger.calculateBalance({ teacherId: s.teacherId, studentId: student.id })).toMatchObject({ ok: true, value: { attended: 2, remaining: -2 } });
   });
-  it('reviews a natural group request, rejects the old scope, and saves the narrowed ten lessons only once', async () => {
+  it('asks only for attendance on a natural group request and never creates a card', async () => {
     const s = await setup();
     const students = await Promise.all(['合成甲', '合成乙'].map(name => prisma.student.create({ data: { teacherId: s.teacherId, name } })));
-    const sessions = ['09-05', '09-12', '09-19', '09-26', '10-02', '10-04', '10-06', '10-17', '10-24', '10-31',
-      '11-07', '11-14', '11-21', '11-28', '12-05'].map(date => ({ day: `2020-${date}`, start: '19:00', end: '21:00',
-      attendances: students.map(student => ({ studentId: student.id, status: 'attended' })) }));
     const tool = 'lessons.backfillGroupComplete.prepare';
-    const original = '合成甲和合成乙的课是每周六晚七到九，九月四次，国庆二四六三次，十月十七二十四三十一，十一月四次，十二月五号，你帮我处理一下';
+    const sessions = [{ day: '2020-09-05', start: '19:00', end: '21:00',
+      attendances: students.map(student => ({ studentId: student.id, status: 'attended' })) }];
+    const original = '合成甲和合成乙的课每周六晚上七到九，九月五号一堂，你帮我处理一下';
     const initial = await s.source(original);
-    const proposed = await initial.run(tool, { ...clear, sessions, location: '教学点' });
-    expect(proposed).toMatchObject({ ok: true, value: { saved: false, summary: expect.stringContaining('补录 15 堂') } });
-    if (!proposed.ok) throw new Error('expected initial proposal');
-    const confirmation = createConfirmPendingActionUseCase({ actionTokenSigner: signer,
-      transaction: createConfirmationTransactionPort({ rawPrisma: prisma, cipher }) });
-    const confirm = (pendingActionId: string, teacherId = s.teacherId) => {
-      const token = signer.sign(pendingActionId);
-      if (!token.ok) throw new Error('expected confirmation token');
-      return confirmation.confirm({ teacherId, pendingActionId, actionToken: token.value });
-    };
-    const firstTen = await s.source('录入前十次课', true, [original]);
-    expect(await firstTen.run(tool, { ...clear, sessions: sessions.slice(1, 11) }))
-      .toMatchObject({ ok: false, error: { message: expect.stringContaining('原补录清单') } });
-    const latest = await s.source('先只补到十月三十一日', true);
-    expect(await confirm((proposed.value as { pendingActionId: string }).pendingActionId)).toMatchObject({ ok: false });
-    expect(await latest.run(tool, { ...clear, sessions })).toMatchObject({ ok: false, error: { message: expect.stringContaining('截止范围') } });
-    const followUp = await s.source('对的', true, ['先只补到十月三十一日', '再录入前十次课']);
-    expect(await followUp.run(tool, { ...clear, sessions: sessions.slice(1, 11) })).toMatchObject({ ok: false, error: { message: expect.stringContaining('截止范围') } });
-    expect(await followUp.run('students.updateProfile.prepare', { ...clear, studentId: students[0]!.id, changes: { name: '不应改名' } })).toMatchObject({ ok: false });
-    const narrowed = await followUp.run(tool, { ...clear, sessions: sessions.slice(0, 10), location: '教学点' });
-    expect(narrowed).toMatchObject({ ok: true, value: { saved: false, summary: expect.stringContaining('补录 10 堂') } });
-    if (!narrowed.ok) throw new Error('expected narrowed proposal');
-    const { pendingActionId, summary } = narrowed.value as { pendingActionId: string; summary: string };
-    expect(summary).toContain('合成甲出勤扣 1 次');
-    expect(summary).toContain('合成乙剩余 0 → -10 次');
-    expect(summary).not.toContain('2020-11-07');
-    const courses = () => prisma.schedule.count({ where: { teacherId: s.teacherId } });
-    expect(await courses()).toBe(0);
-    expect(await confirm(pendingActionId, 'another-teacher')).toMatchObject({ ok: false });
-    const confirmed = await confirm(pendingActionId);
-    expect(confirmed, JSON.stringify(confirmed)).toMatchObject({ ok: true, value: { result: { summary: expect.stringContaining('已保存 10 堂') } } });
-    expect(await confirm(pendingActionId)).toEqual(confirmed);
-    expect(await courses()).toBe(10);
-    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_deduction' } })).toBe(20);
-  }, 30_000);
+    expect(await initial.run(tool, { ...clear, sessions })).toMatchObject({ ok: true, value: {
+      saved: false, status: 'needs_clarification', question: expect.stringContaining('每堂都到齐'),
+    } });
+    expect(await initial.run(tool, { intentResolution: 'needs_clarification', clarificationQuestion: '那天几点到几点？' }))
+      .toMatchObject({ ok: true, value: { saved: false, question: '那天几点到几点？' } });
+    const bareAssent = await s.source('对的', true, [original]);
+    expect(await bareAssent.run(tool, { ...clear, sessions })).toMatchObject({ ok: true, value: { saved: false } });
+    const readOnly = await s.source('帮我查一下这堂课有没有补录');
+    expect(await readOnly.run(tool, { ...clear, sessions })).toMatchObject({ ok: false, error: { field: 'authorization' } });
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    expect(await prisma.schedule.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    const attended = await s.source('两人每次都到', true, [original]);
+    expect(await attended.run(tool, { ...clear, sessions })).toMatchObject({ ok: true, value: { saved: true } });
+    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_deduction' } })).toBe(2);
+  });
 
   it('keeps standalone assent inert and rejects a changed preview before any historical deduction', async () => {
     const s = await setup();
@@ -269,73 +248,46 @@ describe('clear current instructions execute directly; ambiguous instructions wa
     expect(await confirmation.confirm({ teacherId: s.teacherId, pendingActionId, actionToken: token.value })).toMatchObject({ ok: false });
     expect(await prisma.schedule.count({ where: { teacherId: s.teacherId } })).toBe(0);
   });
-  it('replaces a one-lesson trial and reuses the same full small-group review on retries', async () => {
-    const s = await setup();
-    const students = await Promise.all(['合成甲', '合成乙'].map(name => prisma.student.create({ data: { teacherId: s.teacherId, name } })));
-    const source = await s.source('合成甲和合成乙的课每周六晚上七到九，九月份两次课，5号和12号，你帮我处理一下');
-    const tool = 'lessons.backfillGroupComplete.prepare';
-    const sessions = ['2020-09-05', '2020-09-12'].map(day => ({ day, start: '19:00', end: '21:00',
-      attendances: students.map(student => ({ studentId: student.id, status: 'attended', deductionUnits: 1 })) }));
-    const trial = await source.run(tool, { ...clear, sessions: sessions.slice(0, 1) });
-    const full = await source.run(tool, { ...clear, sessions });
-    const retried = await source.run(tool, { intentResolution: 'needs_clarification',
-      sessions: [...sessions].reverse().map(session => ({ ...session,
-        attendances: [...session.attendances].reverse().map(({ studentId, status }) => ({ studentId, status })) })) });
-    expect(trial).toMatchObject({ ok: true, value: { saved: false } });
-    expect(full).toMatchObject({ ok: true, value: { saved: false } });
-    expect(retried).toEqual(full);
-    expect(await prisma.pendingAction.findMany({ where: { teacherId: s.teacherId },
-      orderBy: { createdAtTs: 'asc' }, select: { status: true } })).toEqual([{ status: 'cancelled' }, { status: 'pending' }]);
-    const current = await prisma.pendingAction.findFirstOrThrow({ where: { teacherId: s.teacherId, status: 'pending' } });
-    const summary = decryptFieldValue(cipher, current.afterSummary);
-    expect(summary).toContain('2020-09-05、2020-09-12');
-    expect(summary.match(/19:00–21:00/gu)).toHaveLength(1);
-    expect(await prisma.schedule.count({ where: { teacherId: s.teacherId } })).toBe(0);
-    const token = signer.sign(current.id);
-    if (!token.ok) throw new Error('expected confirmation token');
-    const confirmation = createConfirmPendingActionUseCase({ actionTokenSigner: signer,
-      transaction: createConfirmationTransactionPort({ rawPrisma: prisma, cipher }) });
-    expect(await confirmation.confirm({ teacherId: s.teacherId, pendingActionId: current.id, actionToken: token.value })).toMatchObject({ ok: true });
-    expect(await prisma.schedule.count({ where: { teacherId: s.teacherId, status: 'completed' } })).toBe(2);
-    expect(await prisma.lessonLedgerEntry.count({ where: { teacherId: s.teacherId, entryType: 'attendance_deduction' } })).toBe(4);
-  });
-
-  it('carries the date cutoff through the visible conversation and writes only the confirmed group batch', async () => {
+  it('carries the date cutoff through the task entry and saves without a card', async () => {
     const s = await setup();
     const students = await Promise.all(['合成甲', '合成乙'].map(name => prisma.student.create({ data: { teacherId: s.teacherId, name } })));
     const tool = 'lessons.backfillGroupComplete.prepare';
     const sessions = ['09-05', '09-12', '09-19', '09-26', '10-02', '10-04', '10-06', '10-17', '10-24', '10-31',
       '11-07', '11-14', '11-21', '11-28', '12-05'].map(date => ({ day: `2020-${date}`, start: '19:00', end: '21:00',
       attendances: students.map(student => ({ studentId: student.id, status: 'attended', deductionUnits: 1 })) }));
-    async function send(message: string, count: number, inspect?: (input: TeachingRuntimeInput) => Promise<void>) {
+    const original = '合成甲和合成乙的课每周六晚上七到九，九月四次课，国庆二四六三次，十月十七二十四三十一，十一月四次，十二月五号，你帮我处理一下';
+    const cutoff = '先只补到十月三十一日';
+    async function send(message: string, run: (input: TeachingRuntimeInput) => Promise<void>, expected: string) {
       const received = await s.receive(message);
       if (!received.ok) throw new Error(received.error.message);
       const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks: s.tasks, actionTokenSigner: signer,
         driver: { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
-          await inspect?.(input);
-          const preview = await input.tools.execute(tool, { ...clear, sessions: sessions.slice(0, count) });
-          expect(preview).toMatchObject({ ok: true, value: { saved: false } });
-          return ok({ reply: '已经准备好执行。', status: 'waiting_input', sessionRef: `synthetic:${input.taskId}`,
+          await run(input);
+          return ok({ reply: '我来处理。', status: 'succeeded', sessionRef: `synthetic:${input.taskId}`,
             checkpoint: null, cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 1, synthetic: true } });
         } } });
-      expect(await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id })).toMatchObject({ ok: true, value: { status: 'waiting_input' } });
-      return prisma.pendingAction.findFirstOrThrow({ where: { teacherId: s.teacherId, conversationId: s.conversationId, status: 'pending' } });
+      expect(await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id })).toMatchObject({ ok: true, value: { status: expected } });
+      return received.value.receipt.executionId;
     }
-    await send('合成甲和合成乙的课每周六晚上七到九，九月四次课，国庆二四六三次，十月十七二十四三十一，十一月四次，十二月五号，你帮我处理一下', 15);
-    await send('先只补到十月三十一日', 10, async input => {
+    await send(original, async input => {
+      expect(await input.tools.execute(tool, { ...clear, sessions })).toMatchObject({ ok: true, value: { saved: false } });
+    }, 'waiting_input');
+    await send(cutoff, async input => {
       expect(input.history).toHaveLength(3);
-    });
-    const card = await send('对的', 10, async input => {
-      expect(input.history[1]?.content).toContain('先只补到十月三十一日');
-      expect(await input.tools.execute(tool, { ...clear, sessions })).toMatchObject({ ok: false, error: { message: expect.stringContaining('截止范围') } });
-    });
-    expect(decryptFieldValue(cipher, card.afterSummary)).toContain('补录 10 堂');
-    expect(await prisma.schedule.count({ where: { teacherId: s.teacherId } })).toBe(0);
-    const token = signer.sign(card.id);
-    if (!token.ok) throw new Error('expected confirmation token');
-    const confirmation = createConfirmPendingActionUseCase({ actionTokenSigner: signer,
-      transaction: createConfirmationTransactionPort({ rawPrisma: prisma, cipher }) });
-    expect(await confirmation.confirm({ teacherId: s.teacherId, pendingActionId: card.id, actionToken: token.value })).toMatchObject({ ok: true });
+      expect(await input.tools.execute(tool, { ...clear, sessions: sessions.slice(0, 10) })).toMatchObject({ ok: true, value: { saved: false } });
+      const rejected = await input.tools.execute(tool, { ...clear, sessions });
+      expect(rejected).toMatchObject({ ok: false, error: { message: expect.stringContaining('截止范围') } });
+    }, 'waiting_input');
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
+    const executionId = await send('两人每次都到', async input => {
+      expect(input.history[1]?.content).toContain(cutoff);
+      const saved = await input.tools.execute(tool, { ...clear, sessions: sessions.slice(0, 10) });
+      expect(saved).toMatchObject({ ok: true, value: { saved: true, summary: expect.stringContaining('已保存 10 堂') } });
+      expect(await input.tools.execute(tool, { ...clear, sessions: sessions.slice(0, 10) })).toEqual(saved);
+    }, 'succeeded');
+    const receipt = await prisma.conversationTurn.findFirstOrThrow({ where: { executionId, eventKind: 'agent_auto_save_receipt' } });
+    expect(decryptFieldValue(cipher, receipt.content)).toContain('已保存 10 堂');
+    expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId, status: 'pending' } })).toBe(0);
     const ledger = createLessonLedgerService({ getClient: async () => prisma, cipher });
     for (const student of students) expect(await ledger.calculateBalance({ teacherId: s.teacherId, studentId: student.id }))
       .toMatchObject({ ok: true, value: { attended: 10, remaining: -10 } });

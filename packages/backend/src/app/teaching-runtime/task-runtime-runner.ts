@@ -365,6 +365,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         const preparedIds = new Set<string>();
         const directResults = new Map<string, string>();
         const batchLimitNotices = new Set<string>();
+        let backfillQuestion: string | undefined;
         let hadToolError = false;
         let correctionNeedsTeacherCount = false;
         let savedStepSyncFailed = false;
@@ -427,6 +428,10 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
               else await operations.report({ teacherId: input.teacherId, requestId: userTurn.id,
                 kind: result.error.code === 'NOT_FOUND' || /authorization|teacher|permission/iu.test(result.error.field ?? '') ? 'access_denied' : 'write_failed', toolName: name }).catch(() => undefined);
             }
+            if (name === 'lessons.backfillGroupComplete.prepare' && result.ok && object(result.value)
+              && result.value.status === 'needs_clarification' && typeof result.value.question === 'string') {
+              backfillQuestion = result.value.question;
+            }
             if (result.ok && result.value && typeof result.value === 'object'
               && 'executionSource' in result.value && result.value.executionSource === 'agent-autosave'
               && 'saved' in result.value && result.value.saved === true
@@ -448,6 +453,10 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         }
         if (!output.ok) {
           return finishSavedPartial(output.error);
+        }
+        if (backfillQuestion && !directResults.size && !preparedIds.size) {
+          output.value.status = 'waiting_input';
+          output.value.reply = backfillQuestion;
         }
         if (correctionNeedsTeacherCount && directResults.size === 0 && preparedIds.size === 0) {
           output.value.status = 'waiting_input';

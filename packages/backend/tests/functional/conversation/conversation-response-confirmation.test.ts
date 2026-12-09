@@ -12,6 +12,7 @@ function turn(input: Partial<ConversationTurnData> & Pick<ConversationTurnData, 
     conversationId: 'conversation-1',
     teacherId: 'teacher-1',
     role: input.role,
+    executionId: input.executionId,
     content: input.content ?? '',
     toolCalls: input.toolCalls ?? null,
     toolResults: input.toolResults ?? null,
@@ -69,6 +70,20 @@ const turns = [
 ];
 
 describe('conversation response confirmation projection', () => {
+  it('replaces an old automatic backfill card with one plain notice and preserves teacher-requested review', () => {
+    const group = pending('tool-call-group');
+    group.pendingAction.actionName = 'assistant.intent';
+    group.pendingAction.parameters = { toolName: 'lessons.backfillGroupComplete.prepare',
+      intentResolution: 'needs_clarification', sharedHistoryHash: 'f'.repeat(64) };
+    const groupTurns = [turn({ id: 'group-tool', executionId: 'exec-group', role: 'tool', toolResults: { toolCallId: 'tool-call-group' } }),
+      turn({ id: 'group-reply', executionId: 'exec-group', role: 'assistant', content: '已整理好，请核对意图后确认。尚未保存。' })];
+    expect(toAgentTurnDtos(groupTurns, [group])).toEqual([expect.objectContaining({
+      id: 'group-tool', kind: 'assistant', content: expect.stringContaining('草稿已停用，未入账'),
+    })]);
+    group.pendingAction.parameters = { ...group.pendingAction.parameters as object, intentResolution: 'clear' };
+    expect(toAgentTurnDtos(groupTurns, [group])[0]).toMatchObject({ kind: 'confirmation', actionToken: group.actionToken });
+  });
+
   it('只提取当前页 tool turn 的 toolCallId，并去重', () => {
     expect(extractToolCallIds([...turns, turns[1]])).toEqual([
       'tool-call-pending',

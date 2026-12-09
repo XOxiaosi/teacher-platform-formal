@@ -2,8 +2,8 @@ import { MAX_HISTORY_SESSIONS } from './teaching-batch-limits.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createLessonLedgerService, type LessonLedgerBalance } from '../../features/payments/index.js';
-import type { FieldCipher } from '../../shared/field-encryption/index.js';
-import { sourceNumber } from './source-numbers.js';
+import { decryptFieldValue, type FieldCipher } from '../../shared/field-encryption/index.js';
+import { hasSourceNumber, sourceNumber } from './source-numbers.js';
 
 export const invalidSharedHistory = (message: string) => err(validationError(message, 'parameters'));
 export type HistoryDb = PrismaClient | Prisma.TransactionClient;
@@ -20,13 +20,13 @@ const exactKeys = (value: Record<string, unknown>, keys: string[]) => Object.key
 export const sessionStart = (s: SharedSession) => new Date(`${s.day}T${s.start}:00+08:00`);
 export const sessionEnd = (s: SharedSession) => new Date(`${s.day}T${s.end}:00+08:00`);
 
-const FIRST_LESSONS = /(?:录入|补录|先补|只补)\s*前\s*([0-9零〇一二两三四五六七八九十]+)\s*(?:次|堂|节)\s*课?/u;
-const THROUGH_DAY = /(?:只|仅)\s*(?:补(?:录)?|录(?:入)?)到\s*(?:([\d零〇一二三四五六七八九]{4})[年/.-])?([\d零〇一二两三四五六七八九十]{1,3})[月/.-]([\d零〇一二两三四五六七八九十]{1,3})(?:日|号)?/u;
+const FIRST_LESSONS = /(?:录入|补录|补|处理)\s*前\s*([0-9零〇一二两三四五六七八九十百]+)\s*(?:次|堂|节)\s*课?/u;
+const THROUGH_DAY = /(?:补(?:录)?|录(?:入)?|处理)到\s*(?:([\d零〇一二三四五六七八九]{4})[年/.-])?([\d零〇一二两三四五六七八九十]{1,3})[月/.-]([\d零〇一二两三四五六七八九十]{1,3})(?:日|号)?/u;
 
 export function isSharedHistoryReference(source: string): boolean {
   const text = source.trim();
   const range = FIRST_LESSONS.exec(text) ?? THROUGH_DAY.exec(text);
-  if (range && /^(?:(?:请|帮我|麻烦|先)\s*)*(?:[。！!\s]*)$/u.test(text.slice(0, range.index) + text.slice(range.index + range[0].length))) return true;
+  if (range && /^(?:(?:请|帮我|麻烦|先|只|仅)\s*)*(?:[。！!\s]*)$/u.test(text.slice(0, range.index) + text.slice(range.index + range[0].length))) return true;
   return /^(?:请|帮我|麻烦)?\s*(?:补录|补记|录入|继续补|重试).{0,5}(?:这|那|上次|上一笔|先前|之前|刚才|前面).{0,12}(?:课|堂|批|次|安排|笔)[。！!\s]*$/u.test(text);
 }
 
@@ -55,6 +55,29 @@ export function validateSharedHistoryScope(scope: ReturnType<typeof sharedHistor
     }
   }
   return ok(undefined);
+}
+
+/** Contextual requests use teacher statements for attendance, never a proposed card. */
+export async function groupBackfillFactQuestion(db: HistoryDb, teacherId: string, cipher: FieldCipher,
+  messages: readonly string[], history: SharedHistoryRequest): Promise<string | undefined> {
+  const evidence = messages.map(message => message.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ').replace(/\s/g, ''));
+  const attendance = history.sessions.flatMap(session => session.attendances);
+  const ids = [...new Set(attendance.map(item => item.studentId))];
+  const students = await db.student.findMany({ where: { teacherId, id: { in: ids } }, select: { id: true, name: true } });
+  const names = new Map(students.map(student => [student.id, decryptFieldValue(cipher, student.name)]));
+  const mentions = (message: string, name: string) => message.includes(name) || name.length >= 3 && message.includes(name.slice(1));
+  if (ids.some(id => !names.get(id) || !evidence.some(message => mentions(message, names.get(id)!))))
+    return '请告诉我这批课要补录哪几位学生。';
+  const allAttended = /(?:默认出勤|全勤|没有缺勤|每(?:次|堂|节)都(?:出勤|到|来|上了)|(?:都|均)(?:出勤|到|来|上了)|实际出勤)/u;
+  const absence = /(?:缺勤|请假|未到|未出勤|没到|没来|没上)/u;
+  const attendanceLines = evidence.filter(message => !/(?:不确定|不清楚|待核对|没确认|是否|吗[？?]?$)/u.test(message)
+    && (allAttended.test(message) || absence.test(message) || /(?:出勤[：:]|[\p{Script=Han}]{2,}出勤)/u.test(message)));
+  if (!attendanceLines.length || attendance.some(({ studentId, status }) => status === 'absent'
+    && !attendanceLines.some(message => mentions(message, names.get(studentId)!) && absence.test(message))))
+    return '这批课是每堂都到齐吗？有缺勤的话，告诉我日期和学生就行。';
+  if (attendance.some(({ status, deductionUnits }) => status === 'attended' && deductionUnits !== 1
+    && !evidence.some(message => /扣/u.test(message) && hasSourceNumber(message, deductionUnits))))
+    return '有课程的扣课次数和默认值不同，请告诉我哪堂课、哪位学生、扣几次。';
 }
 
 export function parseSharedHistory(raw: unknown, now: Date): Result<SharedHistoryRequest, CommonError> {

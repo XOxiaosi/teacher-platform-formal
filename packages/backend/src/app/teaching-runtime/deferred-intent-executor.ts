@@ -65,6 +65,8 @@ export function createDeferredIntentExecutor(tx: Prisma.TransactionClient, ciphe
     if (input.executionSource === 'agent-autosave' && explicitReviewRequested(sourceText))
       return invalid('老师要求先核对，请先确认操作卡');
     if (plan.sharedHistoryHash) {
+      if (plan.intentResolution !== 'clear' || !explicitReviewRequested(sourceText))
+        return invalid('这张旧补录卡已停用，请直接在聊天里说明要补录的范围');
       const later = await tx.conversationTurn.findMany({ where: { teacherId: input.teacherId, conversationId: parent.conversationId,
         role: 'user', seq: { gt: plan.sourceSeq } }, select: { content: true, redactedAtTs: true, invalidatedAtTs: true }, take: 17 });
       const assent = /^(?:对|对的|是|是的|是这样|好的?|就这样|确认(?:补录)?|同意|可以|没问题|谢谢)[\s。！!]*$/u;

@@ -51,12 +51,15 @@ const rules: Array<[RegExp, RegExp]> = [
 
 const unquotedSource = (source: string) => source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
 
-/** A conversational reference can open a review, never authorize a debit. */
-export function canReviewHistoricalGroup(source: string, hasBackfillContext: boolean): boolean {
+export function historicalGroupWriteExcluded(source: string): boolean {
   const text = unquotedSource(source).trim();
-  if (!text || /^(?:如果|假如|比如|转发|引用|家长说|学生说|假设|(?:请|帮我|麻烦)?(?:先)?(?:查|看|核对))|(?:只|仅)(?:查|看|核对)|停止|取消|撤回|撤销/u.test(text)
-    || /(?:不要|不用|别|不必|无需|先不|不再).{0,12}(?:补|录入|处理|办理|登记|扣)/u.test(text)) return false;
-  if (hasBackfillContext) return true;
+  return !text || /^(?:如果|假如|比如|转发|引用|家长说|学生说|假设|(?:请|帮我|麻烦)?\s*(?:先)?\s*(?:查|看|核对|怎么|如何))|(?:只|仅)(?:查|看|核对)|停止|取消|撤回|撤销/u.test(text)
+    || /(?:不要|不用|别|不必|无需|先不|不再).{0,12}(?:补|录入|处理|办理|登记|扣)/u.test(text);
+}
+
+export function naturalHistoricalGroupRequest(source: string): boolean {
+  if (historicalGroupWriteExcluded(source)) return false;
+  const text = unquotedSource(source).trim();
   const historicalCourse = /课/u.test(text) && /[一二三四五六七八九十\d]+月|国庆|上周|上个月|昨天|上过|已经上|之前上|历史/u.test(text);
   return historicalCourse && /(?:请|帮我|麻烦|你帮|直接).{0,8}(?:处理|办理|登记|记下|录入|补上|补录)|^(?:补录|补记|录入)/u.test(text);
 }

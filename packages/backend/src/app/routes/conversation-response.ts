@@ -6,7 +6,7 @@ import type {
 import type { PendingActionWithToken } from '../../features/pending-action/index.js';
 import { getToolPresentation, type ToolSideEffect } from './tool-presentation.js';
 import {
-  toConfirmationTurnDto,
+  isWithdrawnGroupBackfill, toConfirmationTurnDto, withdrawnGroupBackfillNotice,
   type ConfirmationTurnDto,
 } from './pending-action-response.js';
 import {
@@ -303,13 +303,19 @@ export function toAgentTurnDtos(
   const pendingByToolCallId = new Map(
     pendingActions.map((action) => [action.pendingAction.toolCallId, action]),
   );
+  const withdrawnTurns = new Map<string, ConversationTurnData>();
+  for (const turn of turns) {
+    const action = pendingByToolCallId.get(toolCallIdOf(turn.toolResults));
+    if (action && isWithdrawnGroupBackfill(action)) withdrawnTurns.set(turn.executionId ?? action.pendingAction.id, turn);
+  }
 
   const projectedReceipts = new Set(turns.flatMap(turn => {
     const data = turn.toolResults;
     return turn.eventKind === 'step_result' && isRecord(data) && isRecord(data.autoSaved)
       && typeof data.autoSaved.pendingActionId === 'string' ? [data.autoSaved.pendingActionId] : [];
   }));
-  return turns.filter(turn => turn.eventKind !== 'agent_auto_save_receipt'
+  return turns.filter(turn => !(turn.role === 'assistant' && turn.executionId && withdrawnTurns.has(turn.executionId)
+    && turn.content.trim() === '已整理好，请核对意图后确认。尚未保存。')).filter(turn => turn.eventKind !== 'agent_auto_save_receipt'
     || isRecord(turn.toolResults) && turn.toolResults.saved === true
       && !projectedReceipts.has(String(turn.toolResults.pendingActionId))).map((turn) => {
     // A committed business receipt remains visible even if later step persistence failed.
@@ -343,6 +349,10 @@ export function toAgentTurnDtos(
     if (turn.role === 'error') return toErrorTurnDto(turn);
     if (turn.eventKind === 'pending_action_confirmation_result') return toToolTurnDto(turn, callsById);
     const pending = pendingByToolCallId.get(toolCallIdOf(turn.toolResults));
+    if (pending && isWithdrawnGroupBackfill(pending)) {
+      if (withdrawnTurns.get(turn.executionId ?? pending.pendingAction.id) !== turn) return toToolTurnDto(turn, callsById);
+      return { ...base, kind: 'assistant', content: withdrawnGroupBackfillNotice, references: [] };
+    }
     return pending
       ? { ...toConfirmationTurnDto(pending), ...(turn.eventKind === 'step_result' ? { id: turn.id, createdAt: turn.createdAt.toISOString() } : {}), taskId: turn.taskId ?? null, executionId: turn.executionId ?? null, seq: turn.seq ?? null, eventKind: turn.eventKind ?? null }
       : toToolTurnDto(turn, callsById);

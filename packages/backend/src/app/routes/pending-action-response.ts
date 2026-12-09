@@ -3,6 +3,17 @@ import type {
   PendingActionTargetType,
   PendingActionWithToken,
 } from '../../features/pending-action/index.js';
+import { SHARED_HISTORICAL_COMPLETION_TOOL } from '../teaching-runtime/shared-historical-completion-proposal.js';
+
+export const withdrawnGroupBackfillNotice = '这份小班补录草稿已停用，未入账。请在聊天里说明要补录的范围。';
+
+export function isWithdrawnGroupBackfill(data: PendingActionWithToken): boolean {
+  const action = data.pendingAction;
+  const plan = action.parameters as { toolName?: unknown; sharedHistoryHash?: unknown; intentResolution?: unknown } | null;
+  return action.status !== 'consumed' && action.actionName === 'assistant.intent'
+    && plan?.toolName === SHARED_HISTORICAL_COMPLETION_TOOL
+    && (!plan.sharedHistoryHash || plan.intentResolution !== 'clear');
+}
 
 export type PendingActionDtoStatus = 'pending' | 'running' | 'consumed' | 'cancelled' | 'expired';
 
@@ -54,14 +65,15 @@ function dtoStatus(status: PendingActionWithToken['pendingAction']['status']): P
 
 export function toPendingActionDto(data: PendingActionWithToken): PendingActionDto {
   const action = data.pendingAction;
-  const status = dtoStatus(action.status);
+  const withdrawn = isWithdrawnGroupBackfill(data);
+  const status = withdrawn ? 'expired' : dtoStatus(action.status);
   return {
     id: action.id,
     conversationId: action.conversationId,
     actionName: action.actionName,
     target: { type: action.targetType, id: action.targetId },
     beforeSummary: action.beforeSummary,
-    afterSummary: action.afterSummary,
+    afterSummary: withdrawn ? withdrawnGroupBackfillNotice : action.afterSummary,
     parameterSummary: parameterSummary(action.parameters),
     status,
     expiresAt: action.expiresAt.toISOString(),
