@@ -4,6 +4,7 @@ import { decryptFieldValue, decryptJsonFieldValue, type FieldCipher } from '../.
 import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js';
 import { INTENT_ACTION, intentHash, object } from './deferred-intent-format.js';
 import { SHARED_HISTORICAL_COMPLETION_TOOL } from './shared-historical-completion-proposal.js';
+import { GROUP_ATTENDANCE_QUESTION } from './shared-historical-completion-snapshot.js';
 import { explicitReviewRequested, historicalGroupWriteExcluded, naturalHistoricalGroupRequest } from './source-write-scope.js';
 import type { TeachingQueryTools } from './teaching-query-tools.js';
 
@@ -14,6 +15,7 @@ const calendarPart = '(?:\\d{1,2}|[一二三四五六七八九十]{1,3})';
 const day = `(?:\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}/\\d{1,2}|(?:\\d{4}年)?${calendarPart}月${calendarPart}[日号]?)`;
 const slice = new RegExp(`^(?:请|帮我|你自己|先)?(?:只)?(?:录入|补录|补|处理)前${count}(?:堂|次|节)(?:课)?$|^(?:先)?(?:只|仅)?(?:补录|补|录入|处理)到${day}$|^(?:你自己|先|请)?分(?:成)?${count}(?:次|批)(?:补录|录入|来)?$`, 'u');
 const continueWrite = /^(?:继续|按(?:上次|刚才)(?:确认的|的范围)?)(?:补录|录入)$/u;
+const attendanceAssent = /^(?:对|对的|是|是的|没错)[\s。！!]*$/u;
 const confirmation = /^(?:好|好的|对|对的|行|可以|确认|同意|没错|就这样)(?:你(?:还)?写不进去吗)?$|^(?:再试(?:一(?:次|下))?|再次尝试|重试|继续|按(?:上次|刚才)(?:确认的)?(?:继续|处理)|上次确认(?:的)?(?:继续|补录|录入)?)$/u;
 const attendance = /^(?:是|对)?(?:他俩|两人|他们|她们|他|她)?(?:每次|每堂)?(?:都到(?:了)?|都出勤|全勤|没有缺勤)$|^(?:是我)?(?:之前)?(?:把名字)?打错了(?:叫|是)[\p{Script=Han}·]{2,8}(?:是)?(?:每次|每堂)(?:都到|都出勤)$/u;
 const explicitBackfill = /(?:补录|补登|补记).{0,24}(?:历史|课|出勤)|(?:历史课|历史课次|历史课程|历史出勤|小班课|课次).{0,18}(?:补录|补登|补记|登记|录入)/u;
@@ -24,14 +26,14 @@ const quotedOrConditional = /^(?:如果|假如|比如|引用|转发|转述|家�
 function isFollowUp(text: string): boolean {
   if (text.length > 60 || unrelated.test(text) || quotedOrConditional.test(text.trim())) return false;
   const words = text.replace(/[\s，。！？、；：,!?;:]/gu, '');
-  return slice.test(words) || continueWrite.test(words) || confirmation.test(words) || attendance.test(words);
+  return slice.test(words) || continueWrite.test(words) || confirmation.test(words) || attendance.test(words) || attendanceAssent.test(words);
 }
 
-export function authorizesBackfillFollowUp(text: string, anchor: string): boolean {
+export function authorizesBackfillFollowUp(text: string, anchor: string, attendanceConfirmed: boolean): boolean {
   if (!isFollowUp(text) || historicalGroupWriteExcluded(anchor)
     || !(naturalHistoricalGroupRequest(anchor) || explicitBackfill.test(anchor))) return false;
   const words = text.replace(/[\s，。！？、；：,!?;:]/gu, '');
-  return attendance.test(words) && !explicitReviewRequested(anchor)
+  return (attendance.test(words) || attendanceConfirmed && attendanceAssent.test(text.trim())) && !explicitReviewRequested(anchor)
     || slice.test(words) && !/^(?:你自己|先|请)?分/u.test(words) || continueWrite.test(words);
 }
 
@@ -98,7 +100,7 @@ export async function historyBackfillContinuation(input: BackfillScope & {
   currentCreatedAt: Date;
   message: string;
   readTurn: MemoryReader;
-}): Promise<{ anchor: string; context: string; teacherMessages: readonly string[] } | undefined> {
+}): Promise<{ anchor: string; context: string; teacherMessages: readonly string[]; attendanceConfirmed: boolean } | undefined> {
   if (input.currentSeq === null || !isFollowUp(input.message)) return;
   const beijingOffset = 8 * 60 * 60_000;
   const dayLength = 24 * 60 * 60_000;
@@ -112,6 +114,7 @@ export async function historyBackfillContinuation(input: BackfillScope & {
 
   let boundary = input.currentSeq;
   let latestReply: string | undefined;
+  let attendanceQuestion: string | undefined;
   const teacherTurns: BackfillTurn[] = [];
   let anchored = false;
   for (const row of rows) {
@@ -122,6 +125,8 @@ export async function historyBackfillContinuation(input: BackfillScope & {
     const reply = row.executionId ? rows.find(candidate => candidate.role === 'assistant' && candidate.eventKind === 'assistant_message'
       && candidate.executionId === row.executionId && candidate.seq !== null && candidate.seq > row.seq! && candidate.seq < boundary) : undefined;
     if (reply?.invalidatedAtTs || reply?.redactedAtTs) break;
+    if (!teacherTurns.length && reply && attendanceAssent.test(input.message.trim())
+      && decryptFieldValue(input.cipher, reply.content).trim() === GROUP_ATTENDANCE_QUESTION) attendanceQuestion = reply.id;
     const plan = reply ? historyReply(decryptFieldValue(input.cipher, reply.content)) : '';
     const followUp = isFollowUp(content);
     if (!followUp) {
@@ -147,8 +152,11 @@ export async function historyBackfillContinuation(input: BackfillScope & {
   }
   const oldReply = latestReply ? await checkedText(input.readTurn, latestReply, 'assistant') : undefined;
   if (latestReply && !oldReply) return;
+  const attendanceConfirmed = attendanceQuestion !== undefined
+    && (await checkedText(input.readTurn, attendanceQuestion, 'assistant'))?.trim() === GROUP_ATTENDANCE_QUESTION;
   return { anchor: teacher[0]!, teacherMessages: teacher, context: HISTORICAL_BACKFILL_CONTEXT_PREFIX + JSON.stringify({ 教师此前原话: teacher,
-    ...(oldReply && { 助手此前说明: historyReply(oldReply) }) }) };
+    ...(attendanceConfirmed && { 教师本轮答复: '确认这批课每堂都到齐' }),
+    ...(oldReply && { 助手此前说明: historyReply(oldReply) }) }), attendanceConfirmed };
 }
 
 async function checkedText(readTurn: MemoryReader, turnId: string, role: 'user' | 'assistant'): Promise<string | undefined> {

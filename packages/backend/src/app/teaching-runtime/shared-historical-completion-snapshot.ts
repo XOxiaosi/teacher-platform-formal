@@ -6,6 +6,7 @@ import { decryptFieldValue, type FieldCipher } from '../../shared/field-encrypti
 import { hasSourceNumber, sourceNumber } from './source-numbers.js';
 
 export const invalidSharedHistory = (message: string) => err(validationError(message, 'parameters'));
+export const GROUP_ATTENDANCE_QUESTION = '这批课是每堂都到齐吗？有缺勤的话，告诉我日期和学生就行。';
 export type HistoryDb = PrismaClient | Prisma.TransactionClient;
 export interface SharedAttendance { studentId: string; status: 'attended' | 'absent'; deductionUnits: number; }
 export interface SharedSession { day: string; start: string; end: string; attendances: SharedAttendance[]; }
@@ -59,7 +60,7 @@ export function validateSharedHistoryScope(scope: ReturnType<typeof sharedHistor
 
 /** Contextual requests use teacher statements for attendance, never a proposed card. */
 export async function groupBackfillFactQuestion(db: HistoryDb, teacherId: string, cipher: FieldCipher,
-  messages: readonly string[], history: SharedHistoryRequest): Promise<string | undefined> {
+  messages: readonly string[], history: SharedHistoryRequest, attendanceConfirmed: boolean): Promise<string | undefined> {
   const evidence = messages.map(message => message.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ').replace(/\s/g, ''));
   const attendance = history.sessions.flatMap(session => session.attendances);
   const ids = [...new Set(attendance.map(item => item.studentId))];
@@ -72,9 +73,9 @@ export async function groupBackfillFactQuestion(db: HistoryDb, teacherId: string
   const absence = /(?:缺勤|请假|未到|未出勤|没到|没来|没上)/u;
   const attendanceLines = evidence.filter(message => !/(?:不确定|不清楚|待核对|没确认|是否|吗[？?]?$)/u.test(message)
     && (allAttended.test(message) || absence.test(message) || /(?:出勤[：:]|[\p{Script=Han}]{2,}出勤)/u.test(message)));
-  if (!attendanceLines.length || attendance.some(({ studentId, status }) => status === 'absent'
-    && !attendanceLines.some(message => mentions(message, names.get(studentId)!) && absence.test(message))))
-    return '这批课是每堂都到齐吗？有缺勤的话，告诉我日期和学生就行。';
+  const absent = attendance.filter(item => item.status === 'absent');
+  if (attendanceConfirmed ? absent.length > 0 : !attendanceLines.length || absent.some(({ studentId }) =>
+    !attendanceLines.some(message => mentions(message, names.get(studentId)!) && absence.test(message)))) return GROUP_ATTENDANCE_QUESTION;
   if (attendance.some(({ status, deductionUnits }) => status === 'attended' && deductionUnits !== 1
     && !evidence.some(message => /扣/u.test(message) && hasSourceNumber(message, deductionUnits))))
     return '有课程的扣课次数和默认值不同，请告诉我哪堂课、哪位学生、扣几次。';

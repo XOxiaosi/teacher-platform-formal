@@ -279,8 +279,9 @@ describe('clear current instructions execute directly; ambiguous instructions wa
       expect(rejected).toMatchObject({ ok: false, error: { message: expect.stringContaining('截止范围') } });
     }, 'waiting_input');
     expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
-    const executionId = await send('两人每次都到', async input => {
+    const executionId = await send('对的', async input => {
       expect(input.history[1]?.content).toContain(cutoff);
+      expect(input.history[1]?.content).toContain('确认这批课每堂都到齐');
       const saved = await input.tools.execute(tool, { ...clear, sessions: sessions.slice(0, 10) });
       expect(saved).toMatchObject({ ok: true, value: { saved: true, summary: expect.stringContaining('已保存 10 堂') } });
       expect(await input.tools.execute(tool, { ...clear, sessions: sessions.slice(0, 10) })).toEqual(saved);

@@ -31,6 +31,7 @@ export interface DeferredIntentOptions {
   sourceAccess?: TeachingSourceAccess;
   historicalBackfillFollowUp?: boolean;
   historicalBackfillSourceMessages?: readonly string[];
+  historicalBackfillAttendanceConfirmed?: boolean;
 }
 export interface DeferredIntentPlan {
   version: 1; toolName: string; args: Record<string, unknown>; intent: string;
@@ -138,7 +139,8 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
           const scoped = validateSourceWriteScope(sourceText, definition.name, sourceProof, now);
           const earlier = historicalGroup ? options.historicalBackfillSourceMessages ?? [] : [];
           const naturalGroup = historicalGroup && naturalHistoricalGroupRequest(sourceText);
-          const followUp = historicalGroup && !!earlier.length && authorizesBackfillFollowUp(sourceText, earlier[0]!);
+          const attendanceConfirmed = options.historicalBackfillAttendanceConfirmed === true;
+          const followUp = historicalGroup && !!earlier.length && authorizesBackfillFollowUp(sourceText, earlier[0]!, attendanceConfirmed);
           if (historicalGroup && isSharedHistoryReference(sourceText) && options.historicalBackfillFollowUp !== true)
             return err(validationError('没找到这次补录的原安排，请明确学生和课次日期', 'historySource'));
           const requiresReview = materialReview || explicitReviewRequested(sourceText);
@@ -179,7 +181,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
               }
             }
             if (!requiresReview && (naturalGroup || followUp)) {
-              const question = await groupBackfillFactQuestion(tx, options.teacherId, options.cipher, [...earlier, sourceText], history.value);
+              const question = await groupBackfillFactQuestion(tx, options.teacherId, options.cipher, [...earlier, sourceText], history.value, attendanceConfirmed);
               if (question) return askGroup(question);
             }
             if (requiresReview) {

@@ -348,6 +348,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           leaseToken: claimed.lease.leaseToken, leaseEpoch: claimed.lease.leaseEpoch, recordIntent,
           historicalBackfillFollowUp: Boolean(backfillMemory),
           historicalBackfillSourceMessages: backfillMemory?.teacherMessages,
+          historicalBackfillAttendanceConfirmed: backfillMemory?.attendanceConfirmed,
         }) : registry;
         if (options.actionTokenSigner) registerTeachingProposals(executionRegistry, { getClient, teacherId: input.teacherId,
           conversationId: snapshot.conversationId, signer: options.actionTokenSigner, cipher: options.cipher,
