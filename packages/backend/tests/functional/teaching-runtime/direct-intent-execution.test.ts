@@ -224,6 +224,11 @@ describe('clear current instructions execute directly; ambiguous instructions wa
       .toMatchObject({ ok: true, value: { remaining: -30 } });
     expect(await source.run('lessons.backfillGroupComplete.prepare', valid)).toEqual(result);
     expect(await count()).toBe(60);
+    const last = await s.source(`补录 ${sessions[30]!.day} 19:00–21:00 的小班课，合成学生甲和合成学生乙都出勤，各扣1次`);
+    expect(await last.run('lessons.backfillGroupComplete.prepare', { ...clear, sessions: sessions.slice(30) }))
+      .toMatchObject({ ok: true, value: { saved: true } });
+    expect(await prisma.schedule.count({ where: { teacherId: s.teacherId, status: 'completed' } })).toBe(31);
+    expect(await count()).toBe(62);
   }, 30_000);
 
   it.each([false, true])('rejects 201 students and saves an explicitly named 200-student batch only once (review=%s)', async review => {
@@ -274,7 +279,7 @@ describe('clear current instructions execute directly; ambiguous instructions wa
       } } });
     expect(await runner.run({ teacherId: s.teacherId, taskId: received.value.task.id })).toMatchObject({ ok: true });
     const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: received.value.receipt.executionId } });
-    expect(decryptFieldValue(cipher, execution.reply!)).toBe('历史补录本次提交了 31 堂，单批最多 30 堂。本批未保存，请分批提交。');
+    expect(decryptFieldValue(cipher, execution.reply!)).toBe('这次要补 31 堂课，一次最多能补 30 堂。这次没有补录，也没扣课时。先发前 30 堂课的补录要求，看到已保存后，再发剩下的 1 堂。');
     expect(await prisma.pendingAction.count({ where: { teacherId: s.teacherId } })).toBe(0);
   });
 

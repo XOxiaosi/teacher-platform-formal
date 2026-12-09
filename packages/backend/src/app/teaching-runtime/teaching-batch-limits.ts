@@ -3,11 +3,17 @@ export const MAX_INTAKE_STUDENTS = 200;
 
 function batchLimitError(kind: 'history' | 'students', count: number) {
   const history = kind === 'history';
-  const operation = history ? '历史补录' : '批量建档';
   const unit = history ? '堂' : '人';
   const limit = history ? MAX_HISTORY_SESSIONS : MAX_INTAKE_STUDENTS;
+  const remaining = count - limit;
+  const reason = history
+    ? `这次要补 ${count} 堂课，一次最多能补 ${limit} 堂。这次没有补录，也没扣课时。`
+    : `这次名单上有 ${count} 人，一次最多能新增 ${limit} 人。这次没有新增学生档案。`;
+  const first = history ? `先发前 ${limit} 堂课的补录要求` : `先发前 ${limit} 人的名单`;
+  const rest = remaining <= limit ? `再发剩下的 ${remaining} ${unit}`
+    : `剩下的 ${remaining} ${unit}再分几次发，每次最多 ${limit} ${unit}`;
   return { code: 'VALIDATION_ERROR' as const, field: `teachingBatchLimit.${kind}.${count}`,
-    message: `${operation}本次提交了 ${count} ${unit}，单批最多 ${limit} ${unit}。本批未保存，请分批提交。` };
+    message: `${reason}${first}，看到已保存后，${rest}。` };
 }
 
 /** Rebuild this user-facing message from a typed limit error, never forward arbitrary error text. */

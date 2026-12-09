@@ -192,15 +192,16 @@ describe('DSH host scoped bidirectional JSONL contract', () => {
     expect(bridge.failed).toBe(false);
   });
   it.each([
-    ['history.31', '历史补录本次提交了 31 堂，单批最多 30 堂。'],
-    ['students.201', '批量建档本次提交了 201 人，单批最多 200 人。'],
+    ['history.31', '这次要补 31 堂课，一次最多能补 30 堂。这次没有补录，也没扣课时。先发前 30 堂课的补录要求，看到已保存后，再发剩下的 1 堂。'],
+    ['students.201', '这次名单上有 201 人，一次最多能新增 200 人。这次没有新增学生档案。先发前 200 人的名单，看到已保存后，再发剩下的 1 人。'],
+    ['history.61', '这次要补 61 堂课，一次最多能补 30 堂。这次没有补录，也没扣课时。先发前 30 堂课的补录要求，看到已保存后，剩下的 31 堂再分几次发，每次最多 30 堂。'],
   ])('forwards the safe batch rejection %s and drops internal error text', async (reason, notice) => {
     const bridge = createHostToolBridge(request, vi.fn());
     const pending = bridge.execute('students.balance', {});
     bridge.receive({ ...response(), result: { ok: false, error: {
       code: 'VALIDATION_ERROR', field: `teachingBatchLimit.${reason}`, message: 'sensitive-original',
     } } });
-    await expect(pending).rejects.toThrow(`VALIDATION_ERROR: ${notice}本批未保存，请分批提交。`);
+    await expect(pending).rejects.toThrow(`VALIDATION_ERROR: ${notice}`);
     expect(bridge.failed).toBe(false);
   });
   it('retains the final explanation after tool failure and counts cached input exactly once', () => {
