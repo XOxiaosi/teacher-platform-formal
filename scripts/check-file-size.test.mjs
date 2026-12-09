@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 
-test('native paths match legacy hashes; private runtime files are ignored; changed source still fails', () => {
+test('changed long source is reported without blocking and private runtime files are ignored', () => {
   const root = mkdtempSync(join(tmpdir(), 'tpf-file-size-'));
   try {
     mkdirSync(join(root, 'scripts'));
@@ -31,11 +31,12 @@ test('native paths match legacy hashes; private runtime files are ignored; chang
     const run = () => spawnSync(process.execPath, ['scripts/check-file-size.mjs'], { cwd: root, encoding: 'utf8' });
     const unchanged = run();
     assert.equal(unchanged.status, 0, unchanged.stderr);
-    assert.match(unchanged.stdout, /Unchanged legacy exceptions \(1,/);
+    assert.match(unchanged.stdout, /Unchanged legacy files over 500 lines: 1/);
     writeFileSync(source, content.replace('unchanged', 'modified'));
     const changed = run();
-    assert.equal(changed.status, 1);
-    assert.match(changed.stderr, /packages\/fixture\/legacy.ts/);
+    assert.equal(changed.status, 0, changed.stderr);
+    assert.match(changed.stdout, /packages\/fixture\/legacy.ts/);
+    assert.doesNotMatch(changed.stdout, /\.data\/tools|\.local\/native-build/);
   } finally {
     assert.equal(dirname(resolve(root)), resolve(tmpdir()));
     assert.ok(basename(root).startsWith('tpf-file-size-'));

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -28,6 +29,8 @@ function sealMedia(value,key) {
 }
 
 test('I2 full snapshot/resources, frozen mapping and both receipt phases round trip with new owner/key; no revived authorization', async () => {
+  const pythonCommand = process.env.I2_TEST_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
+  const python = execFileSync(pythonCommand, ['-I', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim();
   const db = new PrismaClient(), root = await mkdtemp(join(tmpdir(), 'i2-portable-'));
   const source = `i2_src_${randomUUID().replaceAll('-', '')}`, target = `i2_dst_${randomUUID().replaceAll('-', '')}`;
   const owners = [source,target];
@@ -42,7 +45,7 @@ test('I2 full snapshot/resources, frozen mapping and both receipt phases round t
     await db.mediaAsset.create({data:{teacherId:source,mediaType:'image',mimeType:'image/png',sizeBytes:resourceBytes.length,sha256:createHash('sha256').update(resourceBytes).digest('hex'),originalPath:mediaPath,chunkPaths:chunks,encryptionVersion:'aes-256-gcm'}});
     const body=JSON.parse(await readFile(new URL('../../backend/tests/fixtures/i2/synthetic-i2.json',import.meta.url),'utf8'));
     const envelope={contractVersion:'I2-platform/1',transferId:randomUUID(),attemptId:randomUUID(),producer:'question-bank-c2',receiverSystem:'teacher-platform-c3-isolated',teacherIdentityRef:{ownerId:'ops-owner',system:'teacher-platform-c3-isolated',teacherId:'ops-external',mappingRevision:1},assessmentRef:body.payload.assessmentRef,payloadDigest:body.payloadDigest};
-    const config={mode:'isolated',receiverSystem:envelope.receiverSystem,serviceToken:'s'.repeat(40),python:process.env.I2_TEST_PYTHON??(process.platform==='win32'?'D:/Python311/python.exe':'/usr/bin/python3'),authorizeUrl:'http://127.0.0.1:29999/internal/i2/authorize',authorizeToken:'a'.repeat(40),bindings:[{producer:'question-bank-c2',ownerId:'ops-owner',externalTeacherId:'ops-external',mappingRevision:1,platformTeacherId:source,active:true}]};
+    const config={mode:'isolated',receiverSystem:envelope.receiverSystem,serviceToken:'s'.repeat(40),python,authorizeUrl:'http://127.0.0.1:29999/internal/i2/authorize',authorizeToken:'a'.repeat(40),bindings:[{producer:'question-bank-c2',ownerId:'ops-owner',externalTeacherId:'ops-external',mappingRevision:1,platformTeacherId:source,active:true}]};
     process.env.I2_PLATFORM_CONFIG_JSON=JSON.stringify(config);
     const service=createI2AssessmentService({getClient:async()=>db,config,authorize:async(e,use)=>({contractVersion:'I2-platform-authority/1',use,authorized:true,envelope:e,checkedAt:new Date().toISOString(),notAfter:new Date(Date.now()+59000).toISOString(),state:'available',revokedPublicationRefs:[]})});
     const received=await service.receive(Buffer.from(JSON.stringify({...body,envelope})));

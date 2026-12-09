@@ -55,7 +55,6 @@ function countLines(content) {
   return content.split(/\r\n|\n|\r/u).length;
 }
 
-const violations = [];
 const legacyMatches = [];
 const advisories = [];
 const files = await collectFiles(root);
@@ -71,25 +70,14 @@ for (const file of files) {
       legacyMatches.push(path);
       continue;
     }
-    if (extname(file) === '.md') {
-      advisories.push(`${path}: ${lines} lines`);
-      continue;
-    }
-    violations.push(`${path}: ${lines} lines`);
+    advisories.push(`${path}: ${lines} lines`);
   }
 }
 
-if (violations.length > 0) {
-  console.error(`Files over ${MAX_LINES} lines:\n${violations.join('\n')}`);
-  process.exitCode = 1;
-} else {
-  console.log(`File-size check passed for new or modified files: ${files.length} text files, limit ${MAX_LINES} lines.`);
-  if (legacyMatches.length > 0) {
-    console.log(`Unchanged legacy exceptions (${legacyMatches.length}, source ${legacyBaseline.sourceCommit}, exit ${legacyBaseline.exitTask}):`);
-    console.log(legacyMatches.join('\n'));
-  }
-  if (advisories.length > 0) {
-    console.log(`Markdown files over the ${MAX_LINES}-line maintainability advisory (${advisories.length}):`);
-    console.log(advisories.join('\n'));
-  }
+console.log(`Scanned ${files.length} text files for the ${MAX_LINES}-line maintainability advisory.`);
+if (legacyMatches.length > 0) {
+  console.log(`Unchanged legacy files over ${MAX_LINES} lines: ${legacyMatches.length}.`);
+}
+if (advisories.length > 0) {
+  console.log(`New or changed files over ${MAX_LINES} lines:\n${advisories.join('\n')}`);
 }

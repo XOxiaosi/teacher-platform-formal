@@ -10,6 +10,15 @@ const read = path => readFileSync(new URL(path, root), 'utf8').replaceAll('\r\n'
 const compose = read('deploy/compose.preview.yaml');
 const launcher = read('scripts/start-docker-preview.ps1');
 const postgres = 'postgres@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24';
+const windows = process.platform === 'win32';
+const linuxRoot = process.platform === 'linux' && process.getuid() === 0;
+const wslArgs = ['-d', 'Ubuntu-24.04', '-u', 'root', '--', 'bash'];
+const wslReady = windows && spawnSync('wsl.exe', [...wslArgs, '-c', 'true'], { timeout: 5_000 }).status === 0;
+const privateGuardUnavailable = !wslReady && !linuxRoot;
+const privateGuardRequirement = 'Docker preview private guard requires WSL Ubuntu-24.04 or Linux with UID 0';
+if (privateGuardUnavailable && process.argv.includes('--require-linux')) throw new Error(privateGuardRequirement);
+const privateGuardOptions = { skip: privateGuardUnavailable && privateGuardRequirement };
+
 function service(name) {
   const start = compose.indexOf(`\n  ${name}:\n`); assert.notEqual(start, -1);
   const tail = compose.slice(start + 1); const next = tail.slice(1).search(/\n  [a-z][\w-]*:\n|\nnetworks:\n/u);
@@ -102,7 +111,6 @@ catch { $output=@($_.Exception.Message); $status='failed' }
   const result = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(program, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(result.status, 0, result.stderr); assert.ok(result.stdout.trim(), result.stderr); return JSON.parse(result.stdout.trim());
 }
-const windows = process.platform === 'win32';
 test('launcher control flow uses only the explicit local daemon and waits before reporting ready', { skip: !windows }, () => {
   const result = powerShellScenario('success'); assert.equal(result.status, 'ready');
   const commands = result.calls.filter(call => call.arguments[0] === 'docker').map(call => call.arguments);
@@ -144,8 +152,6 @@ test('Windows reachability retries briefly and announces ready only after a late
 
 const privateBody = launcher.match(/\$privateEnvironmentScript = @'\n([\s\S]*?)\n'@/u)?.[1];
 assert.ok(privateBody, 'test must execute the launcher’s actual private-env guard');
-const linuxRoot = process.platform === 'linux' && process.getuid() === 0;
-const privateGuardOptions = { skip: !windows && !linuxRoot && 'requires Windows with WSL Ubuntu or Linux with UID 0' };
 function privateScenario(before, verify, fakeVolumes = '') {
   const body = privateBody.replace("private_dir='/var/lib/teacher-platform-preview'", 'private_dir="$preview_test_root/state"');
   assert.notEqual(body, privateBody);
@@ -160,7 +166,7 @@ ${verify}
 printf '%s\\n' 'synthetic-private-guard-passed'
 `;
   const command = windows ? 'wsl.exe' : 'bash';
-  const args = windows ? ['-d', 'Ubuntu-24.04', '-u', 'root', '--', 'bash', '-s'] : ['-s'];
+  const args = windows ? [...wslArgs, '-s'] : ['-s'];
   const result = spawnSync(command, args, { input: program, encoding: 'utf8', timeout: 20_000 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);

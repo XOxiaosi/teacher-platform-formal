@@ -26,13 +26,17 @@
 
 ## 本地核验
 
-使用项目锁定 Node 22 / npm 10 环境与 PostgreSQL 17 工具。根测试入口自动创建并清理源码树外合成数据库，不借用本机真实资料。
+使用项目锁定的 Node 22 / npm 10 和 PostgreSQL 17。根测试入口会创建和清理源码树外的合成数据库。运行题库接收用例时，让 `PATH` 中的 `python` 指向已安装[锁定依赖](packages/backend/src/features/teaching-content/i2-assessments/python/validator/requirements.lock)的环境。
 
 ```sh
 npm run check
 npm run check:governance
 npm run test:governance
+npm run check:file-size
+npm run test:docker-preview
 ```
+
+按改动运行对应检查。`check:file-size` 提示复核较长文件。普通测试在 WSL Ubuntu 24.04 和 root Linux 均不可用时会明确跳过 Docker 预览的 Linux 守卫用例。修改 Docker 预览时运行 `test:docker-preview`，专项入口会在缺少所需环境时失败。
 
 常驻测试服务使用下方Docker入口。一次性开发诊断可使用安全本地后端 `npm run start:local-safe` 与教师前端 `npm run dev --workspace @teacher-platform/frontend`；这些诊断进程不作为交付服务器。端口被占用时先核对，不结束用户已有服务。
 
@@ -191,4 +195,4 @@ node scripts/read-project-history.mjs PROJECT_LOG-through-BUG-004.md
 
 ## 协作与文档导航
 
-[AGENTS.md](AGENTS.md) 是唯一协作入口；[项目索引](docs/INDEX.md) 声明需求、状态、问题与代码的实际位置。全局流程和文档内容标准位于 `C:/Users/13424/.codex/governance/`。调试复用既有问题区；新临时输出使用被忽略的 `.local/`，不在根目录新建问题报告。
+[AGENTS.md](AGENTS.md) 说明项目协作规则，[项目索引](docs/INDEX.md) 提供代码入口。需跨会话保留的状态和问题记在 [PROJECT_LOG.md](PROJECT_LOG.md)，临时调试输出放在 `.local/`。
