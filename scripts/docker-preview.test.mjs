@@ -144,6 +144,8 @@ test('Windows reachability retries briefly and announces ready only after a late
 
 const privateBody = launcher.match(/\$privateEnvironmentScript = @'\n([\s\S]*?)\n'@/u)?.[1];
 assert.ok(privateBody, 'test must execute the launcher’s actual private-env guard');
+const linuxRoot = process.platform === 'linux' && process.getuid() === 0;
+const privateGuardOptions = { skip: !windows && !linuxRoot && 'requires Windows with WSL Ubuntu or Linux with UID 0' };
 function privateScenario(before, verify, fakeVolumes = '') {
   const body = privateBody.replace("private_dir='/var/lib/teacher-platform-preview'", 'private_dir="$preview_test_root/state"');
   assert.notEqual(body, privateBody);
@@ -157,10 +159,14 @@ ${before}
 ${verify}
 printf '%s\\n' 'synthetic-private-guard-passed'
 `;
-  const result = spawnSync('wsl.exe', ['-d', 'Ubuntu-24.04', '-u', 'root', '--', 'bash', '-s'], { input: program, encoding: 'utf8', timeout: 20_000 });
-  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`); assert.match(result.stdout, /synthetic-private-guard-passed/u);
+  const command = windows ? 'wsl.exe' : 'bash';
+  const args = windows ? ['-d', 'Ubuntu-24.04', '-u', 'root', '--', 'bash', '-s'] : ['-s'];
+  const result = spawnSync(command, args, { input: program, encoding: 'utf8', timeout: 20_000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout, /synthetic-private-guard-passed/u);
 }
-test('private guard creates protected keys once, reuses them on repeated starts and preserves valid volume pairs', { skip: !windows }, () => {
+test('private guard creates protected keys once, reuses them on repeated starts and preserves valid volume pairs', privateGuardOptions, () => {
   privateScenario('', `
 run_private >/dev/null
 [ "$(stat -c %a "$preview_test_root/state")" = 700 ]
@@ -172,11 +178,11 @@ run_private >/dev/null
 [ "$(grep -Ec '^(ENCRYPTION_KEY|MEDIA_ENCRYPTION_KEY|PROVIDER_KEY_ENCRYPTION_KEY)=[a-f0-9]{64}$' "$preview_test_root/state/preview.env")" = 3 ]
 `);
 });
-for (const volume of ['teacher-platform-preview-db', 'teacher-platform-preview-files', 'teacher-platform-preview-db\nteacher-platform-preview-files']) test(`missing env with existing ${volume.replaceAll('\n', '+')} blocks before generating replacement keys`, { skip: !windows }, () => {
+for (const volume of ['teacher-platform-preview-db', 'teacher-platform-preview-files', 'teacher-platform-preview-db\nteacher-platform-preview-files']) test(`missing env with existing ${volume.replaceAll('\n', '+')} blocks before generating replacement keys`, privateGuardOptions, () => {
   privateScenario('', `if run_private >/dev/null 2>&1; then exit 94; fi
 [ ! -e "$preview_test_root/state/preview.env" ]`, volume);
 });
-test('partial volume loss and invalid existing keys are never repaired by silently creating data or changing keys', { skip: !windows }, () => {
+test('partial volume loss and invalid existing keys are never repaired by silently creating data or changing keys', privateGuardOptions, () => {
   privateScenario('', `
 run_private >/dev/null
 first=$(sha256sum "$preview_test_root/state/preview.env")
@@ -190,7 +196,7 @@ if run_private >/dev/null 2>&1; then exit 95; fi
 [ "$invalid" = "$(sha256sum "$preview_test_root/state/preview.env")" ]
 `);
 });
-test('a failed volume inventory or env symlink cannot trigger secret generation', { skip: !windows }, () => {
+test('a failed volume inventory or env symlink cannot trigger secret generation', privateGuardOptions, () => {
   privateScenario('', `if run_private >/dev/null 2>&1; then exit 94; fi
 [ ! -e "$preview_test_root/state/preview.env" ]`, 'unavailable');
   privateScenario('mkdir -p "$preview_test_root/state"; printf keep > "$preview_test_root/original"; ln -s "$preview_test_root/original" "$preview_test_root/state/preview.env"', `if run_private >/dev/null 2>&1; then exit 94; fi
