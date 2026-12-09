@@ -3,6 +3,7 @@ import { createDatabaseTrustedClock } from '../../../shared/trusted-clock/index.
 import { createFieldCipherFromEnv, decryptJsonFieldValue } from '../../../shared/field-encryption/index.js';
 import { feedbackRecordInclude, projectFeedbackEvidence, resolveFeedbackEvidence } from '../../../features/feedback/feedback-evidence-resolver.js';
 import { feedbackPeriodWindow, parseFeedbackPeriod } from '../../../features/feedback/feedback-scope.js';
+import { MAX_FEEDBACK_EVIDENCE_ITEMS } from '../../../features/feedback/feedback-evidence-validation.js';
 import type { AssembleParentFeedbackContextUseCase, CreateAssembleParentFeedbackContextUseCaseOptions } from './types.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -55,18 +56,18 @@ export function createAssembleParentFeedbackContextUseCase(
         ...(phaseWindow ? { occurredAtTs: { gte: windowStart, lte: windowEnd }, category: { not: 'parent_communication' } }
           : selectedLessons || input.recordIds ? {} : { occurredAtTs: { gte: maxLookback, lte: windowEnd } }),
       }, orderBy: [{ occurredAtTs: 'desc' }, { id: 'asc' }],
-      include: feedbackRecordInclude });
+      include: feedbackRecordInclude, ...(phaseWindow ? { take: MAX_FEEDBACK_EVIDENCE_ITEMS + 1 } : {}) });
       if (input.recordIds && candidates.length !== input.recordIds.length) return err(notFound('正式记录不存在'));
+      if (phaseWindow && candidates.length > MAX_FEEDBACK_EVIDENCE_ITEMS) {
+        return err(validationError(`所选阶段至少有 ${candidates.length} 条可分享记录，单次最多 ${MAX_FEEDBACK_EVIDENCE_ITEMS} 条，请缩小日期范围后分段生成`, 'period'));
+      }
       const selected = input.recordIds ? candidates : selectedLessons ? candidates.filter(record => {
         const data = decryptJsonFieldValue(cipher, record.structuredData) as { lessonId?: string; scheduleId?: string } | null;
         if (!data) return false;
         if (data.lessonId) return selectedLessons.has(data.lessonId)
           && (!data.scheduleId || selectedLessons.get(data.lessonId) === data.scheduleId);
         return !!data.scheduleId && [...selectedLessons.values()].includes(data.scheduleId);
-      }) : phaseWindow ? [
-        ...candidates.filter(record => record.category === 'assessment').slice(0, 3),
-        ...candidates.filter(record => record.category !== 'assessment').slice(0, 17),
-      ] : [
+      }) : phaseWindow ? candidates : [
         ...candidates.filter(record => record.category === 'assessment' && record.occurredAtTs >= windowStart).slice(0, 3),
         ...candidates.filter(record => record.category !== 'assessment'
           && (record.occurredAtTs >= windowStart || ['important', 'critical'].includes(record.importance))).slice(0, 20),

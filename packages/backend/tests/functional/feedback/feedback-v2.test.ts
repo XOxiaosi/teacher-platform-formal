@@ -22,9 +22,9 @@ async function seeded() {
   return student;
 }
 async function saved(studentId: string, requestId = 'v2-new') {
-  const context = await v2().context(TEACHER_A, studentId);
+  const context = await v2().context(TEACHER_A, studentId, { recordIds: ['v2-current'] });
   if (!context.ok) throw new Error('prepare failed');
-  const result = await v2().saveDraft({ teacherId: TEACHER_A, studentId, clientRequestId: requestId,
+  const result = await v2().saveDraft({ teacherId: TEACHER_A, studentId, clientRequestId: requestId, recordIds: ['v2-current'],
     title: '检查习惯', content: '今天主动检查了两道计算题，检查意识在增强，建议下次继续保留验算步骤。',
     evidenceVersions: context.value.evidence.map(item => ({ id: item.id, type: item.type, sourceVersion: item.sourceVersion! })) });
   expect(result.ok).toBe(true); if (!result.ok || !result.value.feedback) throw new Error('save failed');
@@ -32,6 +32,12 @@ async function saved(studentId: string, requestId = 'v2-new') {
 }
 
 describe('parent feedback 2.0 automatic durable drafts', () => {
+  it('requires an explicitly selected lesson or record instead of guessing the latest', async () => {
+    const student = await seeded();
+    expect(await v2().context(TEACHER_A, student.id)).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+    expect(await v2().context(TEACHER_A, student.id, { recordIds: ['v2-old'] })).toMatchObject({ ok: true, value: { evidence: [{ id: 'v2-old' }] } });
+  });
+
   it('prepares and saves stage feedback using only shareable records inside the Beijing dates', async () => {
     const student = await seeded();
     await seedAuthoritativeEvidence(student.id, TEACHER_A, [
@@ -73,7 +79,7 @@ describe('parent feedback 2.0 automatic durable drafts', () => {
   it('loads latest teaching facts and separate history/methodology, excludes internal and foreign data', async () => {
     const student = await seeded();
     await prisma.parentFeedback.create({ data: { teacherId: TEACHER_A, studentId: student.id, title: cipher.encrypt('历史'), content: cipher.encrypt('曾经拿过满分') } });
-    const context = await v2().context(TEACHER_A, student.id);
+    const context = await v2().context(TEACHER_A, student.id, { recordIds: ['v2-current'] });
     expect(context.ok).toBe(true); if (!context.ok) return;
     expect(context.value.evidence.map(item => item.id)).toEqual(['v2-current']);
     expect(context.value.history[0].content).toBe('曾经拿过满分');
@@ -87,7 +93,7 @@ describe('parent feedback 2.0 automatic durable drafts', () => {
 
   it('saves once without review or send, same-draft revisions preserve encrypted version history', async () => {
     const student = await seeded(); const initial = await saved(student.id);
-    const repeated = await v2().saveDraft({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'v2-new', title: initial.title, content: initial.content });
+    const repeated = await v2().saveDraft({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'v2-new', recordIds: ['v2-current'], title: initial.title, content: initial.content });
     expect(repeated).toMatchObject({ ok: true, value: { saved: true, feedback: { id: initial.id, status: 'draft', sentAt: null } } });
     const input = { teacherId: TEACHER_A, feedbackId: initial.id, clientRequestId: 'v2-short', expectedUpdatedAt: initial.updatedAt.toISOString(),
       title: initial.title, content: '今天主动检查了两道计算题，建议继续保留验算步骤。' };
@@ -136,15 +142,15 @@ describe('parent feedback 2.0 automatic durable drafts', () => {
     const service = createFeedbackService({ prisma, cipher });
     expect(await service.getFeedback({ teacherId: TEACHER_A, feedbackId: initial.id })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
     expect(await service.listFeedbacks({ teacherId: TEACHER_A })).toMatchObject({ ok: true, value: { items: [], total: 0 } });
-    expect(await v2().saveDraft({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'v2-delete-source', title: initial.title, content: initial.content })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    expect(await v2().saveDraft({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'v2-delete-source', recordIds: ['v2-current'], title: initial.title, content: initial.content })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
     expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(1);
   });
 
   it('requires a current execution lease in both durable preparation and the final write', async () => {
     const student = await seeded(); let guards = 0;
-    const prepared = await v2().context(TEACHER_A, student.id); if (!prepared.ok) throw new Error('prepare failed');
+    const prepared = await v2().context(TEACHER_A, student.id, { recordIds: ['v2-current'] }); if (!prepared.ok) throw new Error('prepare failed');
     const service = createFeedbackV2Service({ getClient: async () => prisma, cipher, context: factContext(), writeGuard: async () => { if (++guards > 1) throw new Error('LEASE_LOST'); } });
-    const result = await service.saveDraft({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'v2-lease-lost', title: '原稿', content: '课堂主动检查',
+    const result = await service.saveDraft({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: 'v2-lease-lost', recordIds: ['v2-current'], title: '原稿', content: '课堂主动检查',
       evidenceVersions: prepared.value.evidence.map(item => ({ id: item.id, type: item.type, sourceVersion: item.sourceVersion! })) });
     expect(result).toMatchObject({ ok: true, value: { saved: false, recoverableDraft: { content: '课堂主动检查' } } });
     expect(guards).toBe(2);
@@ -167,7 +173,7 @@ describe('parent feedback 2.0 automatic durable drafts', () => {
 
   it.each(['before-preparation', 'in-durable-transaction', 'in-final-transaction'])('binds the exact prepared evidence version when it changes %s', async phase => {
     const student = await seeded();
-    const prepared = await v2().context(TEACHER_A, student.id); if (!prepared.ok) throw new Error('prepare failed');
+    const prepared = await v2().context(TEACHER_A, student.id, { recordIds: ['v2-current'] }); if (!prepared.ok) throw new Error('prepare failed');
     const references = prepared.value.evidence.map(item => ({ id: item.id, type: item.type, sourceVersion: item.sourceVersion! }));
     const change = async (tx = prisma) => tx.studentRecord.update({ where: { id: 'v2-current' }, data: { summary: cipher.encrypt('老师已经修正：实际只检查一道题') } });
     if (phase === 'before-preparation') await change();
@@ -176,7 +182,7 @@ describe('parent feedback 2.0 automatic durable drafts', () => {
       guards++;
       if (phase === 'in-durable-transaction' && guards === 1 || phase === 'in-final-transaction' && guards === 2) await change(tx as typeof prisma);
     } });
-    const result = await service.saveDraft({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: `v2-evidence-${phase}`,
+    const result = await service.saveDraft({ teacherId: TEACHER_A, studentId: student.id, clientRequestId: `v2-evidence-${phase}`, recordIds: ['v2-current'],
       title: '旧版本', content: '主动检查两道题', evidenceVersions: references });
     expect(result).toMatchObject({ ok: true, value: { saved: false, recoverableDraft: { content: '主动检查两道题' }, error: { code: 'EVIDENCE_CHANGED' } } });
     expect(await prisma.parentFeedback.count({ where: { teacherId: TEACHER_A } })).toBe(0);

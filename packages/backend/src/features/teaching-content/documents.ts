@@ -109,7 +109,7 @@ export function createDocumentOperations(runtime: ContentRuntime) {
       requireValue(input.teacherId === row.teacherId, '协作者只能读取当前授权版本');
       const snapshot = await db.teachingContentVersion.findUnique({ where: { documentId_version: { documentId: row.id, version: input.version } } });
       if (!snapshot) fail(notFound('历史版本不存在'));
-      return { ...runtime.decrypt<ContentDocument>(snapshot.snapshotCiphertext), headVersion: row.version, headUpdatedAt: row.updatedAtTs.toISOString() };
+      return { ...runtime.decrypt<ContentDocument>(snapshot.snapshotCiphertext), deletedAt: row.deletedAtTs?.toISOString() ?? null, headVersion: row.version, headUpdatedAt: row.updatedAtTs.toISOString() };
     });
   }
   async function versions(input: { teacherId: string; id: string }) {

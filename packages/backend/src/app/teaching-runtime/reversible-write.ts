@@ -54,7 +54,7 @@ export function diffBusiness(before: BusinessSnapshot, after: BusinessSnapshot):
   });
 }
 export async function writeReversibleReceipt(tx: Prisma.TransactionClient, cipher: FieldCipher, input: {
-  teacherId: string; requestKey: string; summary: string; before: BusinessSnapshot; now: Date;
+  teacherId: string; requestKey: string; summary: string; before: BusinessSnapshot; now: Date; result?: Record<string, unknown>;
 }) {
   const after = await captureBusiness(tx, input.teacherId);
   const patch = diffBusiness(input.before, after);
@@ -82,7 +82,7 @@ export async function writeReversibleReceipt(tx: Prisma.TransactionClient, ciphe
     .map(p=>`${decryptFieldValue(cipher,String(students.find(s=>s.id===p.after!.studentId)?.name ?? '学生'))}本次课费 ${Number(p.after!.lessonFeeCents)/100} 元`);
   const summary = `${date}，${students.map(s => decryptFieldValue(cipher, String(s.name))).join('、') || '教师工作区'}：${input.summary}${balances.length ? `；${balances.join('；')}` : ''}${missingGrade}${priceChanges.length ? `；${priceChanges.join('；')}` : ''}${fees.length ? `；${fees.join('；')}` : ''}`;
   const receipt = await tx.aiWriteReceipt.create({ data: { teacherId: input.teacherId, requestKey: input.requestKey,
-    summary: encryptFieldValue(cipher, summary), patch: encryptJsonFieldValue(cipher, patch) as Prisma.InputJsonValue, createdAtTs: input.now } });
+    summary: encryptFieldValue(cipher, summary), patch: encryptJsonFieldValue(cipher, input.result === undefined ? patch : { patch, result: input.result }) as Prisma.InputJsonValue, createdAtTs: input.now } });
   return { summary, writeId: receipt.id };
 }
 
@@ -93,7 +93,8 @@ export async function restoreWrite(tx: Prisma.TransactionClient, cipher: FieldCi
   const receipt = await tx.aiWriteReceipt.findFirst({ where: { teacherId, ...(writeId ? { id: writeId } : { undoneAtTs: null }) }, orderBy: [{ createdAtTs: 'desc' }, { id: 'desc' }] });
   if (!receipt) throw new Error('没有可撤回的写入');
   if (receipt.undoneAtTs) return { writeId: receipt.id, summary: '这条写入已撤回，未重复操作', saved: true };
-  const patch = decryptJsonFieldValue(cipher, receipt.patch) as WritePatch;
+  const stored = decryptJsonFieldValue(cipher, receipt.patch);
+  const patch = (Array.isArray(stored) ? stored : stored && typeof stored === 'object' && 'patch' in stored ? stored.patch : null) as WritePatch;
   if (!Array.isArray(patch)) throw new Error('撤回记录无法核验');
   for (const p of patch) if (p.table === 'Payment') {
     if (p.before && !('status' in p.before)) p.before.status = 'normal';

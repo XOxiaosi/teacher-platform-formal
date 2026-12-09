@@ -116,10 +116,7 @@ export function ConversationPanel({ teacherId, conversationId, transport, presen
     ? latestAssistantEvent : null;
   const tasks = session.tasks.length ? session.tasks : messageState?.task ? [messageState.task] : [];
   const latestTask = tasks[0];
-  const replies = new Set(session.events.filter(event => event.eventKind === 'assistant_message').map(event => event.executionId));
-  for (const turn of visibleTurns) if (turn.kind === 'assistant') replies.add(turn.executionId ?? null);
-  const activeExecutions = new Set(tasks.filter(task => (task.status === 'running' || task.status === 'queued')
-    && (!task.executionId || !replies.has(task.executionId))).map(task => task.executionId));
+  const activeExecutions = new Set(tasks.filter(task => task.status === 'running' || task.status === 'queued').map(task => task.executionId));
   const progress = assistantProgressByExecution(session.events);
   const contentSignature = `${visibleTurns.map(turn => `${turn.id}:${'content' in turn ? turn.content.length : turn.kind}`).join('|')}|${liveTail?.eventKey ?? ''}:${liveTail?.content.length ?? 0}|${session.events.at(-1)?.seq ?? ''}`;
   useLayoutEffect(() => {

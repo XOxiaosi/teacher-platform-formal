@@ -73,6 +73,7 @@ describe('assistant persistent chat layout', () => {
     const transport = makeTransport();
     api.turns.mockResolvedValue({ previousCursor: null, items: [
       { ...userTurn('question', '做一份学情报告'), executionId: 'execution-1' },
+      { id: 'old-reply', kind: 'assistant', content: '已部分保存，接着处理。', executionId: 'execution-1', createdAt: '2026-09-15T12:00:01Z', references: [] },
       { id: 'saved', kind: 'tool', status: 'success', executionId: 'execution-1', eventKind: 'agent_auto_save_result',
         toolName: 'content.save', sideEffect: 'create', createdAt: '2026-09-15T12:00:02Z',
         resultSummary: '教学内容已保存', references: [], artifact: { kind: 'document', id: 'report-1', title: '力与运动讲评', version: 3, hasPresentation: true } },

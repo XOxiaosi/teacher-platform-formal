@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronDown, Copy, Download, FileText, LibraryBig } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiDownloadBlob, apiRequest } from '../../api/client';
@@ -45,8 +45,19 @@ export function AssistantArtifacts({ teacherId, turns }: { teacherId: string; tu
   const open = manualOpen ?? artifacts.length > 0;
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
   const [busy, setBusy] = useState(false);
+  const [deleted, setDeleted] = useState<Record<string, boolean>>({});
   const actionLock = useRef(false);
   const listId = useId();
+  const documentIds = artifacts.filter(({ item }) => item.kind === 'document').map(({ item }) => item.id).join('\u0000');
+  useEffect(() => {
+    let cancelled = false;
+    setDeleted({});
+    if (documentIds) void Promise.all(documentIds.split('\u0000').map(async id => {
+      try { return [id, Boolean((await contentApi.get(id)).deletedAt)] as const; }
+      catch { return [id, false] as const; }
+    })).then(entries => { if (!cancelled) setDeleted(Object.fromEntries(entries)); });
+    return () => { cancelled = true; };
+  }, [teacherId, documentIds]);
 
   async function act(item: AssistantArtifact, action: 'copy' | 'download') {
     if (actionLock.current) return;
@@ -64,13 +75,18 @@ export function AssistantArtifacts({ teacherId, turns }: { teacherId: string; tu
         if (typeof document.payload.markdown !== 'string' || !document.payload.markdown.trim()) throw new Error('成果正文为空');
         await navigator.clipboard.writeText(document.payload.markdown);
       } else {
+        const current = await contentApi.get(item.id);
+        if (current.deletedAt) {
+          setDeleted(previous => ({ ...previous, [item.id]: true }));
+          throw new Error('该成果在回收站，请先恢复后下载。');
+        }
         const format = item.hasPresentation ? 'pptx' : 'docx';
         const { blob } = await apiDownloadBlob(`/teaching-content/documents/${encodeURIComponent(item.id)}/download?format=${format}&version=${item.version}`);
         saveDownload(blob, `${item.title}.${format}`);
       }
       setNotice({ message: action === 'copy' ? '已复制正文' : '下载已开始' });
-    } catch {
-      setNotice({ message: action === 'copy' ? '暂未复制，可打开产物后重试。' : '下载未完成，请打开产物核对后重试。', error: true });
+    } catch (error) {
+      setNotice({ message: error instanceof Error && error.message === '该成果在回收站，请先恢复后下载。' ? error.message : action === 'copy' ? '暂未复制，可打开产物后重试。' : '下载未完成，请打开产物核对后重试。', error: true });
     } finally {
       setBusy(false);
       actionLock.current = false;
@@ -90,9 +106,10 @@ export function AssistantArtifacts({ teacherId, turns }: { teacherId: string; tu
         <FileText size={17} aria-hidden="true" />
         <div>
           <a className="assistant-artifact-title" href={hrefFor(item)}>{item.title}<ArrowUpRight size={13} aria-hidden="true" /></a>
+          {item.kind === 'document' && deleted[item.id] && <p>已移入回收站，可查看和复制历史版本；恢复后可下载。</p>}
           <div className="assistant-artifact-actions">
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { void act(item, 'copy'); }}><Copy size={13} />复制</Button>
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { void act(item, 'download'); }}><Download size={13} />{item.kind === 'document' && item.hasPresentation ? 'PPT' : '下载'}</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={busy || item.kind === 'document' && deleted[item.id]} onClick={() => { void act(item, 'download'); }}><Download size={13} />{item.kind === 'document' && item.hasPresentation ? 'PPT' : '下载'}</Button>
           </div>
         </div>
       </li>)}</ul>

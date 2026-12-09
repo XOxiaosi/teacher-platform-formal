@@ -65,6 +65,33 @@ async function undo(teacherId: string, writeId?: string) {
   return db.$transaction(tx => restoreWrite(tx, cipher, teacherId, writeId), { isolationLevel: 'Serializable' });
 }
 describe('phase1 real PostgreSQL writes and undo (isolated synthetic database only)', () => {
+  it('replays the committed workspace result after a missing step receipt without repeating the write', async () => {
+    const teacherId = `receipt-${randomUUID()}`;
+    const base = createToolRegistry();
+    let calls = 0;
+    const nested = (client: PrismaClient) => {
+      const registry = createToolRegistry();
+      registry.register({ name: 'content.save', description: 'fixture', sideEffect: 'create', parameters: { type: 'object', properties: {} } }, async () => {
+        calls++;
+        const row = await client.student.create({ data: { teacherId, name: '合成学生' } });
+        return ok({ id: row.id, kind: 'learning_report', version: 1, payload: { title: '合成报告' } });
+      });
+      registry.register({ name: 'feedback.saveDraft', description: 'fixture', sideEffect: 'create', parameters: { type: 'object', properties: {} } }, async () => ok({ saved: false, taskId: 'unsaved-task' }));
+      return registry;
+    };
+    const wrapped = workspaceReceiptRegistry(base, { getClient: async () => db, cipher, writeGuard: async () => undefined, nested });
+    for (const name of ['content.save', 'feedback.saveDraft']) wrapped.register({ name, description: 'fixture', sideEffect: 'create', parameters: { type: 'object', properties: {} } }, async () => ok({}));
+    const first = await base.execute('content.save', {}, { teacherId });
+    const replay = await base.execute('content.save', {}, { teacherId });
+    expect(first.ok && replay.ok && replay.value).toMatchObject({ ...(first.ok ? first.value : {}), saved: true });
+    expect(calls).toBe(1);
+    expect(await db.student.count({ where: { teacherId } })).toBe(1);
+    expect(await base.execute('feedback.saveDraft', {}, { teacherId })).toMatchObject({ ok: true, value: { saved: false, taskId: 'unsaved-task' } });
+    expect(await base.execute('feedback.saveDraft', {}, { teacherId })).toMatchObject({ ok: true, value: { saved: false, taskId: 'unsaved-task' } });
+    if (!first.ok) throw new Error('write failed');
+    await undo(teacherId, (first.value as { writeId: string }).writeId);
+    expect(await db.student.count({ where: { teacherId } })).toBe(0);
+  });
   it('records only an explicitly requested debt for the exact amount without adding a payment or changing lesson units', async () => {
     const s = await setup();
     const student = await db.student.create({ data: { teacherId: s.teacherId, name: '张三' } });

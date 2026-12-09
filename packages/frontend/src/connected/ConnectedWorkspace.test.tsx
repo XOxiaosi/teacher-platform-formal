@@ -18,6 +18,19 @@ const snapshot = () => ({ data: createDemoData(), studentVersions: { s1: 'v1', s
 beforeEach(() => { vi.clearAllMocks(); clearPendingPaymentRequests('teacher-a'); mock.availability.mockResolvedValue({ runtimeAvailability: 'unavailable' }); location.hash = '#/students'; mock.load.mockResolvedValue(snapshot()); mock.command.mockResolvedValue({}); mock.schedule.mockResolvedValue({}); mock.balance.mockResolvedValue({ purchased: 8, attended: 1, adjustments: 2, remaining: 9 }); mock.ledger.mockResolvedValue([]); mock.timeline.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50, hasMore: false }); mock.listDraftTasks.mockResolvedValue({ items: [] }); mock.prepareCorrection.mockResolvedValue({ confirmation: { id: 'correction-1', status: 'pending', lessonId: 'lesson-1', studentId: 's1', fromStatus: 'attended', toStatus: 'absent', reason: '签到复核' }, balanceBefore: { purchased: 10, attended: 1, adjustments: 0, remaining: 9 }, balanceAfter: { purchased: 10, attended: 0, adjustments: 0, remaining: 10 }, plannedLedgerEntry: null }); mock.confirmCorrection.mockResolvedValue({ confirmation: { id: 'correction-1', status: 'confirmed' }, lesson: { id: 'lesson-1', studentId: 's1', status: 'absent', updatedAt: 'v2' }, balance: { purchased: 10, attended: 0, adjustments: 0, remaining: 10 } }); });
 
 describe('connected workspace server-backed writes', () => {
+  it('switches between exact feedback links on the same page', async () => {
+    const state = snapshot();
+    const base = state.data.feedbacks[0];
+    state.data.feedbacks = [{ ...base, id: 'one', title: '反馈一' }, { ...base, id: 'two', title: '反馈二' }];
+    mock.load.mockResolvedValue(state);
+    location.hash = '#/feedback?feedbackId=one';
+    render(<ConnectedWorkspace />);
+    expect(await screen.findByText('反馈一')).toBeInTheDocument();
+    expect(screen.queryByText('反馈二')).not.toBeInTheDocument();
+    await act(async () => { location.hash = '#/feedback?feedbackId=two'; dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(await screen.findByText('反馈二')).toBeInTheDocument();
+    expect(screen.queryByText('反馈一')).not.toBeInTheDocument();
+  });
   it('opens Excel import directly on the today page', async () => {
     location.hash = '#/today'; render(<ConnectedWorkspace />);
     fireEvent.click(await screen.findByRole('button', { name: '＋ 导入 Excel' }));

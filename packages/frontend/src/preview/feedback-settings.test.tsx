@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FeedbackPage } from './FeedbackSettings';
+import { FeedbackForm, FeedbackPage } from './FeedbackSettings';
 import { createDemoData } from './data';
 import type { PreviewActions } from './PreviewApp';
 import type { FeedbackDraftTask } from '../contracts/feedback-draft';
@@ -11,9 +11,9 @@ beforeEach(() => {
   location.hash = '#/feedback';
 });
 
-function Harness({ empty = true, taskActions = {} }: { empty?: boolean; taskActions?: Partial<PreviewActions> }) {
+function Harness({ empty = true, taskActions = {}, feedbacks }: { empty?: boolean; taskActions?: Partial<PreviewActions>; feedbacks?: ReturnType<typeof createDemoData>['feedbacks'] }) {
   const seed = createDemoData();
-  const [data, setData] = useState(empty ? { ...seed, feedbacks: [] } : seed);
+  const [data, setData] = useState(feedbacks ? { ...seed, feedbacks } : empty ? { ...seed, feedbacks: [] } : seed);
   const [ui, setUi] = useState<Record<string, unknown>>({});
   const [dialog, setDialog] = useState<ReactNode>(null);
   const actions: PreviewActions = { data, setData, ui, setUi, open: (_title, body) => setDialog(body), toast: vi.fn(), close: () => setDialog(null), complete: vi.fn(), saveSchedule: vi.fn(), cancelSchedule: vi.fn(), saveRule: vi.fn(), replaceRuleFrom: vi.fn(), setRuleEnabled: vi.fn(), addPayment: vi.fn(), ...taskActions };
@@ -27,6 +27,48 @@ function EvidenceHarness({ loadSnapshot }: { loadSnapshot: () => Promise<unknown
 }
 
 describe('feedback settings', () => {
+  it('opens the exact linked feedback among several and copies its own body', async () => {
+    const base = createDemoData().feedbacks[0];
+    const feedbacks = [{ ...base, id: 'first', title: '第一份', content: '第一份正文' }, { ...base, id: 'second', title: '第二份', content: '第二份正文' }];
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    location.hash = `#/feedback?feedbackId=second&studentId=${base.studentId}`;
+    render(<Harness feedbacks={feedbacks} />);
+    expect(screen.getByText('第二份')).toBeInTheDocument();
+    expect(screen.queryByText('第一份')).not.toBeInTheDocument();
+    expect(screen.getByText('已定位所选反馈。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '复制草稿' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('第二份正文'));
+    fireEvent.click(screen.getByRole('button', { name: '编辑草稿' }));
+    expect(screen.getByLabelText('正文')).toHaveValue('第二份正文');
+  });
+
+  it('reports an unavailable linked feedback rather than showing another draft', () => {
+    location.hash = '#/feedback?feedbackId=missing';
+    render(<Harness empty={false} />);
+    expect(screen.getByText(/未找到所选反馈/)).toBeInTheDocument();
+    expect(screen.queryByText(createDemoData().feedbacks[0].title)).not.toBeInTheDocument();
+  });
+
+  it('reopens course feedback with the bound student after automatic save, including stale empty cache', async () => {
+    const create = vi.fn().mockResolvedValue({ task: { status: 'saved', savedFeedbackId: 'saved' } });
+    function CourseHarness() {
+      const [ui, setUi] = useState<Record<string, unknown>>({ 'feedback.new.draft.course': { studentId: '', title: '', content: '' } });
+      const [show, setShow] = useState(false);
+      const actions: PreviewActions = { data: createDemoData(), setData: vi.fn(), ui, setUi, open: vi.fn(), close: () => setShow(false), toast: vi.fn(), complete: vi.fn(), saveSchedule: vi.fn(), cancelSchedule: vi.fn(), saveRule: vi.fn(), replaceRuleFrom: vi.fn(), setRuleEnabled: vi.fn(), addPayment: vi.fn(), createFeedbackDraftTask: create };
+      return <><button onClick={() => setShow(true)}>写课后反馈</button>{show && <FeedbackForm actions={actions} initialStudentId="s2" sourceLessonId="course" />}</>;
+    }
+    render(<CourseHarness />);
+    fireEvent.click(screen.getByRole('button', { name: '写课后反馈' }));
+    expect(screen.getByLabelText('选择学生')).toHaveValue('s2');
+    fireEvent.click(screen.getByRole('button', { name: '生成反馈' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '生成反馈' })).not.toBeInTheDocument());
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ studentId: 's2', lessonIds: ['course'] }));
+    fireEvent.click(screen.getByRole('button', { name: '写课后反馈' }));
+    expect(screen.getByLabelText('选择学生')).toHaveValue('s2');
+    expect(screen.getByRole('button', { name: '生成反馈' })).toBeEnabled();
+  });
+
   it('copies only the parent-facing body without the title or internal explanation', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });

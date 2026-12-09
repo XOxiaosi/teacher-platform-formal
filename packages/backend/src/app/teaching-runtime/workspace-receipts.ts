@@ -90,8 +90,14 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
           }
           await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${context.teacherId}))::text`;
           const previous = await tx.aiWriteReceipt.findUnique({ where: { teacherId_requestKey: { teacherId: context.teacherId, requestKey } } });
-          if (previous) return previous.undoneAtTs ? err(internalError('该写入已撤回，请发送新的明确要求'))
-            : ok({ saved: true, writeId: previous.id, summary: decryptFieldValue(input.cipher, previous.summary), executionSource: 'agent-autosave' });
+          if (previous) {
+            if (previous.undoneAtTs) return err(internalError('该写入已撤回，请发送新的明确要求'));
+            const stored = decryptJsonFieldValue(input.cipher, previous.patch);
+            const result = object(stored) && object(stored.result) ? stored.result : null;
+            // Older receipts lack a saved flag and cannot prove that the business write succeeded.
+            if (!result) return err(internalError('旧回执缺少保存结果，请核对工作区，未重复写入'));
+            return ok({ ...result, writeId: previous.id, summary: decryptFieldValue(input.cipher, previous.summary), executionSource: 'agent-autosave', saved: result.saved !== false });
+          }
           const before = await captureBusiness(tx, context.teacherId);
           const editedContent = definition.name === 'content.update'
             ? before.TeachingContentDocument?.find(row => row.id === facts.id) : undefined;
@@ -111,7 +117,7 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
             await supersedeEditedContentSources(tx, { teacherId: context.teacherId, executionId }, editedContent.id,
               new Date(editedContent.updatedAtTs).toISOString(), value.updatedAt);
           }
-          const receipt = await writeReversibleReceipt(tx, input.cipher, { teacherId: context.teacherId, requestKey, before, now: clock.value,
+          const receipt = await writeReversibleReceipt(tx, input.cipher, { teacherId: context.teacherId, requestKey, before, now: clock.value, result: value,
             summary: definition.name.startsWith('lessons.') ? String(value.summary) : definition.name === 'payments.recordDebt' ? `欠费 ${(value.entry as { amountCents: number }).amountCents / 100} 元已记录` : value.saved === false ? '草稿已保留，正式反馈尚未保存' : definition.name.startsWith('feedback.') ? '家长反馈草稿已保存' : '教学内容已保存' });
           return ok({ ...value, ...receipt, executionSource: 'agent-autosave', saved: value.saved !== false });
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });

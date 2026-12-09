@@ -31,7 +31,7 @@ export function registerFeedbackV2Tools(registry: ToolRegistry, options: { getCl
   const key = (value: string) => options.requestScope ? createHash('sha256').update(`${options.requestScope}:${value}`).digest('hex') : value;
   registry.register({ name: 'feedback.methodology', description: '按需加载家长反馈写作方法论，写反馈或润色时使用；不生成事实、不发送', sideEffect: 'read',
     parameters: { type: 'object', properties: {}, additionalProperties: false } }, async () => ({ ok: true, value: { methodology: FEEDBACK_METHODOLOGY } }));
-  registry.register({ name: 'feedback.prepare', description: '读取可对家长表达的已核对事实及写法。课后反馈未指定范围取最近一次教学日；阶段反馈用period指定日期或传空对象取最近30天。历史反馈仅作背景。学生或指定课次有歧义时先澄清。',
+  registry.register({ name: 'feedback.prepare', description: '读取可对家长表达的已核对事实。课后反馈必须明确指定课次或记录；阶段反馈用period指定日期或传空对象取最近30天。历史反馈仅作背景。',
     sideEffect: 'read', parameters: { type: 'object', properties: { studentId: properties.studentId, lessonIds: properties.lessonIds, recordIds: properties.recordIds, period: periodSchema }, required: ['studentId'], additionalProperties: false } }, async (args, context) => {
     const a = object(args);
     const period = parseFeedbackPeriod(a?.period);
@@ -57,7 +57,7 @@ export function registerFeedbackV2Tools(registry: ToolRegistry, options: { getCl
       || !text(a.clientRequestId) || a.clientRequestId.length > 128 || !ids(a.lessonIds) || !ids(a.recordIds) || a.lessonIds && a.recordIds
       || a.period !== undefined && (!period || a.lessonIds || a.recordIds)
       || a.rationale !== undefined && typeof a.rationale !== 'string') return err(validationError('反馈草稿参数不完整或范围无效'));
-    if (!Array.isArray(a.evidenceVersions) || !a.evidenceVersions.length || a.evidenceVersions.length > 20
+    if (!Array.isArray(a.evidenceVersions) || !a.evidenceVersions.length || a.evidenceVersions.length > 100
       || a.evidenceVersions.some(value => { const ref = object(value); return !ref || Object.keys(ref).some(name => !['id', 'type', 'sourceVersion'].includes(name))
         || !text(ref.id) || !['record', 'assessment', 'lesson'].includes(String(ref.type)) || !text(ref.sourceVersion); })) return err(validationError('请完整保留准备阶段的事实版本', 'evidenceVersions'));
     return service.saveDraft({ teacherId: context.teacherId, studentId: a.studentId, title: a.title, content: a.content,

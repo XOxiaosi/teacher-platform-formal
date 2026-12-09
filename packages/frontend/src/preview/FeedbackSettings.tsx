@@ -20,7 +20,8 @@ function readFeedbackContext() {
   const query = new URLSearchParams(location.hash.split('?')[1] ?? '');
   const studentId = query.get('studentId')?.trim() || undefined;
   const recordId = query.get('recordId')?.trim() || undefined;
-  return { studentId, recordId };
+  const feedbackId = query.get('feedbackId')?.trim() || undefined;
+  return { studentId, recordId, feedbackId };
 }
 
 export function FeedbackPage({ actions }: { actions: PreviewActions }) {
@@ -30,8 +31,11 @@ export function FeedbackPage({ actions }: { actions: PreviewActions }) {
   const actionsRef = useRef(actions); actionsRef.current = actions;
   const taskIds = useRef<string[]>([]);
   const [status, setStatus] = useState('全部');
-  const feedbacks = actions.data.feedbacks.filter(item => (status === '全部' || (item.status || '草稿') === status) && (!context.studentId || item.studentId === context.studentId));
+  useEffect(() => { setStatus('全部'); }, [context.feedbackId]);
+  const feedbacks = actions.data.feedbacks.filter(item => (!context.feedbackId || item.id === context.feedbackId) && (status === '全部' || (item.status || '草稿') === status) && (!context.studentId || item.studentId === context.studentId));
   const [taskError, setTaskError] = useState('');
+  const [refreshingFeedbacks, setRefreshingFeedbacks] = useState(Boolean(actions.refreshFeedbacks));
+  const [feedbackRefreshError, setFeedbackRefreshError] = useState('');
   const [loadingTasks, setLoadingTasks] = useState(Boolean(actions.listFeedbackDraftTasks));
   const loadTasks = async (quiet = false) => {
     if (!actionsRef.current.listFeedbackDraftTasks) return;
@@ -47,11 +51,17 @@ export function FeedbackPage({ actions }: { actions: PreviewActions }) {
     } finally { setLoadingTasks(false); }
   };
   useEffect(() => {
+    let active = true;
     void loadTasks();
-    void actionsRef.current.refreshFeedbacks?.();
+    if (actionsRef.current.refreshFeedbacks) {
+      setRefreshingFeedbacks(true); setFeedbackRefreshError('');
+      void actionsRef.current.refreshFeedbacks().catch(() => {
+        if (active) setFeedbackRefreshError('反馈列表刷新失败，请刷新页面后重试。');
+      }).finally(() => { if (active) setRefreshingFeedbacks(false); });
+    }
     const timer = window.setInterval(() => { void loadTasks(true); }, 3500);
-    return () => window.clearInterval(timer);
-  }, [Boolean(actions.listFeedbackDraftTasks)]);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [Boolean(actions.listFeedbackDraftTasks), context.feedbackId]);
   const edit = (feedback: Feedback) => actions.open('编辑反馈草稿', <FeedbackForm feedback={feedback} actions={actions} />);
   const continueTask = (task: FeedbackDraftTask) => actions.open('继续未保存草稿', <FeedbackForm actions={actions} initialTask={task} />);
   const copy = async (feedback: Feedback) => {
@@ -68,9 +78,10 @@ export function FeedbackPage({ actions }: { actions: PreviewActions }) {
     actions.open('反馈依据', <FeedbackEvidencePanel feedback={feedback} loadSnapshot={() => actions.viewFeedbackSnapshot!(feedback.id)} />);
   };
   return <section className="page preview-page"><header className="page-header"><div><h1>家长反馈</h1><p>AI 生成后自动保存为草稿；你可以修改、复制或删除，核对和发送由你决定。</p></div><Button onClick={create}>新建反馈</Button></header>
-    {actions.listFeedbackDraftTasks && (tasks.length > 0 || taskError) && <section className="feedback-draft-tasks" aria-label="未保存反馈草稿"><div className="feedback-draft-tasks-heading"><div><h2>继续未保存草稿</h2></div><Button type="button" variant="outline" size="sm" onClick={() => void loadTasks()} disabled={loadingTasks}>{loadingTasks ? '正在刷新…' : '刷新草稿'}</Button></div>{taskError && <p className="form-error" role="alert">{taskError}</p>}{!loadingTasks && !taskError && (tasks.length > 0 && <div className="feedback-draft-task-list">{tasks.map((task) => <Card key={task.id} className="white-card feedback-draft-task"><CardContent><div><strong>{studentName(actions.data, task.studentId)}</strong><p>{taskDraft(task).title || '未命名反馈草稿'} · {taskLabel(task.status)}</p>{task.error && <small>{task.error.message}</small>}</div><Button type="button" variant="outline" onClick={() => continueTask(task)}>继续编辑</Button></CardContent></Card>)}</div>)}</section>}
+    {!context.feedbackId && actions.listFeedbackDraftTasks && (tasks.length > 0 || taskError) && <section className="feedback-draft-tasks" aria-label="未保存反馈草稿"><div className="feedback-draft-tasks-heading"><div><h2>继续未保存草稿</h2></div><Button type="button" variant="outline" size="sm" onClick={() => void loadTasks()} disabled={loadingTasks}>{loadingTasks ? '正在刷新…' : '刷新草稿'}</Button></div>{taskError && <p className="form-error" role="alert">{taskError}</p>}{!loadingTasks && !taskError && (tasks.length > 0 && <div className="feedback-draft-task-list">{tasks.map((task) => <Card key={task.id} className="white-card feedback-draft-task"><CardContent><div><strong>{studentName(actions.data, task.studentId)}</strong><p>{taskDraft(task).title || '未命名反馈草稿'} · {taskLabel(task.status)}</p>{task.error && <small>{task.error.message}</small>}</div><Button type="button" variant="outline" onClick={() => continueTask(task)}>继续编辑</Button></CardContent></Card>)}</div>)}</section>}
+    {context.feedbackId && <p role="status">{actions.data.feedbacks.some(item => item.id === context.feedbackId && (!context.studentId || item.studentId === context.studentId)) ? '已定位所选反馈。' : refreshingFeedbacks ? '正在查找所选反馈…' : feedbackRefreshError || '未找到所选反馈，可能已删除或无权查看。'} <a href="#/feedback">查看全部反馈</a></p>}
     <label>反馈状态 <select aria-label="反馈状态" value={status} onChange={event => setStatus(event.target.value)}>{['全部', '草稿', '已核对', '已发送', '已归档'].map(value => <option key={value}>{value}</option>)}</select></label>
-    <div className="feedback-list">{feedbacks.length ? feedbacks.map((feedback) => <Card className="white-card" key={feedback.id}><CardContent><div className="feedback-meta"><div><h2>{feedback.title}</h2><p>{studentName(actions.data, feedback.studentId)} · {feedback.status || '草稿'} · <time dateTime={feedback.updatedAt}>{formatDate(feedback.updatedAt)}</time></p></div><Badge variant="secondary">{feedback.status || '草稿'}</Badge></div><p className="feedback-body">{feedback.content}</p><div className="button-row">{actions.viewFeedbackSnapshot && <Button variant="outline" size="sm" onClick={() => viewEvidence(feedback)}>查看依据</Button>}{feedback.status !== '已归档' && <Button variant="outline" size="sm" onClick={() => edit(feedback)}>{feedback.status === '已核对' || feedback.status === '已发送' ? '改写为新草稿' : '编辑草稿'}</Button>}<Button variant="outline" size="sm" onClick={() => copy(feedback)}>复制草稿</Button><FeedbackLifecycle actions={actions} feedback={feedback} />{(!feedback.status || feedback.status === '草稿') && <Button variant="outline" size="sm" onClick={() => actions.open('删除反馈草稿', <FeedbackDelete actions={actions} feedback={feedback} />)}>删除草稿</Button>}</div></CardContent></Card>) : <Card className="white-card feedback-empty"><CardContent><h2>还没有反馈草稿</h2><p>选择一名学生，开始整理一份反馈。</p><Button onClick={create}>新建反馈</Button></CardContent></Card>}</div></section>;
+    <div className="feedback-list">{feedbacks.length ? feedbacks.map((feedback) => <Card className="white-card" key={feedback.id}><CardContent><div className="feedback-meta"><div><h2>{feedback.title}</h2><p>{studentName(actions.data, feedback.studentId)} · {feedback.status || '草稿'} · <time dateTime={feedback.updatedAt}>{formatDate(feedback.updatedAt)}</time></p></div><Badge variant="secondary">{feedback.status || '草稿'}</Badge></div><p className="feedback-body">{feedback.content}</p><div className="button-row">{actions.viewFeedbackSnapshot && <Button variant="outline" size="sm" onClick={() => viewEvidence(feedback)}>查看依据</Button>}{feedback.status !== '已归档' && <Button variant="outline" size="sm" onClick={() => edit(feedback)}>{feedback.status === '已核对' || feedback.status === '已发送' ? '改写为新草稿' : '编辑草稿'}</Button>}<Button variant="outline" size="sm" onClick={() => copy(feedback)}>复制草稿</Button><FeedbackLifecycle actions={actions} feedback={feedback} />{(!feedback.status || feedback.status === '草稿') && <Button variant="outline" size="sm" onClick={() => actions.open('删除反馈草稿', <FeedbackDelete actions={actions} feedback={feedback} />)}>删除草稿</Button>}</div></CardContent></Card>) : <Card className="white-card feedback-empty"><CardContent><h2>{context.feedbackId ? '没有可显示的反馈' : '还没有反馈草稿'}</h2>{!context.feedbackId && <><p>选择一名学生，开始整理一份反馈。</p><Button onClick={create}>新建反馈</Button></>}</CardContent></Card>}</div></section>;
 }
 
 function FeedbackDelete({ feedback, actions }: { feedback: Feedback; actions: PreviewActions }) {
@@ -114,6 +125,13 @@ export function FeedbackForm({ feedback, actions, initialStudentId, sourceRecord
   const initialTaskDraft = initialTask ? taskDraft(initialTask) : null;
   const initial: FeedbackDraft = { studentId: initialTask?.studentId || feedback?.studentId || initialStudentId || '', title: initialTaskDraft?.title || feedback?.title || '', content: initialTaskDraft?.content || feedback?.content || '' };
   const [draft, setDraft] = usePreviewState(actions, draftKey, initial);
+  // A course/record entry binds the student. Ignore an empty or stale session cache
+  // from a previously saved form, while retaining the teacher's other input.
+  useEffect(() => {
+    if ((sourceLessonId || sourceRecordId) && initialStudentId && draft.studentId !== initialStudentId) {
+      setDraft({ ...draft, studentId: initialStudentId });
+    }
+  }, [sourceLessonId, sourceRecordId, initialStudentId]);
   const [task, setTask] = useState<FeedbackDraftTask | null>(initialTask || null);
   const [observation, setObservation] = usePreviewState<FeedbackObservation>(actions, `${draftKey}.observation`, { selected: {}, note: '' });
   const [kind, setKind] = useState<'lesson' | 'period'>(initialTask?.request.period ? 'period' : 'lesson');
@@ -134,7 +152,7 @@ export function FeedbackForm({ feedback, actions, initialStudentId, sourceRecord
   const hydrateTask = (next: FeedbackDraftTask, preserveLocalDraft = false) => {
     if (!mounted.current) return;
     if (next.status === 'saved' && next.savedFeedbackId) {
-      setDraft({ studentId: '', title: '', content: '' });
+      setDraft({ studentId: (sourceLessonId || sourceRecordId) ? initialStudentId || '' : '', title: '', content: '' });
       setObservation({ selected: {}, note: '' });
       setPendingRequest(null); createRequest.current = null;
       void actions.refreshFeedbacks?.();
@@ -232,7 +250,7 @@ export function FeedbackForm({ feedback, actions, initialStudentId, sourceRecord
         await actions.saveFeedback(savedDraft);
       } else if (feedback) actions.setData((old) => ({ ...old, feedbacks: old.feedbacks.map((item) => item.id === feedback.id ? { ...item, studentId, title, content, updatedAt: today } : item) }));
       else actions.setData((old) => ({ ...old, feedbacks: [{ id: `f-${Date.now()}`, studentId, title, content, updatedAt: today }, ...old.feedbacks] }));
-      setDraft(feedback ? { studentId, title, content } : { studentId: '', title: '', content: '' });
+      setDraft(feedback ? { studentId, title, content } : { studentId: (sourceLessonId || sourceRecordId) ? initialStudentId || '' : '', title: '', content: '' });
       setObservation({ selected: {}, note: '' }); actions.close(); actions.toast('已保存');
     } catch (failure) { setError(messageOf(failure, '保存未完成，请重试。')); }
     finally { setSaving(false); }

@@ -7,6 +7,7 @@ import { createDatabaseTrustedClock } from '../../shared/trusted-clock/index.js'
 import { createFeedbackDraftTaskService } from './feedback-draft-task-service.js';
 import { createFeedbackService } from './feedback-service.js';
 import { FEEDBACK_METHODOLOGY, PERIOD_FEEDBACK_STYLE } from './feedback-methodology.js';
+import { hasFeedbackControlMarkup } from './feedback-model-output.js';
 import type { FeedbackPeriod, FeedbackSelection } from './feedback-scope.js';
 import type { FeedbackDraftContextExecutor, FeedbackDraftEvidence, FeedbackDraftGeneration, ParentFeedbackData } from './types.js';
 
@@ -29,7 +30,6 @@ export function createFeedbackV2Service(options: FeedbackV2ServiceOptions) {
   const cipher = options.cipher ?? createFieldCipherFromEnv();
   async function assembly(teacherId: string, studentId: string, selection: FeedbackSelection) {
     const db = await options.getClient();
-    let effective = selection;
     if (!selection.period && !selection.lessonIds && !selection.recordIds) {
       const now = await createDatabaseTrustedClock(db).now();
       if (!now.ok) return now;
@@ -38,23 +38,9 @@ export function createFeedbackV2Service(options: FeedbackV2ServiceOptions) {
         const at = now.value.toISOString();
         return ok({ studentId, lessonIds: [], evidence: [], windowStart: at, windowEnd: at });
       }
-      const recent = await db.studentRecord.findFirst({ where: { teacherId, studentId, redactedAtTs: null,
-        reviewStatus: 'confirmed', visibility: 'parent_shareable', category: { not: 'parent_communication' }, occurredAtTs: { lte: now.value } },
-      orderBy: [{ occurredAtTs: 'desc' }, { id: 'asc' }], select: { id: true, occurredAtTs: true, structuredData: true } });
-      if (!recent) return err(validationError('缺少可用于反馈的已核对课堂事实，请补充一个真实细节', 'evidence'));
-      const linked = decryptJsonFieldValue(cipher, recent.structuredData) as { lessonId?: string } | null;
-      if (linked?.lessonId) effective = { lessonIds: [linked.lessonId] };
-      else {
-        // Without an explicit course link, use only the latest teaching day (Beijing time).
-        const day = new Date(recent.occurredAtTs.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
-        const start = new Date(`${day}T00:00:00+08:00`);
-        const records = await db.studentRecord.findMany({ where: { teacherId, studentId, redactedAtTs: null,
-          reviewStatus: 'confirmed', visibility: 'parent_shareable', category: { not: 'parent_communication' },
-          occurredAtTs: { gte: start, lt: new Date(start.getTime() + 86400_000), lte: now.value } }, orderBy: [{ occurredAtTs: 'desc' }, { id: 'asc' }], select: { id: true }, take: 20 });
-        effective = { recordIds: records.map(item => item.id) };
-      }
+      return err(validationError('请补充本次课堂观察，或明确选择课次、已核对记录', 'evidence'));
     }
-    const result = await options.context.execute({ teacherId, studentId, ...effective });
+    const result = await options.context.execute({ teacherId, studentId, ...selection });
     if (!result.ok) return result;
     return ok({ ...result.value, evidence: result.value.evidence.map(item => ({ ...item,
       category: item.category ?? null, summary: item.summary ?? null, examName: item.examName ?? null,
@@ -90,6 +76,7 @@ export function createFeedbackV2Service(options: FeedbackV2ServiceOptions) {
           title: decryptFieldValue(cipher, row.title), content: decryptFieldValue(cipher, row.content).slice(0, 1500) })) });
     },
     async saveDraft(input: FeedbackV2DraftInput) {
+      if (hasFeedbackControlMarkup(input.title) || hasFeedbackControlMarkup(input.content)) return err(validationError('反馈包含模型控制标记，请重新生成后再保存', 'content'));
       const db = await options.getClient();
       // An exact retry recovers the existing durable text rather than querying a moving evidence window.
       const existing = await db.feedbackDraftTask.findUnique({ where: { teacherId_clientRequestId: { teacherId: input.teacherId, clientRequestId: input.clientRequestId } } });
@@ -114,6 +101,7 @@ export function createFeedbackV2Service(options: FeedbackV2ServiceOptions) {
       return saved.ok ? receipt(saved.value.task) : saved;
     },
     async reviseDraft(input: FeedbackV2RevisionInput) {
+      if (hasFeedbackControlMarkup(input.title) || hasFeedbackControlMarkup(input.content)) return err(validationError('反馈包含模型控制标记，请重新生成后再保存', 'content'));
       const db = await options.getClient();
       const before = await db.parentFeedback.findFirst({ where: { id: input.feedbackId, teacherId: input.teacherId, deletedAtTs: null } });
       if (!before) return err(notFound('家长反馈不存在'));

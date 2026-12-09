@@ -98,8 +98,10 @@ describe('FeedbackDraftTask durable service', () => {
     const recovered = await tasks.retry({ teacherId: TEACHER_A, taskId: task.id, clientRequestId: 'draft-ended-attempt-retry', expectedVersion: got.value.version });
     expect(recovered).toMatchObject({ ok: true, value: { task: { status: 'succeeded' }, replayed: false } });
     expect(generator.execute).toHaveBeenCalledTimes(1);
+    const retryAttempt = await prisma.feedbackDraftAttempt.findUniqueOrThrow({ where: { taskId_clientRequestId: { taskId: task.id, clientRequestId: 'draft-ended-attempt-retry' } } });
+    expect(retryAttempt.id).not.toBe(originalAttempt.id);
     expect(generator.execute).toHaveBeenCalledWith(expect.objectContaining({
-      runtime: { taskId: task.id, executionId: originalAttempt.id, contextEpoch: 0, resume: true },
+      runtime: { taskId: task.id, executionId: retryAttempt.id, contextEpoch: 1 },
     }));
   });
   it('旧 attempt 晚到结果不能覆盖重试后的新草稿', async () => {

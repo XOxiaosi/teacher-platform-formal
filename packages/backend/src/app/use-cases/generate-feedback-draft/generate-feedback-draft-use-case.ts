@@ -2,6 +2,7 @@ import { FEEDBACK_METHODOLOGY, LESSON_FEEDBACK_STYLE, PERIOD_FEEDBACK_STYLE } fr
 import { err, internalError, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createFieldCipherFromEnv, decryptFieldValue } from '../../../shared/field-encryption/index.js';
 import { resolveFeedbackEvidence } from '../../../features/feedback/feedback-evidence-resolver.js';
+import { hasFeedbackControlMarkup } from '../../../features/feedback/feedback-model-output.js';
 import { dshTeachingSessionId } from '../../teaching-runtime/dsh-runtime-driver.js';
 import type { FeedbackEvidenceItem } from '../assemble-parent-feedback-context/types.js';
 import type {
@@ -149,14 +150,10 @@ async function runDraftModel(input: {
   if (response.value.status !== 'succeeded') {
     return err(validationError('现有材料不足以生成反馈，请补充记录后重试', 'evidence'));
   }
-  if (hasProviderControlMarkup(response.value.reply)) {
+  if (hasFeedbackControlMarkup(response.value.reply)) {
     return err(validationError('本次未生成可保存的反馈正文，请新建反馈后再试。', 'content'));
   }
   return ok(response.value.reply);
-}
-
-function hasProviderControlMarkup(reply: string) {
-  return /\|\|\s*DSML\s*\|\||<\/?\s*(?:tool[_-]calls?|function[_-]calls?|think|reasoning)\b|<\|\s*(?:tool|function)[a-z_-]*\s*\|>/iu.test(reply.normalize('NFKC'));
 }
 
 function formatEvidenceItem(item: FeedbackEvidenceItem): string {
