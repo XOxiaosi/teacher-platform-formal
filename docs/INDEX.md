@@ -482,6 +482,14 @@ A04 新增文件职责（执行状态以 PROJECT_LOG 为准）：
 
 ## 验证入口
 
+旧平台助手第一轮修复（`ASSISTANT-20261210-D1-D3`）：
+
+- `source-operation-target.ts` 在同一教师事务内读取实际学生、课程成员，把原话中的操作和数值限定到所选对象；`source-write-scope.ts` 保留否定与业务来源校验。
+- `source-payment-day.ts` 由数据库时间解释相对日期和省略年份；`payment-intent-defaults.ts` 与显式付款日期校验共用这份证明。
+- `backfill-follow-up.ts` 解释出勤补充、明确纠名和月底范围；`history-backfill-continuation.ts` 读取相邻原事项的持久原话，取消、过期及撤回边界不继承。
+- `workspace-receipts.ts` 按保存回执编号去重回读；`task-runtime-runner.ts` 分列已保存、待补充和失败，不将任务结束视为保存证据。
+- 回归入口：`source-operation-scope.test.ts`、`source-target-business.test.ts`、`backfill-business-continuation.test.ts`、`operation-results.test.ts`，以及既有 direct-intent、history-backfill-continuation、task-runtime-runner 测试。验证及未覆盖项见 [证据报告](../evidence/assistant-d1-d3-20261210/REPORT.md)，当前状态见 PROJECT_LOG。
+
 历史验证定位（DEP-006/A08，非当前启动指令）：本机交付复用A08完整验证源：`scripts/serve-local-desktop.mjs`提供回环生产网页和API，`start-local-desktop.ps1`核对进程与既有数据、独立启动，根cmd/桌面快捷方式打开工作台。`serve-local-desktop.test.mjs`覆盖真实合成HTTP静态资源/二进制/API身份和来源；实际重复启动、错数据目录拒绝与ClawChat回读见唯一日志。ClawChat接入实现与离线回归由`D:/xiaosi/clawchat`管理。该引用仅保留历史归属，教师ClawChat仍停用；当前本机入口以A25 Docker段和README为准。
 
 ```sh

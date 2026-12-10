@@ -1,0 +1,18 @@
+{
+  "branch": "main",
+  "head": "31950b4e0b78be2c17295a5e5619c8f0ba217c48",
+  "status": " M PROJECT_LOG.md\n M packages/admin/src/app/AdminShell.tsx\n M packages/admin/src/main.tsx\n M packages/admin/src/pages/OverviewPlaceholder.tsx\n M packages/admin/src/styles/admin-usage.css\n M packages/admin/src/styles/admin.css\n M packages/admin/src/styles/feedback-board.css\n?? .context/\n?? .gitconfig\n?? .gitmodules\n?? AGENTS_SECURITY.md\n?? happy.toml\n?? mcp.toml\n?? output/\n?? packages/admin/src/styles/admin-pages.css\n?? packages/admin/src/styles/base.css\n?? packages/admin/src/styles/components-card.css\n?? packages/admin/src/styles/components.css\n",
+  "files": {
+    "PROJECT_LOG.md": "e8b20fbd39d4cfb379035013be0bd3608e5c454e90ce4683f0a27bbd2ecfc033",
+    "packages/admin/src/app/AdminShell.tsx": "972d6f4ffd92aba590cbb2b6a4ea15b1e741200f0287fac1c2ebc73580277099",
+    "packages/admin/src/main.tsx": "79d111efc61fa4deb6c94208f7bcaa244e386bf923e94866695efd5c557f5232",
+    "packages/admin/src/pages/OverviewPlaceholder.tsx": "9ccadeb79209b245d1c1441d03807a801443d6ee6239f1aee040a5672737cf95",
+    "packages/admin/src/styles/admin-usage.css": "eae62a21d86dd8787c61960d1420dd2634732931761e68ebcc930c7e60358b84",
+    "packages/admin/src/styles/admin.css": "b598640c0e68530c4761b4760722c7eeff1de773096db994b06de2ebf226d7e3",
+    "packages/admin/src/styles/feedback-board.css": "516c41a8f6c7b3e42672757b8fae126842c50de476d5fa2d5ece881b30751915",
+    "packages/admin/src/styles/admin-pages.css": "219b0eb82aff61f7f267affbd7b912e72203d9ceabc2a0380a5823c709c1c325",
+    "packages/admin/src/styles/base.css": "a134dfd3ebcce39249b8f4a2edbd20ab54645c14cf3242290b4bdaed960d8363",
+    "packages/admin/src/styles/components-card.css": "de44290d92f29165e53f57dd9eb445207d516ce3efb8a381e985a794787eb2ce",
+    "packages/admin/src/styles/components.css": "89f93f3669983422f2adbc3eec8da1be5e8fe057a25a63e7a0dda9d17ed53cd7"
+  }
+}

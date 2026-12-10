@@ -1,0 +1,240 @@
+{
+  "task": "ASSISTANT-20261210-D1-D3",
+  "baselineCommit": "31950b4e0b78be2c17295a5e5619c8f0ba217c48",
+  "candidateCommit": "45b5aef97eed42b71a1b148b70def766315536ad",
+  "businessComparison": {
+    "baseline": [
+      "Test Files  4 failed (4)",
+      "Tests  18 failed | 9 passed (27)"
+    ],
+    "sameTestFiles": [
+      {
+        "path": "packages/backend/tests/functional/teaching-runtime/source-operation-scope.test.ts",
+        "sha256": "205eec75ef5024453e45677386d4c7531860f2ce51a4d321f15f5bd985822eef",
+        "identical": true
+      },
+      {
+        "path": "packages/backend/tests/functional/teaching-runtime/source-target-business.test.ts",
+        "sha256": "0d55565340334bc9427793e2ab747906b606125d58d3a75161e0771cbd60f352",
+        "identical": true
+      },
+      {
+        "path": "packages/backend/tests/functional/teaching-runtime/backfill-business-continuation.test.ts",
+        "sha256": "bf94c06a26e3e60babd57ab01b9926f8752c1c39cd61cb7b1c9187a47edd0145",
+        "identical": true
+      },
+      {
+        "path": "packages/backend/tests/functional/teaching-runtime/operation-results.test.ts",
+        "sha256": "90f87afabce0f0f4040d06d160fe2f3f7e1b9aa6ab1a4a9c4c9711ccc25b46fd",
+        "identical": true
+      }
+    ],
+    "candidateNewCases": 27
+  },
+  "focusedTotals": [
+    "Test Files  14 passed (14)",
+    "Tests  260 passed (260)"
+  ],
+  "isolatedRuns": {
+    "baseline": {
+      "status": 1,
+      "cleanup": {
+        "tempDirectory": "C:\\Users\\15626\\AppData\\Local\\Temp\\teacher-platform-pg17-V5mUSW",
+        "port": "35520"
+      },
+      "suites": [
+        "tests/functional/teaching-runtime/source-operation-scope.test.ts",
+        "tests/functional/teaching-runtime/source-target-business.test.ts",
+        "tests/functional/teaching-runtime/backfill-business-continuation.test.ts",
+        "tests/functional/teaching-runtime/operation-results.test.ts"
+      ],
+      "finishedAt": "2026-12-10T15:21:10.193Z",
+      "temporaryClusterRemoved": true
+    },
+    "focused": {
+      "status": 0,
+      "cleanup": {
+        "tempDirectory": "C:\\Users\\15626\\AppData\\Local\\Temp\\teacher-platform-pg17-2svtkO",
+        "port": "29784"
+      },
+      "suites": [
+        "tests/boundary/current-time-persistence-boundary.test.ts",
+        "tests/functional/teaching-runtime/source-operation-scope.test.ts",
+        "tests/functional/teaching-runtime/source-target-business.test.ts",
+        "tests/functional/teaching-runtime/backfill-business-continuation.test.ts",
+        "tests/functional/teaching-runtime/operation-results.test.ts",
+        "tests/functional/teaching-runtime/history-backfill-continuation.test.ts",
+        "tests/functional/teaching-runtime/direct-intent-execution.test.ts",
+        "tests/functional/teaching-runtime/task-runtime-runner.test.ts",
+        "tests/functional/teaching-runtime/phase1-operations.test.ts",
+        "tests/functional/teaching-runtime/phase1-database.test.ts",
+        "tests/functional/teaching-runtime/undo-request-guard.test.ts",
+        "tests/functional/teaching-runtime/teaching-task-runtime-recovery.test.ts",
+        "tests/functional/teaching-runtime/dsh-host-tool-protocol.test.ts",
+        "tests/functional/teaching-runtime/dsh-teaching-system-prompt.test.ts"
+      ],
+      "finishedAt": "2026-12-10T15:26:14.776Z",
+      "temporaryClusterRemoved": true
+    },
+    "nativeDSH": {
+      "status": 0,
+      "cleanup": {
+        "tempDirectory": "C:\\Users\\15626\\AppData\\Local\\Temp\\teacher-platform-pg17-3BZ3dz",
+        "port": "31577"
+      },
+      "suites": [
+        "tests/functional/teaching-runtime/dsh-budget-recovery.integration.test.ts",
+        "tests/functional/teaching-runtime/dsh-host-current-message-compaction.test.ts",
+        "tests/functional/teaching-runtime/dsh-host-preflight-compaction.test.ts",
+        "tests/functional/teaching-runtime/dsh-host-dispatch-stage.test.ts"
+      ],
+      "temporaryClusterRemoved": true
+    },
+    "remainingPackages": {
+      "status": 1,
+      "cleanup": {
+        "tempDirectory": "C:\\Users\\15626\\AppData\\Local\\Temp\\teacher-platform-pg17-Tlv5yg",
+        "port": "42203"
+      },
+      "temporaryClusterRemoved": true
+    }
+  },
+  "nativeDshTotals": [
+    "Test Files  4 passed (4)",
+    "Tests  11 passed (11)"
+  ],
+  "remainingTotals": [
+    "Test Files  130 passed (130)",
+    "Tests  899 passed (899)",
+    "Test Files  19 passed (19)",
+    "Tests  103 passed (103)",
+    "# pass 276",
+    "# fail 3",
+    "# skipped 4"
+  ],
+  "remainingPackages": [
+    {
+      "name": "frontend",
+      "status": 0
+    },
+    {
+      "name": "admin",
+      "status": 0
+    },
+    {
+      "name": "ops",
+      "status": 1
+    }
+  ],
+  "fullCheck": {
+    "exitCode": 1,
+    "totals": [
+      "# pass 19",
+      "# fail 0",
+      "# skipped 0",
+      "# pass 50",
+      "# fail 0",
+      "# skipped 6",
+      "# pass 11",
+      "# fail 0",
+      "# skipped 0",
+      "# pass 5",
+      "# fail 0",
+      "# skipped 0",
+      "# pass 2",
+      "# fail 0",
+      "# skipped 0",
+      "Test Files  11 failed | 484 passed (495)",
+      "Tests  20 failed | 4801 passed | 5 skipped (4826)"
+    ],
+    "note": "初次全量命令在收尾期间持续运行，不能当成最终冻结版本的全绿检查。最终代码另有260项定向、11项原生DSH及全项目构建验证；I2固定包服务失败和容量清理超时未关闭。"
+  },
+  "sourceFiles": [
+    {
+      "path": "packages/backend/src/app/teaching-runtime/backfill-follow-up.ts",
+      "baselineSha256": null,
+      "candidateSha256": "323150be1842fcdf5cf2520df7fafbfdd81dba26985f0011c038d9ebb143f13f"
+    },
+    {
+      "path": "packages/backend/src/app/teaching-runtime/deferred-intent.ts",
+      "baselineSha256": "467e2cb95ab82ed454a4e60ca1b10f00bc2c5ed3bfc0a19f3d36cadb3fc925ce",
+      "candidateSha256": "2e1528ccaf5b569b5b8cca798c42a9abf4c25eda98d432f51cc87df0d421b34b"
+    },
+    {
+      "path": "packages/backend/src/app/teaching-runtime/history-backfill-continuation.ts",
+      "baselineSha256": "8f731b283b5cc67c2b891af24bd013d6d1224253cfbd98ce412bc87c56f4b64f",
+      "candidateSha256": "91844ce1308abbe3c18ee1b8f5dfb40cc52fa09204642e83c02c39190442b0c2"
+    },
+    {
+      "path": "packages/backend/src/app/teaching-runtime/payment-intent-defaults.ts",
+      "baselineSha256": "cc70ef702b6641c2a79a7f240581bbd3477c11e1b02960c4343bd24e160785fb",
+      "candidateSha256": "02765a4a775c6f221edf80e44e90bccad3bc2aad23f3c8dc7134667b00cbbb99"
+    },
+    {
+      "path": "packages/backend/src/app/teaching-runtime/shared-historical-completion-snapshot.ts",
+      "baselineSha256": "2160cd216d72dc0a40dad16493062f2598bdbe60799605bd5ce564fce65ac82b",
+      "candidateSha256": "2ae7a6968396d73dbef56058eeac9b09b831e21cd8df918647fcbd01ebe1eda9"
+    },
+    {
+      "path": "packages/backend/src/app/teaching-runtime/source-operation-target.ts",
+      "baselineSha256": null,
+      "candidateSha256": "26c85cd4359776faaec3b4bb0390d27b7100d247ccd0a26159b54e490611e1b2"
+    },
+    {
+      "path": "packages/backend/src/app/teaching-runtime/source-payment-day.ts",
+      "baselineSha256": null,
+      "candidateSha256": "b17700a15f5d7cbb1c292f48145cd1fe70bc227352ea43fca9c305b46c9c91b9"
+    },
+    {
+      "path": "packages/backend/src/app/teaching-runtime/source-write-scope.ts",
+      "baselineSha256": "37a5b047f204204afd7790b4e34ba0a165969e4b904cd0ed21d20c4d5d8aa777",
+      "candidateSha256": "d87f08170bbe707fbb71fb7e56edee0af4b79875bcf908f46dcd640593727aa7"
+    },
+    {
+      "path": "packages/backend/src/app/teaching-runtime/task-runtime-runner.ts",
+      "baselineSha256": "59511d25e8366e41ba8369925ad12a1527758d8bf291e06460cb94866367f48a",
+      "candidateSha256": "708dae7d54009bd558ffc19476d3b18d1a330a6cf9670699c0917b35eb41fefe"
+    },
+    {
+      "path": "packages/backend/src/app/teaching-runtime/workspace-receipts.ts",
+      "baselineSha256": "3dee9a8c19090022683931a7b0d78197a0972d376723b1b85b95bc3f226ab1f3",
+      "candidateSha256": "8b0428d3506a405ca901698173d3f245e2fe33775048daf7d731bcc9ce19c296"
+    },
+    {
+      "path": "packages/backend/tests/functional/teaching-runtime/backfill-business-continuation.test.ts",
+      "baselineSha256": null,
+      "candidateSha256": "bf94c06a26e3e60babd57ab01b9926f8752c1c39cd61cb7b1c9187a47edd0145"
+    },
+    {
+      "path": "packages/backend/tests/functional/teaching-runtime/history-backfill-continuation.test.ts",
+      "baselineSha256": "b51f9c19cf73a3cb019d45f5e279e6af21a40e0d259608c106313fd1a96b52f1",
+      "candidateSha256": "8c2b9691f595944df7439f5fc5884e65252bc6d95cf6b93fd244b3cb7ae19ea8"
+    },
+    {
+      "path": "packages/backend/tests/functional/teaching-runtime/operation-results.test.ts",
+      "baselineSha256": null,
+      "candidateSha256": "90f87afabce0f0f4040d06d160fe2f3f7e1b9aa6ab1a4a9c4c9711ccc25b46fd"
+    },
+    {
+      "path": "packages/backend/tests/functional/teaching-runtime/source-operation-scope.test.ts",
+      "baselineSha256": null,
+      "candidateSha256": "205eec75ef5024453e45677386d4c7531860f2ce51a4d321f15f5bd985822eef"
+    },
+    {
+      "path": "packages/backend/tests/functional/teaching-runtime/source-target-business.test.ts",
+      "baselineSha256": null,
+      "candidateSha256": "0d55565340334bc9427793e2ab747906b606125d58d3a75161e0771cbd60f352"
+    }
+  ],
+  "boundaries": {
+    "liveModelCalls": false,
+    "productionData": false,
+    "push": false,
+    "deployment": false
+  },
+  "archive": {
+    "path": "synthetic-evidence.zip",
+    "sha256": "993bda0a7ee4bb90afb629015122a6f843a29f891654779642db7a74a08e64b8",
+    "crcCheck": "passed"
+  }
+}
