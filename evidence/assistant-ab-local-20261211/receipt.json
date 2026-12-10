@@ -1,6 +1,66 @@
 {
-  "sha256": "6fa3b7a9f9cbd4d6b06b29b57cb36f4fd6c4400e20ae381547656ffb85c6ac3b",
-  "checksPassed": 14,
-  "liveModelCalls": 0,
-  "zipIntegrity": "passed"
+  "task": "ASSISTANT-AB-LOCAL-20261211",
+  "sourceCommit": "9cb267eeb62f73a9f8a54844c15cb2b1dcf7afbd",
+  "generatedAt": "2026-12-10T18:44:14.577142+00:00",
+  "liveModelCalls": 75,
+  "passedRealChecks": 31,
+  "secretsExcluded": true,
+  "artifacts": {
+    "REPORT.md": {
+      "sha256": "c8e6f55389143547e0b8792483bae4d25bdeaf97bbafa976ea42a47a661f019f",
+      "bytes": 6195
+    },
+    "summary.json": {
+      "sha256": "a3f58d658cf49dd0e6773b6d4f42efaab7ac2df2cc00ca6eef54ee38db05ac96",
+      "bytes": 3414
+    },
+    "workspace-preservation.json": {
+      "sha256": "634bc459506aa80c185bf27ddc15996e556cc552e57882ce4b6d46ec6b801434",
+      "bytes": 1301
+    },
+    "live-verification.json": {
+      "sha256": "8127c322e72389ecde1b89746c233e72a0ebc0518aa657c38217e2bf3e0a3c55",
+      "bytes": 161258
+    },
+    "live-dialogues.json": {
+      "sha256": "00781d09e723fed5f3d30892806289b9bfcff2cd244f185139c5e7f7ce3bd848",
+      "bytes": 129057
+    },
+    "live-validation.json": {
+      "sha256": "e482fb7b0c0085ab4422163ea3c754db00edb4f6da99954c1e011806a9c38b0d",
+      "bytes": 670
+    },
+    "live-budget.json": {
+      "sha256": "7473a56ad1c088a4d495aba3cb9a02d1b726cb760d18da1a6374a436cd74a53d",
+      "bytes": 1177
+    },
+    "live-deployment.json": {
+      "sha256": "4b32a10c8a3f61ba41bcc41703180313e10b02908e52cab50c12cc83123f8257",
+      "bytes": 956
+    },
+    "software-verification.json": {
+      "sha256": "a8fb649602a6f83bde2df7da08df50fcac8f71b07f13c5e3ce1fb0cf30be0bc9",
+      "bytes": 788
+    },
+    "coreassets-adapter.patch": {
+      "sha256": "d4ee2d6cc1aa97f18404bb6edd72ce4099be5e19ab18e157dca42b01a92de672",
+      "bytes": 11616
+    },
+    "live-tool-events.json": {
+      "sha256": "997bce33989e756890eb62c1ca06f830d6ac219b116866640dc44bf90cb60878",
+      "bytes": 146866
+    },
+    "verification.json": {
+      "sha256": "c0ec8c6ed77ef8886f380c75dc7c8572d78bd68a79b774837e36d03f977b67f5",
+      "bytes": 42283
+    },
+    "business-evidence.zip": {
+      "sha256": "6fa3b7a9f9cbd4d6b06b29b57cb36f4fd6c4400e20ae381547656ffb85c6ac3b",
+      "bytes": 12539
+    },
+    "live-business-evidence.zip": {
+      "sha256": "d0cc49c38a4248f9ae6a04bf78650c128128ec5355a455270c136dcb3a09d690",
+      "bytes": 88438
+    }
+  }
 }

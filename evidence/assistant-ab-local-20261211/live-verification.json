@@ -1,0 +1,4688 @@
+{
+  "kind": "ab-real-deepseek-verification/v1",
+  "phase": "after-restart",
+  "at": "2026-12-10T18:39:15.820Z",
+  "root": "D:/xiaosi/worktrees/teacher-platform-d1-d3-20261210",
+  "liveDatabase": "teacher_platform_ab_live_20261211",
+  "syntheticBusinessData": true,
+  "liveModel": true,
+  "checks": [
+    {
+      "name": "日历为16堂唯一日期",
+      "passed": true
+    },
+    {
+      "name": "原话有歧义时未扣课",
+      "passed": true
+    },
+    {
+      "name": "最终完整场景正常结束",
+      "passed": true
+    },
+    {
+      "name": "完整16堂32条且每堂两位成员",
+      "passed": true
+    },
+    {
+      "name": "16堂日期逐堂吻合",
+      "passed": true
+    },
+    {
+      "name": "国庆星期口径15堂30条且正常结束",
+      "passed": true
+    },
+    {
+      "name": "国庆星期口径逐堂正确且10月3日去重",
+      "passed": true
+    },
+    {
+      "name": "国庆星期口径A和B各扣15次",
+      "passed": true
+    },
+    {
+      "name": "每堂为北京时间19至21点",
+      "passed": true
+    },
+    {
+      "name": "A和B各16次每人每堂扣1次",
+      "passed": true
+    },
+    {
+      "name": "明确补录不生成自动确认卡",
+      "passed": true
+    },
+    {
+      "name": "同请求编号HTTP200重放且没有新增调用",
+      "passed": true
+    },
+    {
+      "name": "同句新编号正常结束且未重复扣课",
+      "passed": true
+    },
+    {
+      "name": "正式查询工具回读余额",
+      "passed": true
+    },
+    {
+      "name": "缺出勤incomplete阶段零写入",
+      "passed": true
+    },
+    {
+      "name": "缺出勤cutoff阶段零写入",
+      "passed": true
+    },
+    {
+      "name": "缺出勤问题不重复显示失败或三次提问",
+      "passed": true
+    },
+    {
+      "name": "口语补出勤接续后正常结束",
+      "passed": true
+    },
+    {
+      "name": "缩范围12堂24条且A和B各扣12次",
+      "passed": true
+    },
+    {
+      "name": "缩范围没有写入11月",
+      "passed": true
+    },
+    {
+      "name": "取消后含糊补充不恢复旧授权",
+      "passed": true
+    },
+    {
+      "name": "跨合成教师读取返回404",
+      "passed": true
+    },
+    {
+      "name": "全部调用实际结算且无未决费用",
+      "passed": true
+    },
+    {
+      "name": "每次模型调用均匹配平台调用日志",
+      "passed": true
+    },
+    {
+      "name": "供应商记录均为非合成且用量逐项匹配",
+      "passed": true
+    },
+    {
+      "name": "本次费用按官方高峰价计算未超过30元",
+      "passed": true
+    },
+    {
+      "name": "每次执行保持最多8次调用",
+      "passed": true
+    },
+    {
+      "name": "HTTP登录成功",
+      "passed": true
+    },
+    {
+      "name": "HTTP学生读取成功",
+      "passed": true
+    },
+    {
+      "name": "HTTP任务回读仍为已成功",
+      "passed": true
+    },
+    {
+      "name": "重启后课程和账本逐条未变",
+      "passed": true
+    }
+  ],
+  "totals": {
+    "calls": 75,
+    "inputTokens": 1279779,
+    "outputTokens": 68903,
+    "peakCostMicroCny": 3110782
+  },
+  "full": {
+    "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+    "schedules": [
+      {
+        "id": "cmxhvalm700a6ac8grlunxknz",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-05T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-05T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvalnq00atac8gxt11pjuf",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-12T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-12T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvalp200bgac8gzg9c1sfq",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-19T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-19T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvalqf00c3ac8gyvtef5qh",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-26T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-26T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvalrv00cqac8g2bze692m",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-02T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-02T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvalt700ddac8gce6f8lru",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-03T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-03T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvaluk00e0ac8gsdt48mt8",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-04T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-04T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvalvx00enac8grj0irk9c",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-06T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-06T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvalx800faac8g9gsvkhre",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-10T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-10T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvalyl00fxac8gjkgha509",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-17T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-17T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvam0000gkac8gs35jrzfj",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-24T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-24T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvam1d00h7ac8g4bf3huph",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-31T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-31T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvam2o00huac8g46cbjhom",
+        "status": "completed",
+        "scheduledStartTs": "2026-11-07T11:00:00.000Z",
+        "scheduledEndTs": "2026-11-07T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvam3z00ihac8gculiihtl",
+        "status": "completed",
+        "scheduledStartTs": "2026-11-14T11:00:00.000Z",
+        "scheduledEndTs": "2026-11-14T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvam5b00j4ac8gemj8fx0a",
+        "status": "completed",
+        "scheduledStartTs": "2026-11-21T11:00:00.000Z",
+        "scheduledEndTs": "2026-11-21T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvam6r00jrac8gl20ya50k",
+        "status": "completed",
+        "scheduledStartTs": "2026-11-28T11:00:00.000Z",
+        "scheduledEndTs": "2026-11-28T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhva5sa0008ac8gzgdfgpcy"
+          },
+          {
+            "studentId": "cmxhva5si000dac8g9wp3f8pt"
+          }
+        ]
+      }
+    ],
+    "entries": [
+      {
+        "id": "cmxhvalmq00adac8gxg33h17u",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalmm00abac8gauz161za",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvaln100alac8gq4p2e6pu",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalmz00ajac8gel5p7dv9",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalo500b0ac8gyq0rbick",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalo300ayac8g6vm7lnhf",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvaloe00b8ac8gp2p2x7l3",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvaloc00b6ac8g1ce30o9r",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalpi00bnac8gdlhjuy5n",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalpf00blac8ghfp4r621",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalpq00bvac8gzo1hsqeu",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalpo00btac8ghgf7n6x4",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalqw00caac8gxjref7za",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalqu00c8ac8giy77erw8",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalr400ciac8gsy8eg6r8",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalr200cgac8ggwj1gyj4",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalsa00cxac8g7bjf8rag",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvals800cvac8g0opc2wr2",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalsj00d5ac8godt7p9go",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalsg00d3ac8gs70heua1",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalto00dkac8glvcg91jr",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvaltl00diac8g96nzxhe6",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvaltw00dsac8g9l3datvw",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvaltt00dqac8gfrhpteld",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalv000e7ac8gmpm9j4dj",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvaluy00e5ac8ghjqibh3a",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalv800efac8gljxufmvh",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalv600edac8g43gm5x9y",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalwb00euac8gfj863nww",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalw900esac8gg5qmxvk9",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalwj00f2ac8ggx1wcoy6",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalwh00f0ac8gaah9ql8f",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalxp00fhac8g0ypucjph",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalxm00ffac8g1sekevut",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalxw00fpac8gde4wuw55",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalxu00fnac8gag5wrsct",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalz000g4ac8gwajhqo6h",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalyy00g2ac8gca37e61d",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvalz700gcac8g9ls6sncx",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvalz500gaac8g67sujk1k",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam0f00grac8geiny9r9j",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam0d00gpac8gbg89sq2c",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam0o00gzac8gbano4pyy",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam0m00gxac8g44ic09xj",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam1s00heac8gsduz22fe",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam1p00hcac8got66fj45",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam1z00hmac8gl8uzgrpo",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam1x00hkac8g6xx5lz4p",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam3200i1ac8gq8fujyen",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam3000hzac8gq2kt0otz",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam3a00i9ac8g1ul1sfb3",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam3800i7ac8gstn7fcno",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam4e00ioac8g34y6k0i3",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam4c00imac8gf5ki2ac9",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam4n00iwac8gsjbajnxu",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam4l00iuac8g345ci8if",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam5s00jbac8gjq3tijqo",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam5q00j9ac8g1orsk08g",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam6000jjac8gaiolk8ap",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam5y00jhac8glrv2lqz0",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam7600jyac8gpvsnypo8",
+        "studentId": "cmxhva5sa0008ac8gzgdfgpcy",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam7400jwac8gj5as39e3",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      },
+      {
+        "id": "cmxhvam7d00k6ac8gk3odw030",
+        "studentId": "cmxhva5si000dac8g9wp3f8pt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvam7b00k4ac8gdixcmust",
+        "createdAtTs": "2026-12-10T18:05:14.710Z"
+      }
+    ],
+    "balances": [
+      {
+        "name": "A",
+        "purchased": 0,
+        "attended": 16,
+        "adjustments": 0,
+        "remaining": -16
+      },
+      {
+        "name": "B",
+        "purchased": 0,
+        "attended": 16,
+        "adjustments": 0,
+        "remaining": -16
+      }
+    ],
+    "pending": 0
+  },
+  "narrow": {
+    "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+    "schedules": [
+      {
+        "id": "cmxhvac2i001qac8g7ouqzwc5",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-05T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-05T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvac4a002dac8gnb0m37s5",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-12T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-12T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvac5q0030ac8gjas7o3xl",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-19T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-19T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvac74003nac8gf890gu7h",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-26T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-26T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvac8g004aac8gl48m9nmn",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-02T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-02T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvac9q004xac8gh7kpa6em",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-03T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-03T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvacb3005kac8gmyee3teh",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-04T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-04T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvaccf0067ac8g22t5quzd",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-06T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-06T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvacds006uac8g7xvkfaof",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-10T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-10T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvacf5007hac8gpvhb22zv",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-17T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-17T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvacgd0084ac8g0ct7pq59",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-24T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-24T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      },
+      {
+        "id": "cmxhvachp008rac8gh5bu0awk",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-31T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-31T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhuy8xk0016acxcc4he4snt"
+          },
+          {
+            "studentId": "cmxhuy8xr0017acxchu7fqkig"
+          }
+        ]
+      }
+    ],
+    "entries": [
+      {
+        "id": "cmxhvac37001xac8gr2p5rfhk",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac32001vac8g0y3wj36w",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvac3j0025ac8goreskd1t",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac3f0023ac8gykd86cz9",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvac4t002kac8gwz8oq9h3",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac4q002iac8gr17g1q4o",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvac51002sac8gd5um53dp",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac4z002qac8glyusftqw",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvac650037ac8glkxdzbhg",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac620035ac8gvzq1yebn",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvac6e003fac8gxznc9bws",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac6c003dac8gv0bl0nf7",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvac7j003uac8g2qvjet5f",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac7h003sac8g3guouflj",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvac7p0042ac8g2vdfhbpi",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac7n0040ac8gsbpbnlci",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvac8v004hac8gn1knl275",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac8t004fac8g08ws7ua3",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvac93004pac8g7lpmlz5n",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvac91004nac8gmkl9ba2z",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvaca70054ac8golj42p5f",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvaca40052ac8g11tviimt",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvacae005cac8gqzpt1df2",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvacac005aac8gqx0rqlvc",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvacbk005rac8g57sj6f9s",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvacbi005pac8gjjv4ifij",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvacbs005zac8go5kvaccl",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvacbq005xac8gcv2ff0as",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvaccu006eac8gmkff3txt",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvaccr006cac8g756jyeqx",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvacd2006mac8g6jocpv5o",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvaccz006kac8gd495xger",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvace90071ac8gefzjx8py",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvace6006zac8gw8rn4adv",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvaceh0079ac8gjpx6n7r3",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvacef0077ac8gls07fso7",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvacfi007oac8gqhgwiszb",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvacfg007mac8gpiwtqca3",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvacfq007wac8g7seyj698",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvacfn007uac8g5mfldus7",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvacgt008bac8gt4vuu792",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvacgq0089ac8gmtlcwtmf",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvach1008jac8geph6wc0g",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvacgz008hac8gk69owe0p",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvaci5008yac8ggpeejwnl",
+        "studentId": "cmxhuy8xk0016acxcc4he4snt",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvaci3008wac8g6sxyda2e",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      },
+      {
+        "id": "cmxhvacid0096ac8g37ar0ftk",
+        "studentId": "cmxhuy8xr0017acxchu7fqkig",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhvacib0094ac8g3cspudoi",
+        "createdAtTs": "2026-12-10T18:05:02.325Z"
+      }
+    ],
+    "balances": [
+      {
+        "name": "A",
+        "purchased": 0,
+        "attended": 12,
+        "adjustments": 0,
+        "remaining": -12
+      },
+      {
+        "name": "B",
+        "purchased": 0,
+        "attended": 12,
+        "adjustments": 0,
+        "remaining": -12
+      }
+    ],
+    "pending": 0
+  },
+  "cancel": {
+    "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+    "schedules": [],
+    "entries": [],
+    "balances": [
+      {
+        "name": "A",
+        "purchased": 0,
+        "attended": 0,
+        "adjustments": 0,
+        "remaining": 0
+      },
+      {
+        "name": "B",
+        "purchased": 0,
+        "attended": 0,
+        "adjustments": 0,
+        "remaining": 0
+      }
+    ],
+    "pending": 0
+  },
+  "weekdays": {
+    "teacherId": "cmxhw5k9500bkacyc1huhvm7k",
+    "schedules": [
+      {
+        "id": "cmxhw5s0400cnacyc1fx4fh99",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-05T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-05T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5s2000daacyc6vgye4h5",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-12T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-12T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5s3i00dxacyckuc6mdz2",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-19T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-19T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5s4y00ekacycifapqidb",
+        "status": "completed",
+        "scheduledStartTs": "2026-09-26T11:00:00.000Z",
+        "scheduledEndTs": "2026-09-26T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5s6c00f7acyc0ue8si9l",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-01T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-01T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5s7p00fuacycr08v8a9b",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-03T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-03T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5s9b00ghacycd9rulwzj",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-06T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-06T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5saw00h4acyczy6mohx8",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-10T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-10T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5scf00hracyc2wxc2vtu",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-17T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-17T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5sdt00ieacyczs9jpdc9",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-24T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-24T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5sfd00j1acyc01d6z8nu",
+        "status": "completed",
+        "scheduledStartTs": "2026-10-31T11:00:00.000Z",
+        "scheduledEndTs": "2026-10-31T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5sgv00joacycb5bu41xi",
+        "status": "completed",
+        "scheduledStartTs": "2026-11-07T11:00:00.000Z",
+        "scheduledEndTs": "2026-11-07T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5si600kbacyctyujna0r",
+        "status": "completed",
+        "scheduledStartTs": "2026-11-14T11:00:00.000Z",
+        "scheduledEndTs": "2026-11-14T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5sjk00kyacyc8zfg8g0w",
+        "status": "completed",
+        "scheduledStartTs": "2026-11-21T11:00:00.000Z",
+        "scheduledEndTs": "2026-11-21T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      },
+      {
+        "id": "cmxhw5skx00llacyc51k6lxul",
+        "status": "completed",
+        "scheduledStartTs": "2026-11-28T11:00:00.000Z",
+        "scheduledEndTs": "2026-11-28T13:00:00.000Z",
+        "participants": [
+          {
+            "studentId": "cmxhw5kcg00bpacyc1ngtit71"
+          },
+          {
+            "studentId": "cmxhw5kcq00bqacycsvfowssq"
+          }
+        ]
+      }
+    ],
+    "entries": [
+      {
+        "id": "cmxhw5s0t00cuacyczfz8bgcq",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s0m00csacycvv0hrp1z",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s2g00dhacyc471ej10w",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s2d00dfacycg04l13m8",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s3z00e4acycz9bev7n8",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s3x00e2acyccyefkng4",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s5e00eracycw77h35tl",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s5c00epacycwykjbj4p",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s6r00feacyc6crdviu4",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s6p00fcacyciozkav8o",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s8500g1acycv9ixcqzm",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s8300fzacycsqlvebi0",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s9u00goacyc82nm749z",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s9s00gmacyc8ehlct3s",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sbe00hbacycdze5b3vn",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sbb00h9acycli0081ri",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5scw00hyacycuah1mcdd",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sct00hwacycepv0patv",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sec00ilacyc24de6z91",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5se900ijacyczjmyb8t1",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sfw00j8acyc1xyqh0yq",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sft00j6acycndyrpdgs",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5shc00jvacyclxk8grbw",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sha00jtacyc5osqzegt",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sim00kiacycf3xgx6mr",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sij00kgacycsxbilkfe",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sk000l5acycp7ekk5e2",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sjy00l3acycxi1f4c6m",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sle00lsacycjpxl3h9v",
+        "studentId": "cmxhw5kcg00bpacyc1ngtit71",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5slc00lqacyc7f32fbp9",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s1800d2acyc5u3eivlk",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s1500d0acycdwedmcuu",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s2u00dpacycvb9f38kq",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s2o00dnacyc7fimgy3k",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s4900ecacycnuxcihzm",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s4600eaacycv4vnr94b",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s5o00ezacyct60p5bby",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s5l00exacycosdfinj6",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s7000fmacyc1wj0o0p9",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s6y00fkacyc1uel3de1",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5s8f00g9acyc03z57kkk",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5s8b00g7acychfo797k5",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sa400gwacycnwd0pxc1",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sa100guacyckcfloc2i",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sbn00hjacycfe604n0h",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sbk00hhacycrbpf6zif",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sd400i6acychw401u3g",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sd200i4acycvqkand0s",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sek00itacyc09zrc8ef",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sei00iracycghjg8hg3",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sg400jgacych2ql8kbr",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sg100jeacyc9ol8hk9z",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5shj00k3acyc74prar64",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5shh00k1acyctf09ms8g",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sis00kqacycjjihd475",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5siq00koacycqofch4k2",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5sk700ldacyc1j7dgk61",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sk500lbacycbenleh9y",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      },
+      {
+        "id": "cmxhw5slk00m0acycl5dl7k40",
+        "studentId": "cmxhw5kcq00bqacycsvfowssq",
+        "lessonDelta": -1,
+        "entryType": "attendance_deduction",
+        "lessonId": "cmxhw5sli00lyacycrqn99ln4",
+        "createdAtTs": "2026-12-10T18:29:29.302Z"
+      }
+    ],
+    "balances": [
+      {
+        "name": "A",
+        "purchased": 0,
+        "attended": 15,
+        "adjustments": 0,
+        "remaining": -15
+      },
+      {
+        "name": "B",
+        "purchased": 0,
+        "attended": 15,
+        "adjustments": 0,
+        "remaining": -15
+      }
+    ],
+    "pending": 0
+  },
+  "sourceCommit": "9cb267eeb62f73a9f8a54844c15cb2b1dcf7afbd",
+  "providerUsage": [
+    {
+      "id": "cmxhui3jo000qaccoencpwszb",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 35490,
+      "completionTokens": 2065,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhuhucf000caccon7qwfhax",
+      "executionId": "cmxhuhucd000aaccozsx0la7y",
+      "sessionId": "teaching-fd4823891cc882a4df2d010e68ce6b4f1cb1ed621c59bd01afefa5888c79345b",
+      "eventKey": "teaching-fd4823891cc882a4df2d010e68ce6b4f1cb1ed621c59bd01afefa5888c79345b:execution:cmxhuhucd000aaccozsx0la7y:event:15",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:43:05.075Z",
+      "createdAtTs": "2026-12-10T17:43:05.077Z"
+    },
+    {
+      "id": "cmxhuiurt00c6accofe07yysi",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 55879,
+      "completionTokens": 3164,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhuikgg0010accotqe5279l",
+      "executionId": "cmxhuikgf000yaccob4bhu50p",
+      "sessionId": "teaching-a7890493c5bfb51a65e4ddd797fe99d886488d51aac7a65d3a26535cd4ba3d83",
+      "eventKey": "teaching-a7890493c5bfb51a65e4ddd797fe99d886488d51aac7a65d3a26535cd4ba3d83:execution:cmxhuikgf000yaccob4bhu50p:event:22",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:43:40.360Z",
+      "createdAtTs": "2026-12-10T17:43:40.361Z"
+    },
+    {
+      "id": "cmxhuk76l00eqaccobtuqxrjt",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 164748,
+      "completionTokens": 5709,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhujqxd00ciaccov9n9q2ht",
+      "executionId": "cmxhujqxc00cgaccoo4twi3ki",
+      "sessionId": "teaching-5145a207a76848c4f3e01956ba3207fdad58bc1abc14c7f46f0aad86267aa834",
+      "eventKey": "teaching-5145a207a76848c4f3e01956ba3207fdad58bc1abc14c7f46f0aad86267aa834:execution:cmxhujqxc00cgaccoo4twi3ki:reported",
+      "outcome": "failed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:44:43.099Z",
+      "createdAtTs": "2026-12-10T17:44:43.101Z"
+    },
+    {
+      "id": "cmxhulbt500geaccow4wakloq",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 146510,
+      "completionTokens": 9412,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhuklzf00f6acco7d7qr0gj",
+      "executionId": "cmxhuklze00f4acco660z08o0",
+      "sessionId": "teaching-2c623f71193b7990a6ade234993031cda6e98dce71fd9c1fbc17ffa9c6f28eea",
+      "eventKey": "teaching-2c623f71193b7990a6ade234993031cda6e98dce71fd9c1fbc17ffa9c6f28eea:execution:cmxhuklze00f4acco660z08o0:event:40",
+      "outcome": "waiting_input",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:45:35.753Z",
+      "createdAtTs": "2026-12-10T17:45:35.754Z"
+    },
+    {
+      "id": "cmxhulyn800hkacco3droaq4n",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 21514,
+      "completionTokens": 2350,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhulrmk00goaccoipm4n0jp",
+      "executionId": "cmxhulrmj00gmacco70wd3i2w",
+      "sessionId": "teaching-fa6dac34b0cd03426724146f3763c1edc4c6edd47842372e161a3c1ad46f352b",
+      "eventKey": "teaching-fa6dac34b0cd03426724146f3763c1edc4c6edd47842372e161a3c1ad46f352b:execution:cmxhulrmj00gmacco70wd3i2w:event:29",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:46:05.347Z",
+      "createdAtTs": "2026-12-10T17:46:05.348Z"
+    },
+    {
+      "id": "cmxhumq7i00rgacco76sv5gvz",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 38467,
+      "completionTokens": 2923,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhumg1g00huaccoocvcti8q",
+      "executionId": "cmxhumg1f00hsacco49rdhyc6",
+      "sessionId": "teaching-8fe332e426fa923f978a316475e7e73137927b10f24bb8d337b6f4159773b232",
+      "eventKey": "teaching-8fe332e426fa923f978a316475e7e73137927b10f24bb8d337b6f4159773b232:execution:cmxhumg1f00hsacco49rdhyc6:event:43",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:46:41.069Z",
+      "createdAtTs": "2026-12-10T17:46:41.071Z"
+    },
+    {
+      "id": "cmxhuyb3e001uacxc05e34i8t",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 76069,
+      "completionTokens": 3110,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhuy0uo0006acxcce1eciwm",
+      "executionId": "cmxhuy0un0004acxcehq3mzch",
+      "sessionId": "teaching-d6009c11ff51c1c91fe565aef390ed9a058b897b1b76d462668ab6bf6c0b6896",
+      "eventKey": "teaching-d6009c11ff51c1c91fe565aef390ed9a058b897b1b76d462668ab6bf6c0b6896:execution:cmxhuy0un0004acxcehq3mzch:event:29",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:55:41.353Z",
+      "createdAtTs": "2026-12-10T17:55:41.354Z"
+    },
+    {
+      "id": "cmxhuyhgm002eacxci6phmekt",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 35706,
+      "completionTokens": 1414,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhuy8yl001cacxc736jf9bp",
+      "executionId": "cmxhuy8yk001aacxcxq4n55w3",
+      "sessionId": "teaching-2e4ce2c62ee91dc600bb571aaa73e0895bb53db35227218c4210292093adcbb1",
+      "eventKey": "teaching-2e4ce2c62ee91dc600bb571aaa73e0895bb53db35227218c4210292093adcbb1:execution:cmxhuy8yk001aacxcxq4n55w3:event:17",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:55:49.606Z",
+      "createdAtTs": "2026-12-10T17:55:49.607Z"
+    },
+    {
+      "id": "cmxhuzbts0040acxcca29sokj",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 22670,
+      "completionTokens": 2615,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhuz3xq002tacxcbyr98j7m",
+      "executionId": "cmxhuz3xp002racxcupn0l7u8",
+      "sessionId": "teaching-57cd7a072760cb7b3158cd14bd29a4fc8d684893ac881c02afc8c02e741230ee",
+      "eventKey": "teaching-57cd7a072760cb7b3158cd14bd29a4fc8d684893ac881c02afc8c02e741230ee:execution:cmxhuz3xp002racxcupn0l7u8:event:29",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:56:28.959Z",
+      "createdAtTs": "2026-12-10T17:56:28.960Z"
+    },
+    {
+      "id": "cmxhuzo7y00fcacxc3mcqzpcx",
+      "teacherId": "cmxhuz3vf002jacxce89vih1i",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 78009,
+      "completionTokens": 4797,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhuz3yw003aacxcxrzpe3o2",
+      "executionId": "cmxhuz3yv0038acxcm85jld3m",
+      "sessionId": "teaching-849fbc06085253f6821ae04e6309985da1c6c14b3dc1782e12e6d97564aff7d6",
+      "eventKey": "teaching-849fbc06085253f6821ae04e6309985da1c6c14b3dc1782e12e6d97564aff7d6:execution:cmxhuz3yv0038acxcm85jld3m:event:27",
+      "outcome": "waiting_input",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T17:56:45.021Z",
+      "createdAtTs": "2026-12-10T17:56:45.023Z"
+    },
+    {
+      "id": "cmxhvaeep009kac8gpf09novs",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 22335,
+      "completionTokens": 2283,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhva5se000cac8g2hgmx3y9",
+      "executionId": "cmxhva5sd000aac8gdx5xiqhl",
+      "sessionId": "teaching-8893fbc1c20620087311b7b3dab86a031bcc7fb1b90e352bb52e64f1513e99c4",
+      "eventKey": "teaching-8893fbc1c20620087311b7b3dab86a031bcc7fb1b90e352bb52e64f1513e99c4:execution:cmxhva5sd000aac8gdx5xiqhl:event:29",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:05:05.520Z",
+      "createdAtTs": "2026-12-10T18:05:05.522Z"
+    },
+    {
+      "id": "cmxhvao9w00kkac8gkd69e6pm",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 55977,
+      "completionTokens": 3278,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhva5tf000oac8g4p5wee1k",
+      "executionId": "cmxhva5te000mac8g667ofk4y",
+      "sessionId": "teaching-b9f6e5bd0c417128a5e6c2c0f57ec7bc08158dd3e241df687345ad316263abb9",
+      "eventKey": "teaching-b9f6e5bd0c417128a5e6c2c0f57ec7bc08158dd3e241df687345ad316263abb9:execution:cmxhva5te000mac8g667ofk4y:event:20",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:05:18.307Z",
+      "createdAtTs": "2026-12-10T18:05:18.309Z"
+    },
+    {
+      "id": "cmxhvd19p00m8ac8glkq4jn0w",
+      "teacherId": "cmxhvcock00kpac8g6extql0l",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 77617,
+      "completionTokens": 4996,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhvcohn00l2ac8gq7algt8x",
+      "executionId": "cmxhvcohm00l0ac8g5pwob6id",
+      "sessionId": "teaching-9014278c996722f09991eda3f037e19a7d60954d353448dc94cfd7caccf5a3d5",
+      "eventKey": "teaching-9014278c996722f09991eda3f037e19a7d60954d353448dc94cfd7caccf5a3d5:execution:cmxhvcohm00l0ac8g5pwob6id:event:27",
+      "outcome": "waiting_input",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:07:08.460Z",
+      "createdAtTs": "2026-12-10T18:07:08.461Z"
+    },
+    {
+      "id": "cmxhvd9mv00n4ac8gnsczf71o",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 55506,
+      "completionTokens": 3051,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhvcoth00leac8g6rpudrf0",
+      "executionId": "cmxhvcotg00lcac8gv81gzklo",
+      "sessionId": "teaching-b5e01b962f7deca63b6dbd3ba8ae57f6c250d67edbae0d0d4d533d62b667af23",
+      "eventKey": "teaching-b5e01b962f7deca63b6dbd3ba8ae57f6c250d67edbae0d0d4d533d62b667af23:execution:cmxhvcotg00lcac8gv81gzklo:event:22",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:07:19.302Z",
+      "createdAtTs": "2026-12-10T18:07:19.303Z"
+    },
+    {
+      "id": "cmxhvgpeb00oaac8g98fl03ak",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 55251,
+      "completionTokens": 2754,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhvggl000nkac8gtiaaayhq",
+      "executionId": "cmxhvggkz00niac8g7ztn5gx3",
+      "sessionId": "teaching-1f8c68f79a5c7bfe86015cb3c236529ce0a8a1e23ed0e7c4e9d34e8c834e9f92",
+      "eventKey": "teaching-1f8c68f79a5c7bfe86015cb3c236529ce0a8a1e23ed0e7c4e9d34e8c834e9f92:execution:cmxhvggkz00niac8g7ztn5gx3:event:22",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:09:59.698Z",
+      "createdAtTs": "2026-12-10T18:09:59.699Z"
+    },
+    {
+      "id": "cmxhvi4wy00p4ac8gcqltym5f",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 52683,
+      "completionTokens": 661,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhvhzoc00okac8gv5kuom5j",
+      "executionId": "cmxhvhzob00oiac8ggum217if",
+      "sessionId": "teaching-e81a2af2525784d07df7dd4b7d822099f64d91dbc2e973b20126209fb55d0381",
+      "eventKey": "teaching-e81a2af2525784d07df7dd4b7d822099f64d91dbc2e973b20126209fb55d0381:execution:cmxhvhzob00oiac8ggum217if:event:20",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:11:06.465Z",
+      "createdAtTs": "2026-12-10T18:11:06.466Z"
+    },
+    {
+      "id": "cmxhviylg00qaac8gc0h8q0b3",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 79380,
+      "completionTokens": 5593,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhvih9200peac8gbz39dvlh",
+      "executionId": "cmxhvih9100pcac8g2n4bobgs",
+      "sessionId": "teaching-44f069ce61f35c43bf7aa94d4bb6bf6f008042a004481c48e38fd7fc6ba6de6f",
+      "eventKey": "teaching-44f069ce61f35c43bf7aa94d4bb6bf6f008042a004481c48e38fd7fc6ba6de6f:execution:cmxhvih9100pcac8g2n4bobgs:event:27",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:11:44.931Z",
+      "createdAtTs": "2026-12-10T18:11:44.932Z"
+    },
+    {
+      "id": "cmxhvj2zo00rgac8gopnw6lzc",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 52242,
+      "completionTokens": 290,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhvizit00qkac8gpg5ty3sg",
+      "executionId": "cmxhvizis00qiac8g6l159xak",
+      "sessionId": "teaching-912e3667f2d6bb1d7ab0b2c4db29786fc58f942fc2044db3b2238a7d6b35a10b",
+      "eventKey": "teaching-912e3667f2d6bb1d7ab0b2c4db29786fc58f942fc2044db3b2238a7d6b35a10b:execution:cmxhvizis00qiac8g6l159xak:event:24",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:11:50.627Z",
+      "createdAtTs": "2026-12-10T18:11:50.629Z"
+    },
+    {
+      "id": "cmxhvziq100bfacycxpgzo9cr",
+      "teacherId": "cmxhvz41g0003acycx5w66btj",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 97703,
+      "completionTokens": 5522,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhvz45m000eacychy3fs474",
+      "executionId": "cmxhvz45l000cacycvkpwhfaq",
+      "sessionId": "teaching-b70d50594b8787aa4c134046b341d4975789956e965e40c57451c29b0d9fb28b",
+      "eventKey": "teaching-b70d50594b8787aa4c134046b341d4975789956e965e40c57451c29b0d9fb28b:execution:cmxhvz45l000cacycvkpwhfaq:event:34",
+      "outcome": "waiting_input",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:24:37.512Z",
+      "createdAtTs": "2026-12-10T18:24:37.513Z"
+    },
+    {
+      "id": "cmxhw5tw100meacyc39oba37w",
+      "teacherId": "cmxhw5k9500bkacyc1huhvm7k",
+      "providerConfigId": null,
+      "providerName": "deepseek",
+      "model": "deepseek-flash",
+      "promptTokens": 56023,
+      "completionTokens": 2916,
+      "estimatedCostUsd": null,
+      "conversationId": null,
+      "taskId": "cmxhw5kdm00bvacycy7sih8w1",
+      "executionId": "cmxhw5kdl00btacycjcf84v8h",
+      "sessionId": "teaching-815ca6382c269464e01472450c8aca81ab615e061ba7d93f35eaa2821e0987a1",
+      "eventKey": "teaching-815ca6382c269464e01472450c8aca81ab615e061ba7d93f35eaa2821e0987a1:execution:cmxhw5kdl00btacycjcf84v8h:event:22",
+      "outcome": "completed",
+      "usageStatus": "reported",
+      "synthetic": false,
+      "requestAt": "2026-12-10T18:29:31.919Z",
+      "createdAtTs": "2026-12-10T18:29:31.921Z"
+    }
+  ],
+  "reservations": [
+    {
+      "id": "8baf2e2e-77e3-486b-ae7c-5f9e6c173bf4:1",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 18255,
+      "heldCostMicroCny": 43494,
+      "promptTokens": 17091,
+      "completionTokens": 1164,
+      "taskId": "cmxhuhucf000caccon7qwfhax",
+      "executionId": "cmxhuhucd000aaccozsx0la7y",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:42:55.103Z",
+      "settledAtTs": "2026-12-10T17:43:00.817Z"
+    },
+    {
+      "id": "8baf2e2e-77e3-486b-ae7c-5f9e6c173bf4:2",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 19300,
+      "heldCostMicroCny": 44006,
+      "promptTokens": 18399,
+      "completionTokens": 901,
+      "taskId": "cmxhuhucf000caccon7qwfhax",
+      "executionId": "cmxhuhucd000aaccozsx0la7y",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:43:00.880Z",
+      "settledAtTs": "2026-12-10T17:43:05.033Z"
+    },
+    {
+      "id": "86588962-f331-473c-b845-fec8ece31d15:1",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17871,
+      "heldCostMicroCny": 40356,
+      "promptTokens": 17102,
+      "completionTokens": 769,
+      "taskId": "cmxhuikgg0010accotqe5279l",
+      "executionId": "cmxhuikgf000yaccob4bhu50p",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:43:28.426Z",
+      "settledAtTs": "2026-12-10T17:43:32.950Z"
+    },
+    {
+      "id": "86588962-f331-473c-b845-fec8ece31d15:2",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20140,
+      "heldCostMicroCny": 52856,
+      "promptTokens": 18044,
+      "completionTokens": 2096,
+      "taskId": "cmxhuikgg0010accotqe5279l",
+      "executionId": "cmxhuikgf000yaccob4bhu50p",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:43:33.023Z",
+      "settledAtTs": "2026-12-10T17:43:37.735Z"
+    },
+    {
+      "id": "86588962-f331-473c-b845-fec8ece31d15:3",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 21032,
+      "heldCostMicroCny": 43858,
+      "promptTokens": 20733,
+      "completionTokens": 299,
+      "taskId": "cmxhuikgg0010accotqe5279l",
+      "executionId": "cmxhuikgf000yaccob4bhu50p",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:43:38.899Z",
+      "settledAtTs": "2026-12-10T17:43:40.327Z"
+    },
+    {
+      "id": "413e96a5-3b94-4cc2-b93d-a9e1d51b9f15:1",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17391,
+      "heldCostMicroCny": 36516,
+      "promptTokens": 17102,
+      "completionTokens": 289,
+      "taskId": "cmxhujqxd00ciaccov9n9q2ht",
+      "executionId": "cmxhujqxc00cgaccoo4twi3ki",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:44:23.373Z",
+      "settledAtTs": "2026-12-10T17:44:24.711Z"
+    },
+    {
+      "id": "413e96a5-3b94-4cc2-b93d-a9e1d51b9f15:2",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 19467,
+      "heldCostMicroCny": 50352,
+      "promptTokens": 17564,
+      "completionTokens": 1903,
+      "taskId": "cmxhujqxd00ciaccov9n9q2ht",
+      "executionId": "cmxhujqxc00cgaccoo4twi3ki",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:44:24.782Z",
+      "settledAtTs": "2026-12-10T17:44:29.084Z"
+    },
+    {
+      "id": "413e96a5-3b94-4cc2-b93d-a9e1d51b9f15:3",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 21229,
+      "heldCostMicroCny": 52856,
+      "promptTokens": 19496,
+      "completionTokens": 1733,
+      "taskId": "cmxhujqxd00ciaccov9n9q2ht",
+      "executionId": "cmxhujqxc00cgaccoo4twi3ki",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:44:29.139Z",
+      "settledAtTs": "2026-12-10T17:44:33.656Z"
+    },
+    {
+      "id": "413e96a5-3b94-4cc2-b93d-a9e1d51b9f15:4",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 21536,
+      "heldCostMicroCny": 44740,
+      "promptTokens": 21258,
+      "completionTokens": 278,
+      "taskId": "cmxhujqxd00ciaccov9n9q2ht",
+      "executionId": "cmxhujqxc00cgaccoo4twi3ki",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:44:33.722Z",
+      "settledAtTs": "2026-12-10T17:44:34.836Z"
+    },
+    {
+      "id": "413e96a5-3b94-4cc2-b93d-a9e1d51b9f15:5",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 21841,
+      "heldCostMicroCny": 45338,
+      "promptTokens": 21565,
+      "completionTokens": 276,
+      "taskId": "cmxhujqxd00ciaccov9n9q2ht",
+      "executionId": "cmxhujqxc00cgaccoo4twi3ki",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:44:34.899Z",
+      "settledAtTs": "2026-12-10T17:44:36.489Z"
+    },
+    {
+      "id": "413e96a5-3b94-4cc2-b93d-a9e1d51b9f15:6",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 22533,
+      "heldCostMicroCny": 47832,
+      "promptTokens": 22072,
+      "completionTokens": 461,
+      "taskId": "cmxhujqxd00ciaccov9n9q2ht",
+      "executionId": "cmxhujqxc00cgaccoo4twi3ki",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:44:36.569Z",
+      "settledAtTs": "2026-12-10T17:44:38.523Z"
+    },
+    {
+      "id": "413e96a5-3b94-4cc2-b93d-a9e1d51b9f15:7",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 22953,
+      "heldCostMicroCny": 48252,
+      "promptTokens": 22562,
+      "completionTokens": 391,
+      "taskId": "cmxhujqxd00ciaccov9n9q2ht",
+      "executionId": "cmxhujqxc00cgaccoo4twi3ki",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:44:38.573Z",
+      "settledAtTs": "2026-12-10T17:44:40.780Z"
+    },
+    {
+      "id": "413e96a5-3b94-4cc2-b93d-a9e1d51b9f15:8",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 23507,
+      "heldCostMicroCny": 49282,
+      "promptTokens": 23129,
+      "completionTokens": 378,
+      "taskId": "cmxhujqxd00ciaccov9n9q2ht",
+      "executionId": "cmxhujqxc00cgaccoo4twi3ki",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:44:40.952Z",
+      "settledAtTs": "2026-12-10T17:44:42.835Z"
+    },
+    {
+      "id": "1782e3d3-0a63-4347-b5c4-83b621f3e08f:1",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17634,
+      "heldCostMicroCny": 38520,
+      "promptTokens": 17092,
+      "completionTokens": 542,
+      "taskId": "cmxhuklzf00f6acco7d7qr0gj",
+      "executionId": "cmxhuklze00f4acco660z08o0",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:45:03.669Z",
+      "settledAtTs": "2026-12-10T17:45:06.009Z"
+    },
+    {
+      "id": "1782e3d3-0a63-4347-b5c4-83b621f3e08f:2",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 19965,
+      "heldCostMicroCny": 53022,
+      "promptTokens": 17783,
+      "completionTokens": 2182,
+      "taskId": "cmxhuklzf00f6acco7d7qr0gj",
+      "executionId": "cmxhuklze00f4acco660z08o0",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:45:06.064Z",
+      "settledAtTs": "2026-12-10T17:45:11.297Z"
+    },
+    {
+      "id": "1782e3d3-0a63-4347-b5c4-83b621f3e08f:3",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20501,
+      "heldCostMicroCny": 44044,
+      "promptTokens": 19994,
+      "completionTokens": 507,
+      "taskId": "cmxhuklzf00f6acco7d7qr0gj",
+      "executionId": "cmxhuklze00f4acco660z08o0",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:45:11.360Z",
+      "settledAtTs": "2026-12-10T17:45:13.578Z"
+    },
+    {
+      "id": "1782e3d3-0a63-4347-b5c4-83b621f3e08f:4",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 21077,
+      "heldCostMicroCny": 45436,
+      "promptTokens": 20530,
+      "completionTokens": 547,
+      "taskId": "cmxhuklzf00f6acco7d7qr0gj",
+      "executionId": "cmxhuklze00f4acco660z08o0",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:45:13.630Z",
+      "settledAtTs": "2026-12-10T17:45:16.150Z"
+    },
+    {
+      "id": "1782e3d3-0a63-4347-b5c4-83b621f3e08f:5",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 23568,
+      "heldCostMicroCny": 61794,
+      "promptTokens": 21125,
+      "completionTokens": 2443,
+      "taskId": "cmxhuklzf00f6acco7d7qr0gj",
+      "executionId": "cmxhuklze00f4acco660z08o0",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:45:16.209Z",
+      "settledAtTs": "2026-12-10T17:45:23.755Z"
+    },
+    {
+      "id": "1782e3d3-0a63-4347-b5c4-83b621f3e08f:6",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 26322,
+      "heldCostMicroCny": 68880,
+      "promptTokens": 23616,
+      "completionTokens": 2706,
+      "taskId": "cmxhuklzf00f6acco7d7qr0gj",
+      "executionId": "cmxhuklze00f4acco660z08o0",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:45:23.814Z",
+      "settledAtTs": "2026-12-10T17:45:32.683Z"
+    },
+    {
+      "id": "1782e3d3-0a63-4347-b5c4-83b621f3e08f:7",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 26855,
+      "heldCostMicroCny": 56620,
+      "promptTokens": 26370,
+      "completionTokens": 485,
+      "taskId": "cmxhuklzf00f6acco7d7qr0gj",
+      "executionId": "cmxhuklze00f4acco660z08o0",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:45:32.743Z",
+      "settledAtTs": "2026-12-10T17:45:35.713Z"
+    },
+    {
+      "id": "3ba154ef-8a76-4031-8e92-ce0bb9d3bd0c:1",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 6746,
+      "heldCostMicroCny": 17284,
+      "promptTokens": 6114,
+      "completionTokens": 632,
+      "taskId": "cmxhulrmk00goaccoipm4n0jp",
+      "executionId": "cmxhulrmj00gmacco70wd3i2w",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:45:57.711Z",
+      "settledAtTs": "2026-12-10T17:46:00.441Z"
+    },
+    {
+      "id": "3ba154ef-8a76-4031-8e92-ce0bb9d3bd0c:2",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 8428,
+      "heldCostMicroCny": 25880,
+      "promptTokens": 6924,
+      "completionTokens": 1504,
+      "taskId": "cmxhulrmk00goaccoipm4n0jp",
+      "executionId": "cmxhulrmj00gmacco70wd3i2w",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:46:00.510Z",
+      "settledAtTs": "2026-12-10T17:46:03.838Z"
+    },
+    {
+      "id": "3ba154ef-8a76-4031-8e92-ce0bb9d3bd0c:3",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 8690,
+      "heldCostMicroCny": 18664,
+      "promptTokens": 8476,
+      "completionTokens": 214,
+      "taskId": "cmxhulrmk00goaccoipm4n0jp",
+      "executionId": "cmxhulrmj00gmacco70wd3i2w",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:46:03.887Z",
+      "settledAtTs": "2026-12-10T17:46:05.311Z"
+    },
+    {
+      "id": "be8fdda7-d32c-45c4-ba92-e1c5a863d5c7:1",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 6807,
+      "heldCostMicroCny": 17706,
+      "promptTokens": 6125,
+      "completionTokens": 682,
+      "taskId": "cmxhumg1g00huaccoocvcti8q",
+      "executionId": "cmxhumg1f00hsacco49rdhyc6",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:46:29.283Z",
+      "settledAtTs": "2026-12-10T17:46:32.352Z"
+    },
+    {
+      "id": "be8fdda7-d32c-45c4-ba92-e1c5a863d5c7:2",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 7098,
+      "heldCostMicroCny": 14802,
+      "promptTokens": 6997,
+      "completionTokens": 101,
+      "taskId": "cmxhumg1g00huaccoocvcti8q",
+      "executionId": "cmxhumg1f00hsacco49rdhyc6",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:46:32.442Z",
+      "settledAtTs": "2026-12-10T17:46:33.344Z"
+    },
+    {
+      "id": "be8fdda7-d32c-45c4-ba92-e1c5a863d5c7:3",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 7830,
+      "heldCostMicroCny": 17748,
+      "promptTokens": 7482,
+      "completionTokens": 348,
+      "taskId": "cmxhumg1g00huaccoocvcti8q",
+      "executionId": "cmxhumg1f00hsacco49rdhyc6",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:46:33.421Z",
+      "settledAtTs": "2026-12-10T17:46:34.813Z"
+    },
+    {
+      "id": "be8fdda7-d32c-45c4-ba92-e1c5a863d5c7:4",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 9482,
+      "heldCostMicroCny": 28660,
+      "promptTokens": 7866,
+      "completionTokens": 1616,
+      "taskId": "cmxhumg1g00huaccoocvcti8q",
+      "executionId": "cmxhumg1f00hsacco49rdhyc6",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:46:34.882Z",
+      "settledAtTs": "2026-12-10T17:46:38.960Z"
+    },
+    {
+      "id": "be8fdda7-d32c-45c4-ba92-e1c5a863d5c7:5",
+      "teacherId": "cmxhuklw600evacco1vkjxkrl",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 1,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 10173,
+      "heldCostMicroCny": 21402,
+      "promptTokens": 9997,
+      "completionTokens": 176,
+      "taskId": "cmxhumg1g00huaccoocvcti8q",
+      "executionId": "cmxhumg1f00hsacco49rdhyc6",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:46:39.779Z",
+      "settledAtTs": "2026-12-10T17:46:41.017Z"
+    },
+    {
+      "id": "8c0d81bd-896e-43a9-bb72-d1aad7f4eb8e:1",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17992,
+      "heldCostMicroCny": 40754,
+      "promptTokens": 17197,
+      "completionTokens": 795,
+      "taskId": "cmxhuy0uo0006acxcce1eciwm",
+      "executionId": "cmxhuy0un0004acxcehq3mzch",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:55:29.692Z",
+      "settledAtTs": "2026-12-10T17:55:33.165Z"
+    },
+    {
+      "id": "8c0d81bd-896e-43a9-bb72-d1aad7f4eb8e:2",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20004,
+      "heldCostMicroCny": 51042,
+      "promptTokens": 18165,
+      "completionTokens": 1839,
+      "taskId": "cmxhuy0uo0006acxcce1eciwm",
+      "executionId": "cmxhuy0un0004acxcehq3mzch",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:55:33.257Z",
+      "settledAtTs": "2026-12-10T17:55:37.246Z"
+    },
+    {
+      "id": "8c0d81bd-896e-43a9-bb72-d1aad7f4eb8e:3",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20468,
+      "heldCostMicroCny": 42682,
+      "promptTokens": 20177,
+      "completionTokens": 291,
+      "taskId": "cmxhuy0uo0006acxcce1eciwm",
+      "executionId": "cmxhuy0un0004acxcehq3mzch",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:55:37.471Z",
+      "settledAtTs": "2026-12-10T17:55:39.828Z"
+    },
+    {
+      "id": "8c0d81bd-896e-43a9-bb72-d1aad7f4eb8e:4",
+      "teacherId": "cmxhuhu870001accowes68z30",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20715,
+      "heldCostMicroCny": 42540,
+      "promptTokens": 20530,
+      "completionTokens": 185,
+      "taskId": "cmxhuy0uo0006acxcce1eciwm",
+      "executionId": "cmxhuy0un0004acxcehq3mzch",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:55:39.954Z",
+      "settledAtTs": "2026-12-10T17:55:41.316Z"
+    },
+    {
+      "id": "31dc67e8-2081-439c-b1d2-943766488756:1",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 18340,
+      "heldCostMicroCny": 43598,
+      "promptTokens": 17187,
+      "completionTokens": 1153,
+      "taskId": "cmxhuy8yl001cacxc736jf9bp",
+      "executionId": "cmxhuy8yk001aacxcxq4n55w3",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:55:42.954Z",
+      "settledAtTs": "2026-12-10T17:55:48.004Z"
+    },
+    {
+      "id": "31dc67e8-2081-439c-b1d2-943766488756:2",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 18780,
+      "heldCostMicroCny": 39126,
+      "promptTokens": 18519,
+      "completionTokens": 261,
+      "taskId": "cmxhuy8yl001cacxc736jf9bp",
+      "executionId": "cmxhuy8yk001aacxcxq4n55w3",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:55:48.077Z",
+      "settledAtTs": "2026-12-10T17:55:49.572Z"
+    },
+    {
+      "id": "223bccec-7cbb-442d-be64-258147843a03:1",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 7271,
+      "heldCostMicroCny": 20914,
+      "promptTokens": 6209,
+      "completionTokens": 1062,
+      "taskId": "cmxhuz3xq002tacxcbyr98j7m",
+      "executionId": "cmxhuz3xp002racxcupn0l7u8",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:56:20.327Z",
+      "settledAtTs": "2026-12-10T17:56:24.259Z"
+    },
+    {
+      "id": "223bccec-7cbb-442d-be64-258147843a03:2",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 8963,
+      "heldCostMicroCny": 27004,
+      "promptTokens": 7450,
+      "completionTokens": 1513,
+      "taskId": "cmxhuz3xq002tacxcbyr98j7m",
+      "executionId": "cmxhuz3xp002racxcupn0l7u8",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:56:24.344Z",
+      "settledAtTs": "2026-12-10T17:56:28.114Z"
+    },
+    {
+      "id": "223bccec-7cbb-442d-be64-258147843a03:3",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 9051,
+      "heldCostMicroCny": 18342,
+      "promptTokens": 9011,
+      "completionTokens": 40,
+      "taskId": "cmxhuz3xq002tacxcbyr98j7m",
+      "executionId": "cmxhuz3xp002racxcupn0l7u8",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:56:28.169Z",
+      "settledAtTs": "2026-12-10T17:56:28.934Z"
+    },
+    {
+      "id": "f7ac5799-5f9b-482e-9e2e-5716f70d46fb:1",
+      "teacherId": "cmxhuz3vf002jacxce89vih1i",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17883,
+      "heldCostMicroCny": 39882,
+      "promptTokens": 17197,
+      "completionTokens": 686,
+      "taskId": "cmxhuz3yw003aacxcxrzpe3o2",
+      "executionId": "cmxhuz3yv0038acxcm85jld3m",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:56:30.588Z",
+      "settledAtTs": "2026-12-10T17:56:33.201Z"
+    },
+    {
+      "id": "f7ac5799-5f9b-482e-9e2e-5716f70d46fb:2",
+      "teacherId": "cmxhuz3vf002jacxce89vih1i",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20095,
+      "heldCostMicroCny": 52400,
+      "promptTokens": 18060,
+      "completionTokens": 2035,
+      "taskId": "cmxhuz3yw003aacxcxrzpe3o2",
+      "executionId": "cmxhuz3yv0038acxcm85jld3m",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:56:33.283Z",
+      "settledAtTs": "2026-12-10T17:56:37.925Z"
+    },
+    {
+      "id": "f7ac5799-5f9b-482e-9e2e-5716f70d46fb:3",
+      "teacherId": "cmxhuz3vf002jacxce89vih1i",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 22004,
+      "heldCostMicroCny": 55252,
+      "promptTokens": 20130,
+      "completionTokens": 1874,
+      "taskId": "cmxhuz3yw003aacxcxrzpe3o2",
+      "executionId": "cmxhuz3yv0038acxcm85jld3m",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:56:37.992Z",
+      "settledAtTs": "2026-12-10T17:56:42.645Z"
+    },
+    {
+      "id": "f7ac5799-5f9b-482e-9e2e-5716f70d46fb:4",
+      "teacherId": "cmxhuz3vf002jacxce89vih1i",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 2,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 22824,
+      "heldCostMicroCny": 46860,
+      "promptTokens": 22622,
+      "completionTokens": 202,
+      "taskId": "cmxhuz3yw003aacxcxrzpe3o2",
+      "executionId": "cmxhuz3yv0038acxcm85jld3m",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T17:56:43.689Z",
+      "settledAtTs": "2026-12-10T17:56:44.974Z"
+    },
+    {
+      "id": "3d541864-8e5d-44d2-b6e6-49bd124845a6:1",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 6870,
+      "heldCostMicroCny": 17640,
+      "promptTokens": 6220,
+      "completionTokens": 650,
+      "taskId": "cmxhva5se000cac8g2hgmx3y9",
+      "executionId": "cmxhva5sd000aac8gdx5xiqhl",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:04:56.131Z",
+      "settledAtTs": "2026-12-10T18:04:58.903Z"
+    },
+    {
+      "id": "3d541864-8e5d-44d2-b6e6-49bd124845a6:2",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 8534,
+      "heldCostMicroCny": 25978,
+      "promptTokens": 7049,
+      "completionTokens": 1485,
+      "taskId": "cmxhva5se000cac8g2hgmx3y9",
+      "executionId": "cmxhva5sd000aac8gdx5xiqhl",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:04:58.997Z",
+      "settledAtTs": "2026-12-10T18:05:02.295Z"
+    },
+    {
+      "id": "3d541864-8e5d-44d2-b6e6-49bd124845a6:3",
+      "teacherId": "cmxhuy8us0011acxc4jl76vvt",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 9214,
+      "heldCostMicroCny": 19316,
+      "promptTokens": 9066,
+      "completionTokens": 148,
+      "taskId": "cmxhva5se000cac8g2hgmx3y9",
+      "executionId": "cmxhva5sd000aac8gdx5xiqhl",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:05:03.145Z",
+      "settledAtTs": "2026-12-10T18:05:05.491Z"
+    },
+    {
+      "id": "450e53af-9ee5-4ac8-9bed-f7a6ecc42242:1",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17896,
+      "heldCostMicroCny": 39986,
+      "promptTokens": 17197,
+      "completionTokens": 699,
+      "taskId": "cmxhva5tf000oac8g4p5wee1k",
+      "executionId": "cmxhva5te000mac8g667ofk4y",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:05:07.122Z",
+      "settledAtTs": "2026-12-10T18:05:09.991Z"
+    },
+    {
+      "id": "450e53af-9ee5-4ac8-9bed-f7a6ecc42242:2",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20109,
+      "heldCostMicroCny": 52602,
+      "promptTokens": 18045,
+      "completionTokens": 2064,
+      "taskId": "cmxhva5tf000oac8g4p5wee1k",
+      "executionId": "cmxhva5te000mac8g667ofk4y",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:05:10.038Z",
+      "settledAtTs": "2026-12-10T18:05:14.680Z"
+    },
+    {
+      "id": "450e53af-9ee5-4ac8-9bed-f7a6ecc42242:3",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 21250,
+      "heldCostMicroCny": 45590,
+      "promptTokens": 20735,
+      "completionTokens": 515,
+      "taskId": "cmxhva5tf000oac8g4p5wee1k",
+      "executionId": "cmxhva5te000mac8g667ofk4y",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:05:15.712Z",
+      "settledAtTs": "2026-12-10T18:05:18.276Z"
+    },
+    {
+      "id": "c754422c-b9f1-467d-ad50-11a448596c47:1",
+      "teacherId": "cmxhvcock00kpac8g6extql0l",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17827,
+      "heldCostMicroCny": 39494,
+      "promptTokens": 17187,
+      "completionTokens": 640,
+      "taskId": "cmxhvcohn00l2ac8gq7algt8x",
+      "executionId": "cmxhvcohm00l0ac8g5pwob6id",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:06:53.467Z",
+      "settledAtTs": "2026-12-10T18:06:56.635Z"
+    },
+    {
+      "id": "c754422c-b9f1-467d-ad50-11a448596c47:2",
+      "teacherId": "cmxhvcock00kpac8g6extql0l",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20149,
+      "heldCostMicroCny": 53162,
+      "promptTokens": 18005,
+      "completionTokens": 2144,
+      "taskId": "cmxhvcohn00l2ac8gq7algt8x",
+      "executionId": "cmxhvcohm00l0ac8g5pwob6id",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:06:56.707Z",
+      "settledAtTs": "2026-12-10T18:07:02.034Z"
+    },
+    {
+      "id": "c754422c-b9f1-467d-ad50-11a448596c47:3",
+      "teacherId": "cmxhvcock00kpac8g6extql0l",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 22193,
+      "heldCostMicroCny": 56440,
+      "promptTokens": 20184,
+      "completionTokens": 2009,
+      "taskId": "cmxhvcohn00l2ac8gq7algt8x",
+      "executionId": "cmxhvcohm00l0ac8g5pwob6id",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:07:02.100Z",
+      "settledAtTs": "2026-12-10T18:07:06.637Z"
+    },
+    {
+      "id": "c754422c-b9f1-467d-ad50-11a448596c47:4",
+      "teacherId": "cmxhvcock00kpac8g6extql0l",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 22444,
+      "heldCostMicroCny": 46106,
+      "promptTokens": 22241,
+      "completionTokens": 203,
+      "taskId": "cmxhvcohn00l2ac8gq7algt8x",
+      "executionId": "cmxhvcohm00l0ac8g5pwob6id",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:07:06.702Z",
+      "settledAtTs": "2026-12-10T18:07:08.422Z"
+    },
+    {
+      "id": "784b23ad-6f4a-4b4c-9a9a-5ac0f67f044c:1",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17921,
+      "heldCostMicroCny": 40186,
+      "promptTokens": 17197,
+      "completionTokens": 724,
+      "taskId": "cmxhvcoth00leac8g6rpudrf0",
+      "executionId": "cmxhvcotg00lcac8gv81gzklo",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:07:10.058Z",
+      "settledAtTs": "2026-12-10T18:07:12.742Z"
+    },
+    {
+      "id": "784b23ad-6f4a-4b4c-9a9a-5ac0f67f044c:2",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20038,
+      "heldCostMicroCny": 51710,
+      "promptTokens": 18099,
+      "completionTokens": 1939,
+      "taskId": "cmxhvcoth00leac8g6rpudrf0",
+      "executionId": "cmxhvcotg00lcac8gv81gzklo",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:07:12.823Z",
+      "settledAtTs": "2026-12-10T18:07:17.074Z"
+    },
+    {
+      "id": "784b23ad-6f4a-4b4c-9a9a-5ac0f67f044c:3",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20598,
+      "heldCostMicroCny": 43524,
+      "promptTokens": 20210,
+      "completionTokens": 388,
+      "taskId": "cmxhvcoth00leac8g6rpudrf0",
+      "executionId": "cmxhvcotg00lcac8gv81gzklo",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:07:17.242Z",
+      "settledAtTs": "2026-12-10T18:07:19.262Z"
+    },
+    {
+      "id": "f9871540-3052-4dd2-b0f8-7d5b5a130d16:1",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17846,
+      "heldCostMicroCny": 39646,
+      "promptTokens": 17187,
+      "completionTokens": 659,
+      "taskId": "cmxhvggl000nkac8gtiaaayhq",
+      "executionId": "cmxhvggkz00niac8g7ztn5gx3",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:09:49.758Z",
+      "settledAtTs": "2026-12-10T18:09:53.361Z"
+    },
+    {
+      "id": "f9871540-3052-4dd2-b0f8-7d5b5a130d16:2",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 19992,
+      "heldCostMicroCny": 51792,
+      "promptTokens": 18024,
+      "completionTokens": 1968,
+      "taskId": "cmxhvggl000nkac8gtiaaayhq",
+      "executionId": "cmxhvggkz00niac8g7ztn5gx3",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:09:53.440Z",
+      "settledAtTs": "2026-12-10T18:09:58.422Z"
+    },
+    {
+      "id": "f9871540-3052-4dd2-b0f8-7d5b5a130d16:3",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20167,
+      "heldCostMicroCny": 41096,
+      "promptTokens": 20040,
+      "completionTokens": 127,
+      "taskId": "cmxhvggl000nkac8gtiaaayhq",
+      "executionId": "cmxhvggkz00niac8g7ztn5gx3",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:09:58.502Z",
+      "settledAtTs": "2026-12-10T18:09:59.659Z"
+    },
+    {
+      "id": "42f6f2ba-7c71-4367-b12e-fbbd38c7e33a:1",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17295,
+      "heldCostMicroCny": 35460,
+      "promptTokens": 17150,
+      "completionTokens": 145,
+      "taskId": "cmxhvhzoc00okac8gv5kuom5j",
+      "executionId": "cmxhvhzob00oiac8ggum217if",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:01.249Z",
+      "settledAtTs": "2026-12-10T18:11:01.978Z"
+    },
+    {
+      "id": "42f6f2ba-7c71-4367-b12e-fbbd38c7e33a:2",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17879,
+      "heldCostMicroCny": 37204,
+      "promptTokens": 17638,
+      "completionTokens": 241,
+      "taskId": "cmxhvhzoc00okac8gv5kuom5j",
+      "executionId": "cmxhvhzob00oiac8ggum217if",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:02.040Z",
+      "settledAtTs": "2026-12-10T18:11:03.801Z"
+    },
+    {
+      "id": "42f6f2ba-7c71-4367-b12e-fbbd38c7e33a:3",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 18170,
+      "heldCostMicroCny": 37990,
+      "promptTokens": 17895,
+      "completionTokens": 275,
+      "taskId": "cmxhvhzoc00okac8gv5kuom5j",
+      "executionId": "cmxhvhzob00oiac8ggum217if",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:03.857Z",
+      "settledAtTs": "2026-12-10T18:11:06.425Z"
+    },
+    {
+      "id": "6709fa71-4279-4dd0-a080-13eb8c6cbebd:1",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17361,
+      "heldCostMicroCny": 35970,
+      "promptTokens": 17153,
+      "completionTokens": 208,
+      "taskId": "cmxhvih9200peac8gbz39dvlh",
+      "executionId": "cmxhvih9100pcac8g2n4bobgs",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:23.991Z",
+      "settledAtTs": "2026-12-10T18:11:24.996Z"
+    },
+    {
+      "id": "6709fa71-4279-4dd0-a080-13eb8c6cbebd:2",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 19645,
+      "heldCostMicroCny": 46340,
+      "promptTokens": 18470,
+      "completionTokens": 1175,
+      "taskId": "cmxhvih9200peac8gbz39dvlh",
+      "executionId": "cmxhvih9100pcac8g2n4bobgs",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:25.093Z",
+      "settledAtTs": "2026-12-10T18:11:30.570Z"
+    },
+    {
+      "id": "6709fa71-4279-4dd0-a080-13eb8c6cbebd:3",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 23863,
+      "heldCostMicroCny": 72140,
+      "promptTokens": 19794,
+      "completionTokens": 4069,
+      "taskId": "cmxhvih9200peac8gbz39dvlh",
+      "executionId": "cmxhvih9100pcac8g2n4bobgs",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:30.640Z",
+      "settledAtTs": "2026-12-10T18:11:43.816Z"
+    },
+    {
+      "id": "6709fa71-4279-4dd0-a080-13eb8c6cbebd:4",
+      "teacherId": "cmxhvggh500n9ac8g7a1h3b26",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 24104,
+      "heldCostMicroCny": 49054,
+      "promptTokens": 23963,
+      "completionTokens": 141,
+      "taskId": "cmxhvih9200peac8gbz39dvlh",
+      "executionId": "cmxhvih9100pcac8g2n4bobgs",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:43.895Z",
+      "settledAtTs": "2026-12-10T18:11:44.903Z"
+    },
+    {
+      "id": "019a35eb-097d-4b38-8386-aabb032b6aab:1",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17288,
+      "heldCostMicroCny": 35404,
+      "promptTokens": 17150,
+      "completionTokens": 138,
+      "taskId": "cmxhvizit00qkac8gpg5ty3sg",
+      "executionId": "cmxhvizis00qiac8g6l159xak",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:47.657Z",
+      "settledAtTs": "2026-12-10T18:11:48.525Z"
+    },
+    {
+      "id": "019a35eb-097d-4b38-8386-aabb032b6aab:2",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17564,
+      "heldCostMicroCny": 35716,
+      "promptTokens": 17466,
+      "completionTokens": 98,
+      "taskId": "cmxhvizit00qkac8gpg5ty3sg",
+      "executionId": "cmxhvizis00qiac8g6l159xak",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:48.602Z",
+      "settledAtTs": "2026-12-10T18:11:49.222Z"
+    },
+    {
+      "id": "019a35eb-097d-4b38-8386-aabb032b6aab:3",
+      "teacherId": "cmxhva5op0001ac8ggi4edvv7",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 3,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17680,
+      "heldCostMicroCny": 35684,
+      "promptTokens": 17626,
+      "completionTokens": 54,
+      "taskId": "cmxhvizit00qkac8gpg5ty3sg",
+      "executionId": "cmxhvizis00qiac8g6l159xak",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:11:49.342Z",
+      "settledAtTs": "2026-12-10T18:11:50.579Z"
+    },
+    {
+      "id": "deb8c10d-b491-41ec-a575-93fe88afb45c:1",
+      "teacherId": "cmxhvz41g0003acycx5w66btj",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 6,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17994,
+      "heldCostMicroCny": 40752,
+      "promptTokens": 17200,
+      "completionTokens": 794,
+      "taskId": "cmxhvz45m000eacychy3fs474",
+      "executionId": "cmxhvz45l000cacycvkpwhfaq",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:24:20.244Z",
+      "settledAtTs": "2026-12-10T18:24:23.589Z"
+    },
+    {
+      "id": "deb8c10d-b491-41ec-a575-93fe88afb45c:2",
+      "teacherId": "cmxhvz41g0003acycx5w66btj",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 6,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 18466,
+      "heldCostMicroCny": 38690,
+      "promptTokens": 18173,
+      "completionTokens": 293,
+      "taskId": "cmxhvz45m000eacychy3fs474",
+      "executionId": "cmxhvz45l000cacycvkpwhfaq",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:24:23.693Z",
+      "settledAtTs": "2026-12-10T18:24:24.862Z"
+    },
+    {
+      "id": "deb8c10d-b491-41ec-a575-93fe88afb45c:3",
+      "teacherId": "cmxhvz41g0003acycx5w66btj",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 6,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20681,
+      "heldCostMicroCny": 54436,
+      "promptTokens": 18502,
+      "completionTokens": 2179,
+      "taskId": "cmxhvz45m000eacychy3fs474",
+      "executionId": "cmxhvz45l000cacycvkpwhfaq",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:24:24.949Z",
+      "settledAtTs": "2026-12-10T18:24:30.400Z"
+    },
+    {
+      "id": "deb8c10d-b491-41ec-a575-93fe88afb45c:4",
+      "teacherId": "cmxhvz41g0003acycx5w66btj",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 6,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 22515,
+      "heldCostMicroCny": 55824,
+      "promptTokens": 20716,
+      "completionTokens": 1799,
+      "taskId": "cmxhvz45m000eacychy3fs474",
+      "executionId": "cmxhvz45l000cacycvkpwhfaq",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:24:30.467Z",
+      "settledAtTs": "2026-12-10T18:24:34.524Z"
+    },
+    {
+      "id": "deb8c10d-b491-41ec-a575-93fe88afb45c:5",
+      "teacherId": "cmxhvz41g0003acycx5w66btj",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 6,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 23569,
+      "heldCostMicroCny": 49880,
+      "promptTokens": 23112,
+      "completionTokens": 457,
+      "taskId": "cmxhvz45m000eacychy3fs474",
+      "executionId": "cmxhvz45l000cacycvkpwhfaq",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:24:35.553Z",
+      "settledAtTs": "2026-12-10T18:24:37.481Z"
+    },
+    {
+      "id": "b6a2accb-6fe7-4ebe-84d7-2e0271768ddb:1",
+      "teacherId": "cmxhw5k9500bkacyc1huhvm7k",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 6,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 17985,
+      "heldCostMicroCny": 40680,
+      "promptTokens": 17200,
+      "completionTokens": 785,
+      "taskId": "cmxhw5kdm00bvacycy7sih8w1",
+      "executionId": "cmxhw5kdl00btacycjcf84v8h",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:29:21.552Z",
+      "settledAtTs": "2026-12-10T18:29:24.885Z"
+    },
+    {
+      "id": "b6a2accb-6fe7-4ebe-84d7-2e0271768ddb:2",
+      "teacherId": "cmxhw5k9500bkacyc1huhvm7k",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 6,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20043,
+      "heldCostMicroCny": 51372,
+      "promptTokens": 18162,
+      "completionTokens": 1881,
+      "taskId": "cmxhw5kdm00bvacycy7sih8w1",
+      "executionId": "cmxhw5kdl00btacycjcf84v8h",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:29:24.981Z",
+      "settledAtTs": "2026-12-10T18:29:29.270Z"
+    },
+    {
+      "id": "b6a2accb-6fe7-4ebe-84d7-2e0271768ddb:3",
+      "teacherId": "cmxhw5k9500bkacyc1huhvm7k",
+      "dayKey": "2026-12-11",
+      "model": "deepseek-flash",
+      "settingsVersion": 6,
+      "state": "reported",
+      "maxInputTokens": 65536,
+      "maxOutputTokens": 8192,
+      "inputMicroCnyPerMillion": 2000000,
+      "outputMicroCnyPerMillion": 8000000,
+      "reservedTokens": 73728,
+      "reservedCostMicroCny": 196608,
+      "heldTokens": 20911,
+      "heldCostMicroCny": 43322,
+      "promptTokens": 20661,
+      "completionTokens": 250,
+      "taskId": "cmxhw5kdm00bvacycy7sih8w1",
+      "executionId": "cmxhw5kdl00btacycjcf84v8h",
+      "channel": "web",
+      "functionCategory": "unclassified",
+      "createdAtTs": "2026-12-10T18:29:30.338Z",
+      "settledAtTs": "2026-12-10T18:29:31.867Z"
+    }
+  ],
+  "calls": [
+    {
+      "id": "88867f269db2ce558b43e3445d67f9d3f2f2352aadf163ac773eea0ec5081792",
+      "requestId": "9c7a6b56175c68d441522d28ddc94e308da6409f51c794e6cd917de65a4c7c35",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 1,
+      "inputTokens": 6114,
+      "cacheHitTokens": null,
+      "outputTokens": 632,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:45:57.713Z"
+    },
+    {
+      "id": "0265bf75d08c312ab5d6d6d01df94edf0f7ca48fc56b53d03ce36c6d6327f6c6",
+      "requestId": "0becf9e6d32761167b5a8bf59bae02a67d6b760b9c5e972c450b8740d9331b0e",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 1,
+      "inputTokens": 17091,
+      "cacheHitTokens": null,
+      "outputTokens": 1164,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:42:55.106Z"
+    },
+    {
+      "id": "413a8505560ca167456ab076500d79702a03e90cd93835ff8ea332adce0c78b0",
+      "requestId": "0becf9e6d32761167b5a8bf59bae02a67d6b760b9c5e972c450b8740d9331b0e",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 2,
+      "inputTokens": 18399,
+      "cacheHitTokens": null,
+      "outputTokens": 901,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T17:43:00.882Z"
+    },
+    {
+      "id": "b965ff96b85544df8aad464fdce4d1cb0c40bd2cec964016c72297e2ed94fa55",
+      "requestId": "b633a9d84fb050048e320c3f8b356b41bcf241eaffcc3310a61fae5557e3db0f",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 2,
+      "inputTokens": 17783,
+      "cacheHitTokens": null,
+      "outputTokens": 2182,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:45:06.065Z"
+    },
+    {
+      "id": "71be052f1a99afcf4c68d146cba9de652fcc14cfcee56d03e4d6745fe4e22e7e",
+      "requestId": "2e9813f3c39a0393778c943cc182a1cf5d5800169a88cde15db4a123aec3f008",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 5,
+      "inputTokens": 21565,
+      "cacheHitTokens": null,
+      "outputTokens": 276,
+      "toolNames": [
+        "students.get"
+      ],
+      "createdAtTs": "2026-12-10T17:44:34.900Z"
+    },
+    {
+      "id": "eea9f46ac20f88f686fb30cb1b05ce1428239b97458629b8b6a0d46b7a5b3aa2",
+      "requestId": "cf45fdfa335e32cb38e58d0703d013599cf07e5548c32fdae72d1859ea17db3e",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 1,
+      "inputTokens": 17102,
+      "cacheHitTokens": null,
+      "outputTokens": 769,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:43:28.427Z"
+    },
+    {
+      "id": "a94294702c036fa52fa2110a8f4dbeb3ba119ea860657e4b825a0c14a583bd1b",
+      "requestId": "cf45fdfa335e32cb38e58d0703d013599cf07e5548c32fdae72d1859ea17db3e",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 2,
+      "inputTokens": 18044,
+      "cacheHitTokens": null,
+      "outputTokens": 2096,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:43:33.024Z"
+    },
+    {
+      "id": "c5400b14c8197c72084e016c8964e0ba36951653b7441ecd2052c75f524f6219",
+      "requestId": "cf45fdfa335e32cb38e58d0703d013599cf07e5548c32fdae72d1859ea17db3e",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 3,
+      "inputTokens": 20733,
+      "cacheHitTokens": null,
+      "outputTokens": 299,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T17:43:38.901Z"
+    },
+    {
+      "id": "9884cd7719619d0b86610e11b9ecc1789fc989ae0cdd52041d93d8a28cc0bc99",
+      "requestId": "2e9813f3c39a0393778c943cc182a1cf5d5800169a88cde15db4a123aec3f008",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 6,
+      "inputTokens": 22072,
+      "cacheHitTokens": null,
+      "outputTokens": 461,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:44:36.570Z"
+    },
+    {
+      "id": "9fe4cdcc0c90bcdf5b98870526001cea535b6cd75c96a6568b270c93d4066943",
+      "requestId": "2e9813f3c39a0393778c943cc182a1cf5d5800169a88cde15db4a123aec3f008",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 1,
+      "inputTokens": 17102,
+      "cacheHitTokens": null,
+      "outputTokens": 289,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:44:23.374Z"
+    },
+    {
+      "id": "394489c77f30614d4cdce45d1e94d1d7c8e3dd4efe031c4bb2edd674c91b12f1",
+      "requestId": "2e9813f3c39a0393778c943cc182a1cf5d5800169a88cde15db4a123aec3f008",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 2,
+      "inputTokens": 17564,
+      "cacheHitTokens": null,
+      "outputTokens": 1903,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:44:24.783Z"
+    },
+    {
+      "id": "b182bf7e303d09379eb2226d66f58d4a76229087d339ea825b3be7a060d97078",
+      "requestId": "b633a9d84fb050048e320c3f8b356b41bcf241eaffcc3310a61fae5557e3db0f",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 6,
+      "inputTokens": 23616,
+      "cacheHitTokens": null,
+      "outputTokens": 2706,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:45:23.815Z"
+    },
+    {
+      "id": "64abb268530b1d9a6a1616f05c228d32dd196abbd1a9895a94d79cd06655fd2c",
+      "requestId": "2e9813f3c39a0393778c943cc182a1cf5d5800169a88cde15db4a123aec3f008",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 3,
+      "inputTokens": 19496,
+      "cacheHitTokens": null,
+      "outputTokens": 1733,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:44:29.141Z"
+    },
+    {
+      "id": "c3d67ee26122b36a57bd80c463d3ece249ec758eca797b1b57cec7739af97639",
+      "requestId": "2e9813f3c39a0393778c943cc182a1cf5d5800169a88cde15db4a123aec3f008",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 7,
+      "inputTokens": 22562,
+      "cacheHitTokens": null,
+      "outputTokens": 391,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:44:38.573Z"
+    },
+    {
+      "id": "6863ff57f215e9a119e148aa071f2d75b45d3dc3cf1824777ab07a773e7b0408",
+      "requestId": "2e9813f3c39a0393778c943cc182a1cf5d5800169a88cde15db4a123aec3f008",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 4,
+      "inputTokens": 21258,
+      "cacheHitTokens": null,
+      "outputTokens": 278,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:44:33.724Z"
+    },
+    {
+      "id": "91ebd2ca83a9e23ffba588be5ceed793fc7876b997f9d6202233b0a3d3e000ef",
+      "requestId": "b633a9d84fb050048e320c3f8b356b41bcf241eaffcc3310a61fae5557e3db0f",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 3,
+      "inputTokens": 19994,
+      "cacheHitTokens": null,
+      "outputTokens": 507,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:45:11.361Z"
+    },
+    {
+      "id": "0d5d1334cbcc3a911f7e2c02c92c942d0becb29060c041044d0e81e109bdfa31",
+      "requestId": "2e9813f3c39a0393778c943cc182a1cf5d5800169a88cde15db4a123aec3f008",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 8,
+      "inputTokens": 23129,
+      "cacheHitTokens": null,
+      "outputTokens": 378,
+      "toolNames": [
+        "lessons.list",
+        "students.balance"
+      ],
+      "createdAtTs": "2026-12-10T17:44:40.953Z"
+    },
+    {
+      "id": "5f7d95cb3174911861f1df0fb217cda04ec04d97c886c78648e87653870d03ec",
+      "requestId": "b633a9d84fb050048e320c3f8b356b41bcf241eaffcc3310a61fae5557e3db0f",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 1,
+      "inputTokens": 17092,
+      "cacheHitTokens": null,
+      "outputTokens": 542,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:45:03.671Z"
+    },
+    {
+      "id": "74d3ad9bdcd50ee4285ca45984e27e7de3f2a4d999d2f5476c9a6459ba5b3253",
+      "requestId": "b633a9d84fb050048e320c3f8b356b41bcf241eaffcc3310a61fae5557e3db0f",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 4,
+      "inputTokens": 20530,
+      "cacheHitTokens": null,
+      "outputTokens": 547,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:45:13.631Z"
+    },
+    {
+      "id": "d585660f589d3e6b3a5a44e84e11ecbaa2deb13fc4f02af0ffcdf2c7bf2fbc03",
+      "requestId": "b633a9d84fb050048e320c3f8b356b41bcf241eaffcc3310a61fae5557e3db0f",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 7,
+      "inputTokens": 26370,
+      "cacheHitTokens": null,
+      "outputTokens": 485,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T17:45:32.744Z"
+    },
+    {
+      "id": "7a74f555e7b10656733e068e359fbc3385b080904bb8c2c5f54f708f6de3b169",
+      "requestId": "b633a9d84fb050048e320c3f8b356b41bcf241eaffcc3310a61fae5557e3db0f",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 5,
+      "inputTokens": 21125,
+      "cacheHitTokens": null,
+      "outputTokens": 2443,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:45:16.210Z"
+    },
+    {
+      "id": "b7bd73fcad0854614615ef3b0fe398142f06e828813e9df14d7142b85a5f5bc2",
+      "requestId": "9c7a6b56175c68d441522d28ddc94e308da6409f51c794e6cd917de65a4c7c35",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 3,
+      "inputTokens": 8476,
+      "cacheHitTokens": null,
+      "outputTokens": 214,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T17:46:03.888Z"
+    },
+    {
+      "id": "e2c5df674ee0821b65fa0ea11cc14e2dff6c49d9e76130fb7407aa66331e1c48",
+      "requestId": "9c7a6b56175c68d441522d28ddc94e308da6409f51c794e6cd917de65a4c7c35",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 2,
+      "inputTokens": 6924,
+      "cacheHitTokens": null,
+      "outputTokens": 1504,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:46:00.511Z"
+    },
+    {
+      "id": "347ec82bef31f2924776acc8db61a08ceee9c68a1f549b1418a237d549b2de04",
+      "requestId": "a75d98274485395a47af0a2b43be4360d0df7a00674eed67d7952513be96ea5b",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 2,
+      "inputTokens": 6997,
+      "cacheHitTokens": null,
+      "outputTokens": 101,
+      "toolNames": [
+        "conversation.memory.search",
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:46:32.443Z"
+    },
+    {
+      "id": "3f65f56d8bc458663d5e5de2b24c929d89ee5e16c47d022d3ac23a3e33d84e11",
+      "requestId": "a75d98274485395a47af0a2b43be4360d0df7a00674eed67d7952513be96ea5b",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 1,
+      "inputTokens": 6125,
+      "cacheHitTokens": null,
+      "outputTokens": 682,
+      "toolNames": [
+        "conversation.memory.search",
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:46:29.284Z"
+    },
+    {
+      "id": "eebccb787916b13fdf769efbd155e6f55c1bf499003daf6caa55938bb4cd79cc",
+      "requestId": "a75d98274485395a47af0a2b43be4360d0df7a00674eed67d7952513be96ea5b",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 3,
+      "inputTokens": 7482,
+      "cacheHitTokens": null,
+      "outputTokens": 348,
+      "toolNames": [
+        "lessons.list"
+      ],
+      "createdAtTs": "2026-12-10T17:46:33.422Z"
+    },
+    {
+      "id": "2a86b58dc3066b42f201d102e2c96b712e1c6a0740d7f02fc7ddbd36463590c9",
+      "requestId": "a75d98274485395a47af0a2b43be4360d0df7a00674eed67d7952513be96ea5b",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 4,
+      "inputTokens": 7866,
+      "cacheHitTokens": null,
+      "outputTokens": 1616,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:46:34.884Z"
+    },
+    {
+      "id": "cb8c81614e9c625b78d723c766a719771551c3f611c201564b08902dd6b97816",
+      "requestId": "a75d98274485395a47af0a2b43be4360d0df7a00674eed67d7952513be96ea5b",
+      "teacherHash": "7913b34c48c2211a2958ea7a19600e47e0e85eeeac5837a528916c42221a5bce",
+      "round": 5,
+      "inputTokens": 9997,
+      "cacheHitTokens": null,
+      "outputTokens": 176,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T17:46:39.780Z"
+    },
+    {
+      "id": "bdd88d867dcd596ad237cdd5e40c8f9a5333a000e16b547f3f9fd6819c3401db",
+      "requestId": "37f8fe98ac29b1689f7130957b71fa7570104a25ea553d56b350ad54b03021c5",
+      "teacherHash": "274038565bc0913f7ce69882c90e6908eb105f077b3fedca742aad8d556f350b",
+      "round": 3,
+      "inputTokens": 9011,
+      "cacheHitTokens": null,
+      "outputTokens": 40,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T17:56:28.170Z"
+    },
+    {
+      "id": "e9294af6360e72e2c1d869c2ede36fca6b6d4fb5c76e1343a3e7f5106d81345a",
+      "requestId": "04e6ad02e73f81d452cd89ade97bbdf240d12cd85840124e5c318fce94fa6fc5",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 1,
+      "inputTokens": 17197,
+      "cacheHitTokens": null,
+      "outputTokens": 795,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:55:29.703Z"
+    },
+    {
+      "id": "1adff94ccccd557fa402663c31b7c72f881c34fa6adc465f7e58d9b8bd982b96",
+      "requestId": "f6a8ccf40dbb7a3ec9464faa740acb80a8a5fb98d5d3d3546af5f7ce86b3fd73",
+      "teacherHash": "3d4fbaaa26898add5fbe8a23736006825172ab578818638065230ca7fd93a10f",
+      "round": 3,
+      "inputTokens": 20735,
+      "cacheHitTokens": null,
+      "outputTokens": 515,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:05:15.713Z"
+    },
+    {
+      "id": "bec01eefa1e752a3c9c33450af60c01bb1194da17113b5b05c7503c1bca77251",
+      "requestId": "04e6ad02e73f81d452cd89ade97bbdf240d12cd85840124e5c318fce94fa6fc5",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 2,
+      "inputTokens": 18165,
+      "cacheHitTokens": null,
+      "outputTokens": 1839,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:55:33.258Z"
+    },
+    {
+      "id": "2172f8f92fbaa89497fa37476a83afa085390652971c81fb7f91e3098f1782bc",
+      "requestId": "5b3c6e8fab6436181952c034861e484e82828cad9800f48d93c35988ecca313a",
+      "teacherHash": "274038565bc0913f7ce69882c90e6908eb105f077b3fedca742aad8d556f350b",
+      "round": 2,
+      "inputTokens": 7049,
+      "cacheHitTokens": null,
+      "outputTokens": 1485,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:04:58.999Z"
+    },
+    {
+      "id": "e37b80369993cb352367c3b9b483210bc754a3c1aa32c88544ca3005b2e27e69",
+      "requestId": "7ec506b05a4fd0b84245ac2ff991e2f61b13666b66d26bf7f28dc4c951466f84",
+      "teacherHash": "6e2952741ed1fcaac56e6de946a0a3397ebc32457ce3e4cc487878bb39e9e417",
+      "round": 1,
+      "inputTokens": 17197,
+      "cacheHitTokens": null,
+      "outputTokens": 686,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:56:30.598Z"
+    },
+    {
+      "id": "c3c4720d372451a12c5db5faa54eebf3a9d33efdfdda0e110bc00ce51d317311",
+      "requestId": "04e6ad02e73f81d452cd89ade97bbdf240d12cd85840124e5c318fce94fa6fc5",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 3,
+      "inputTokens": 20177,
+      "cacheHitTokens": null,
+      "outputTokens": 291,
+      "toolNames": [
+        "students.balance"
+      ],
+      "createdAtTs": "2026-12-10T17:55:37.472Z"
+    },
+    {
+      "id": "944af6ac95db2882d35618b5da646a3f7612cdb9f918f77adff713c75b0eded2",
+      "requestId": "04e6ad02e73f81d452cd89ade97bbdf240d12cd85840124e5c318fce94fa6fc5",
+      "teacherHash": "a5f73612d7128215760b2717d0b2e1010a2001c0f97b9471bda9f5ec56583d48",
+      "round": 4,
+      "inputTokens": 20530,
+      "cacheHitTokens": null,
+      "outputTokens": 185,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T17:55:39.955Z"
+    },
+    {
+      "id": "53caf96db235ebf898ed9034b6a15e56b53ed3e26d0ee036417af3f628bcd714",
+      "requestId": "44b55374f26642878484a7102325bfc3e1fc920c8fcde2bb201e693443bf55c9",
+      "teacherHash": "274038565bc0913f7ce69882c90e6908eb105f077b3fedca742aad8d556f350b",
+      "round": 1,
+      "inputTokens": 17187,
+      "cacheHitTokens": null,
+      "outputTokens": 1153,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:55:42.955Z"
+    },
+    {
+      "id": "eb68a2beac5d2791663411406255f1f5bc79091892ae699c94819db2b9311162",
+      "requestId": "44b55374f26642878484a7102325bfc3e1fc920c8fcde2bb201e693443bf55c9",
+      "teacherHash": "274038565bc0913f7ce69882c90e6908eb105f077b3fedca742aad8d556f350b",
+      "round": 2,
+      "inputTokens": 18519,
+      "cacheHitTokens": null,
+      "outputTokens": 261,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T17:55:48.078Z"
+    },
+    {
+      "id": "0b787b96985596a52170786b23d76230677899eadfdafe181676f9d4523bbb7d",
+      "requestId": "7ec506b05a4fd0b84245ac2ff991e2f61b13666b66d26bf7f28dc4c951466f84",
+      "teacherHash": "6e2952741ed1fcaac56e6de946a0a3397ebc32457ce3e4cc487878bb39e9e417",
+      "round": 2,
+      "inputTokens": 18060,
+      "cacheHitTokens": null,
+      "outputTokens": 2035,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:56:33.284Z"
+    },
+    {
+      "id": "602078f6e5e117732fba42ecfc05055657728e0ccd1f44f28abbf9369bc07ce5",
+      "requestId": "37f8fe98ac29b1689f7130957b71fa7570104a25ea553d56b350ad54b03021c5",
+      "teacherHash": "274038565bc0913f7ce69882c90e6908eb105f077b3fedca742aad8d556f350b",
+      "round": 1,
+      "inputTokens": 6209,
+      "cacheHitTokens": null,
+      "outputTokens": 1062,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T17:56:20.328Z"
+    },
+    {
+      "id": "71fbcecb92e3cd9bbe1dff4c795e9b32a7e6786b7821f1cb4ed279f9941f9039",
+      "requestId": "5b3c6e8fab6436181952c034861e484e82828cad9800f48d93c35988ecca313a",
+      "teacherHash": "274038565bc0913f7ce69882c90e6908eb105f077b3fedca742aad8d556f350b",
+      "round": 3,
+      "inputTokens": 9066,
+      "cacheHitTokens": null,
+      "outputTokens": 148,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:05:03.146Z"
+    },
+    {
+      "id": "87dc14d91ebd1f82b85e500a23be5f6215105504f11a7127acf82bd98a3247bd",
+      "requestId": "37f8fe98ac29b1689f7130957b71fa7570104a25ea553d56b350ad54b03021c5",
+      "teacherHash": "274038565bc0913f7ce69882c90e6908eb105f077b3fedca742aad8d556f350b",
+      "round": 2,
+      "inputTokens": 7450,
+      "cacheHitTokens": null,
+      "outputTokens": 1513,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:56:24.345Z"
+    },
+    {
+      "id": "63c529b77e24bee10644d39779bb20ff11e4f0c2eea0f62e5fa319fa58b90b57",
+      "requestId": "7ec506b05a4fd0b84245ac2ff991e2f61b13666b66d26bf7f28dc4c951466f84",
+      "teacherHash": "6e2952741ed1fcaac56e6de946a0a3397ebc32457ce3e4cc487878bb39e9e417",
+      "round": 3,
+      "inputTokens": 20130,
+      "cacheHitTokens": null,
+      "outputTokens": 1874,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T17:56:37.993Z"
+    },
+    {
+      "id": "fb42923a7f2315a59caeb19fdda0e9eeb776692967609dd3da8bfd8759197506",
+      "requestId": "7ec506b05a4fd0b84245ac2ff991e2f61b13666b66d26bf7f28dc4c951466f84",
+      "teacherHash": "6e2952741ed1fcaac56e6de946a0a3397ebc32457ce3e4cc487878bb39e9e417",
+      "round": 4,
+      "inputTokens": 22622,
+      "cacheHitTokens": null,
+      "outputTokens": 202,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T17:56:43.690Z"
+    },
+    {
+      "id": "a9f10cf5d048a483a50150ba8e108e0868a526f84fdd606ebe7be58d3f3e23b4",
+      "requestId": "5b3c6e8fab6436181952c034861e484e82828cad9800f48d93c35988ecca313a",
+      "teacherHash": "274038565bc0913f7ce69882c90e6908eb105f077b3fedca742aad8d556f350b",
+      "round": 1,
+      "inputTokens": 6220,
+      "cacheHitTokens": null,
+      "outputTokens": 650,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T18:04:56.133Z"
+    },
+    {
+      "id": "7ebc8a35181897c0094bc7c0010ae82f9925427e844b518a3099e279651aba43",
+      "requestId": "f6a8ccf40dbb7a3ec9464faa740acb80a8a5fb98d5d3d3546af5f7ce86b3fd73",
+      "teacherHash": "3d4fbaaa26898add5fbe8a23736006825172ab578818638065230ca7fd93a10f",
+      "round": 1,
+      "inputTokens": 17197,
+      "cacheHitTokens": null,
+      "outputTokens": 699,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T18:05:07.132Z"
+    },
+    {
+      "id": "67260cedcebcb454d5ee60f8f0e34b84188faa1312f715d5ce87f6375dcce8da",
+      "requestId": "6630846921b2351cd909c4386ef3a05acb60d86377c68503f2fe1799ddcf7c75",
+      "teacherHash": "e9826b7061b45d7e94469e9bdc763ae20a1626c21af5d94b4c59c57984b896aa",
+      "round": 2,
+      "inputTokens": 18005,
+      "cacheHitTokens": null,
+      "outputTokens": 2144,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:06:56.708Z"
+    },
+    {
+      "id": "e8f4be0bc2e371470a4b3258e4aa5ae41428b83f06a83fa8bd49976192760e2e",
+      "requestId": "f6a8ccf40dbb7a3ec9464faa740acb80a8a5fb98d5d3d3546af5f7ce86b3fd73",
+      "teacherHash": "3d4fbaaa26898add5fbe8a23736006825172ab578818638065230ca7fd93a10f",
+      "round": 2,
+      "inputTokens": 18045,
+      "cacheHitTokens": null,
+      "outputTokens": 2064,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:05:10.039Z"
+    },
+    {
+      "id": "f96923967a47d7de190c259d8a204b91cce0739274fbded7366d2776859bdfba",
+      "requestId": "6630846921b2351cd909c4386ef3a05acb60d86377c68503f2fe1799ddcf7c75",
+      "teacherHash": "e9826b7061b45d7e94469e9bdc763ae20a1626c21af5d94b4c59c57984b896aa",
+      "round": 1,
+      "inputTokens": 17187,
+      "cacheHitTokens": null,
+      "outputTokens": 640,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T18:06:53.468Z"
+    },
+    {
+      "id": "1d33b485851f6b5e32f4c5002b9a794472631916e274ead283b0fbdb39a6c7bf",
+      "requestId": "6630846921b2351cd909c4386ef3a05acb60d86377c68503f2fe1799ddcf7c75",
+      "teacherHash": "e9826b7061b45d7e94469e9bdc763ae20a1626c21af5d94b4c59c57984b896aa",
+      "round": 4,
+      "inputTokens": 22241,
+      "cacheHitTokens": null,
+      "outputTokens": 203,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:07:06.703Z"
+    },
+    {
+      "id": "d589ec79436231683c61dcac5f68eecfd658ad82501120574490d4c70d2449fa",
+      "requestId": "6630846921b2351cd909c4386ef3a05acb60d86377c68503f2fe1799ddcf7c75",
+      "teacherHash": "e9826b7061b45d7e94469e9bdc763ae20a1626c21af5d94b4c59c57984b896aa",
+      "round": 3,
+      "inputTokens": 20184,
+      "cacheHitTokens": null,
+      "outputTokens": 2009,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:07:02.101Z"
+    },
+    {
+      "id": "afdfd552864feb8ba7539cb0592af1417b3733140b2a6260d362d36543ae6a0f",
+      "requestId": "dceabc8fbd2716d5a673fe63664bfeb9a9eabd233060d861ec2f95d9be971993",
+      "teacherHash": "3d4fbaaa26898add5fbe8a23736006825172ab578818638065230ca7fd93a10f",
+      "round": 1,
+      "inputTokens": 17197,
+      "cacheHitTokens": null,
+      "outputTokens": 724,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T18:07:10.068Z"
+    },
+    {
+      "id": "f363da4a3888af70ff44eac75b50740420e9fcf16b09bb7b97eef7284bdac159",
+      "requestId": "dceabc8fbd2716d5a673fe63664bfeb9a9eabd233060d861ec2f95d9be971993",
+      "teacherHash": "3d4fbaaa26898add5fbe8a23736006825172ab578818638065230ca7fd93a10f",
+      "round": 2,
+      "inputTokens": 18099,
+      "cacheHitTokens": null,
+      "outputTokens": 1939,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:07:12.824Z"
+    },
+    {
+      "id": "eb8fbbf98a6eba03a3dc41b98d47de286fecd7cafe9a18f77d53702c5f6b6db9",
+      "requestId": "dceabc8fbd2716d5a673fe63664bfeb9a9eabd233060d861ec2f95d9be971993",
+      "teacherHash": "3d4fbaaa26898add5fbe8a23736006825172ab578818638065230ca7fd93a10f",
+      "round": 3,
+      "inputTokens": 20210,
+      "cacheHitTokens": null,
+      "outputTokens": 388,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:07:17.243Z"
+    },
+    {
+      "id": "e6f6e5cd2a65946d8d1d230bc5a5cc07b8c7fd401bc5f60ddb6d64bd9d621453",
+      "requestId": "4dc722553c08f875621dfe64743828636db9054f0a2da175f5ab168158313767",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 1,
+      "inputTokens": 17187,
+      "cacheHitTokens": null,
+      "outputTokens": 659,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T18:09:49.769Z"
+    },
+    {
+      "id": "788dc0bcb7e59dfdf92f7506be37f931c113ed3c374af5b92bbfbde905e7bb19",
+      "requestId": "4dc722553c08f875621dfe64743828636db9054f0a2da175f5ab168158313767",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 2,
+      "inputTokens": 18024,
+      "cacheHitTokens": null,
+      "outputTokens": 1968,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:09:53.441Z"
+    },
+    {
+      "id": "20196816b466a33ddc3592e44e62acc2026bb55f9570e881b5a104ef76a1f726",
+      "requestId": "4dc722553c08f875621dfe64743828636db9054f0a2da175f5ab168158313767",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 3,
+      "inputTokens": 20040,
+      "cacheHitTokens": null,
+      "outputTokens": 127,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:09:58.504Z"
+    },
+    {
+      "id": "40a0c9e8d403461ffaf508ae367315b7f55cfcf1886b52f6815e33de608ca42e",
+      "requestId": "fa3f13d53030eda7cd82081a3d6ba86f752a44084604817b29ddf9878791853b",
+      "teacherHash": "3d4fbaaa26898add5fbe8a23736006825172ab578818638065230ca7fd93a10f",
+      "round": 1,
+      "inputTokens": 17150,
+      "cacheHitTokens": null,
+      "outputTokens": 138,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T18:11:47.658Z"
+    },
+    {
+      "id": "8c601eea7b193c46c9e0e2263f1173ce5755dd0813325eca63d45667126dd672",
+      "requestId": "1684da7a70d3a06fe1878efb5b9c00d57395e1145d1e8abf1f52e7f4e2b9fbd9",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 1,
+      "inputTokens": 17150,
+      "cacheHitTokens": null,
+      "outputTokens": 145,
+      "toolNames": [
+        "conversation.memory.search"
+      ],
+      "createdAtTs": "2026-12-10T18:11:01.251Z"
+    },
+    {
+      "id": "47a092973a31c9daec800ee80d98fe64743976e705c1217acf4c38ba93af2ef5",
+      "requestId": "1684da7a70d3a06fe1878efb5b9c00d57395e1145d1e8abf1f52e7f4e2b9fbd9",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 2,
+      "inputTokens": 17638,
+      "cacheHitTokens": null,
+      "outputTokens": 241,
+      "toolNames": [
+        "writes.list"
+      ],
+      "createdAtTs": "2026-12-10T18:11:02.041Z"
+    },
+    {
+      "id": "6882f2dd91224233dfbdd173bf9cd28bf9bd14f9e7dbc259d5d1779edc8d5ceb",
+      "requestId": "1684da7a70d3a06fe1878efb5b9c00d57395e1145d1e8abf1f52e7f4e2b9fbd9",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 3,
+      "inputTokens": 17895,
+      "cacheHitTokens": null,
+      "outputTokens": 275,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:11:03.858Z"
+    },
+    {
+      "id": "294f87c45a5db2583c978a99a7027856880cf75cc1dea44a9b5ce5a115befb8b",
+      "requestId": "0c077344bc165b896f2ab2f705170c2209ef77a51f3e9ff394a1d14ca69929d4",
+      "teacherHash": "5e3c8244b54cc4402503e74ff03d5fbdfcc24339257463a0de0d88dbfeb9c5e9",
+      "round": 3,
+      "inputTokens": 18502,
+      "cacheHitTokens": null,
+      "outputTokens": 2179,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:24:24.950Z"
+    },
+    {
+      "id": "a79dc88148387901c71b3f2525ae2eeb8fb12d7042e41e5128455f494604f0ea",
+      "requestId": "d0d0fc69a018f6d97980c5f337716dbe277ea482f49300feeeda46388c6f7882",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 1,
+      "inputTokens": 17153,
+      "cacheHitTokens": null,
+      "outputTokens": 208,
+      "toolNames": [
+        "conversation.memory.search"
+      ],
+      "createdAtTs": "2026-12-10T18:11:24.001Z"
+    },
+    {
+      "id": "36d928193fd43e433a0d3ea0498a958987a181659f92676b498a00aa1e40b0cd",
+      "requestId": "fa3f13d53030eda7cd82081a3d6ba86f752a44084604817b29ddf9878791853b",
+      "teacherHash": "3d4fbaaa26898add5fbe8a23736006825172ab578818638065230ca7fd93a10f",
+      "round": 2,
+      "inputTokens": 17466,
+      "cacheHitTokens": null,
+      "outputTokens": 98,
+      "toolNames": [
+        "students.balance"
+      ],
+      "createdAtTs": "2026-12-10T18:11:48.603Z"
+    },
+    {
+      "id": "f26dec55086cdd3886476cb4ff5a35654051890eff022ef9b6ab818e9f75f1e3",
+      "requestId": "d0d0fc69a018f6d97980c5f337716dbe277ea482f49300feeeda46388c6f7882",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 2,
+      "inputTokens": 18470,
+      "cacheHitTokens": null,
+      "outputTokens": 1175,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T18:11:25.094Z"
+    },
+    {
+      "id": "265c40e836595c1d1976502544a1b2ed5bee8004cd1e1b6a5c1aadd5ac7273be",
+      "requestId": "d0d0fc69a018f6d97980c5f337716dbe277ea482f49300feeeda46388c6f7882",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 3,
+      "inputTokens": 19794,
+      "cacheHitTokens": null,
+      "outputTokens": 4069,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:11:30.641Z"
+    },
+    {
+      "id": "e5eca65e0a39ea1fc76a858de4a2a16f000094ee6ce6c9b899bb18a818917c2f",
+      "requestId": "d0d0fc69a018f6d97980c5f337716dbe277ea482f49300feeeda46388c6f7882",
+      "teacherHash": "cd1c62f43eb84e1933a6ce40515b4a0d1816d7cf89a776dfb0af6e9442bf195f",
+      "round": 4,
+      "inputTokens": 23963,
+      "cacheHitTokens": null,
+      "outputTokens": 141,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:11:43.896Z"
+    },
+    {
+      "id": "7b73f4fa26ed5cd3019d496b33eb125db674839887a2317b58e262e863863e86",
+      "requestId": "fa3f13d53030eda7cd82081a3d6ba86f752a44084604817b29ddf9878791853b",
+      "teacherHash": "3d4fbaaa26898add5fbe8a23736006825172ab578818638065230ca7fd93a10f",
+      "round": 3,
+      "inputTokens": 17626,
+      "cacheHitTokens": null,
+      "outputTokens": 54,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:11:49.343Z"
+    },
+    {
+      "id": "2b1a5ce05aee456a66d64fee29a180cd77d9243be4ff9597eb518d5b1e9d506a",
+      "requestId": "0c077344bc165b896f2ab2f705170c2209ef77a51f3e9ff394a1d14ca69929d4",
+      "teacherHash": "5e3c8244b54cc4402503e74ff03d5fbdfcc24339257463a0de0d88dbfeb9c5e9",
+      "round": 4,
+      "inputTokens": 20716,
+      "cacheHitTokens": null,
+      "outputTokens": 1799,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:24:30.468Z"
+    },
+    {
+      "id": "0965c8f912822de8c848db72902b50238938caa24117368e8a22959b4e7e5420",
+      "requestId": "0c077344bc165b896f2ab2f705170c2209ef77a51f3e9ff394a1d14ca69929d4",
+      "teacherHash": "5e3c8244b54cc4402503e74ff03d5fbdfcc24339257463a0de0d88dbfeb9c5e9",
+      "round": 1,
+      "inputTokens": 17200,
+      "cacheHitTokens": null,
+      "outputTokens": 794,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T18:24:20.257Z"
+    },
+    {
+      "id": "ff240c58a106f8b09241da18a27b29d12973bb393d38e1c369aacf2cbb8e84e3",
+      "requestId": "0c077344bc165b896f2ab2f705170c2209ef77a51f3e9ff394a1d14ca69929d4",
+      "teacherHash": "5e3c8244b54cc4402503e74ff03d5fbdfcc24339257463a0de0d88dbfeb9c5e9",
+      "round": 5,
+      "inputTokens": 23112,
+      "cacheHitTokens": null,
+      "outputTokens": 457,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:24:35.555Z"
+    },
+    {
+      "id": "b11690d20b5b568f290c7009bf127e735e5c067335be623ab7d6b9138161723a",
+      "requestId": "0c077344bc165b896f2ab2f705170c2209ef77a51f3e9ff394a1d14ca69929d4",
+      "teacherHash": "5e3c8244b54cc4402503e74ff03d5fbdfcc24339257463a0de0d88dbfeb9c5e9",
+      "round": 2,
+      "inputTokens": 18173,
+      "cacheHitTokens": null,
+      "outputTokens": 293,
+      "toolNames": [
+        "lessons.list"
+      ],
+      "createdAtTs": "2026-12-10T18:24:23.694Z"
+    },
+    {
+      "id": "2df57b042fde195f3811668079f60303346a3b295b50f6779eb180430ebccea5",
+      "requestId": "05adcd67b12fb5d5110746e23ef18b0e65f88f6b6148c57dbc71f5e9ddcd55d4",
+      "teacherHash": "079b50d32241801d0ce4be8c00b380e069215509a03edba19c16adbd09e0c0a1",
+      "round": 2,
+      "inputTokens": 18162,
+      "cacheHitTokens": null,
+      "outputTokens": 1881,
+      "toolNames": [
+        "lessons.backfillGroupComplete.prepare"
+      ],
+      "createdAtTs": "2026-12-10T18:29:24.983Z"
+    },
+    {
+      "id": "0ff96ad9e5f5c58b331a5035ef103b3dacc333c02aec9ac0f48236fe8b3af74d",
+      "requestId": "05adcd67b12fb5d5110746e23ef18b0e65f88f6b6148c57dbc71f5e9ddcd55d4",
+      "teacherHash": "079b50d32241801d0ce4be8c00b380e069215509a03edba19c16adbd09e0c0a1",
+      "round": 1,
+      "inputTokens": 17200,
+      "cacheHitTokens": null,
+      "outputTokens": 785,
+      "toolNames": [
+        "students.list"
+      ],
+      "createdAtTs": "2026-12-10T18:29:21.554Z"
+    },
+    {
+      "id": "ffd2fd65f62049378c52ccd16be7e738845ebd3dccb3e60d0cec0dd25655f3dc",
+      "requestId": "05adcd67b12fb5d5110746e23ef18b0e65f88f6b6148c57dbc71f5e9ddcd55d4",
+      "teacherHash": "079b50d32241801d0ce4be8c00b380e069215509a03edba19c16adbd09e0c0a1",
+      "round": 3,
+      "inputTokens": 20661,
+      "cacheHitTokens": null,
+      "outputTokens": 250,
+      "toolNames": [],
+      "createdAtTs": "2026-12-10T18:29:30.340Z"
+    }
+  ],
+  "baseline": {
+    "repeatStatus": "partial",
+    "repeatCalls": 8,
+    "reply": "2026-12-11，教师工作区：这些历史课程已有一致出勤和扣课记录，未重复写入；A剩余 -16 次；B剩余 -16 次\n以上内容已保存；后续操作未完成：本次执行已达到 8 次模型调用上限。已保存的成果可继续使用。"
+  },
+  "limitations": [
+    "浏览器访问宿主不可用，未完成页面渲染验收",
+    "未测试电脑重启",
+    "未构建或部署生产Docker镜像",
+    "上一轮全量检查遗留问题不因此关闭"
+  ],
+  "restart": {
+    "passed": true,
+    "beforeAt": "2026-12-10T18:36:24.485Z",
+    "afterAt": "2026-12-10T18:39:15.820Z"
+  }
+}

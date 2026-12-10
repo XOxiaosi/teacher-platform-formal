@@ -1,0 +1,29 @@
+{
+  "sourceCommit": "9cb267eeb62f73a9f8a54844c15cb2b1dcf7afbd",
+  "backend": {
+    "files": 7,
+    "passed": 165,
+    "failed": 0
+  },
+  "protocolRegressionBeforeFix": {
+    "passed": 164,
+    "failed": 1,
+    "reason": "实际业务校验经过公开错误投影后丢失可纠正提示"
+  },
+  "backendBuild": true,
+  "scopedLint": true,
+  "packaging": {
+    "passed": 10,
+    "failed": 0
+  },
+  "coreAssetsAdapter": {
+    "passed": 6,
+    "failed": 0
+  },
+  "realChecks": 31,
+  "dshCommit": "c291e7961a515f6d7af9304e7fd1d257929aef26",
+  "executionCallLimit": 8,
+  "fullProjectCheckRerun": false,
+  "browserRenderingVerified": false,
+  "productionDeployment": false
+}

@@ -1,106 +1,128 @@
 {
   "task": "ASSISTANT-AB-LOCAL-20261211",
-  "request": "DM#283",
-  "sourceCommit": "6761fe9-equivalent-backend",
-  "deployment": {
-    "kind": "ab-local-scripted-test/v1",
-    "root": "D:/xiaosi/worktrees/teacher-platform-d1-d3-20261210",
-    "pid": 46228,
-    "port": 17834,
-    "pgPort": 60001,
-    "source": "6761fe9-equivalent-backend",
-    "liveModel": false,
-    "synthetic": true,
-    "url": "http://127.0.0.1:17834/#/agent",
-    "dates": [
-      "2026-09-05",
-      "2026-09-12",
-      "2026-09-19",
-      "2026-09-26",
-      "2026-10-02",
-      "2026-10-03",
-      "2026-10-04",
-      "2026-10-06",
-      "2026-10-10",
-      "2026-10-17",
-      "2026-10-24",
-      "2026-10-31",
-      "2026-11-07",
-      "2026-11-14",
-      "2026-11-21",
-      "2026-11-28"
-    ]
+  "sourceCommit": "9cb267eeb62f73a9f8a54844c15cb2b1dcf7afbd",
+  "liveModel": true,
+  "liveModelCalls": 75,
+  "realChecksPassed": 31,
+  "weekdays": {
+    "courses": 15,
+    "entries": 30
   },
-  "businessChecksPassed": 14,
-  "liveModelCalls": 0,
-  "driver": "scripted-test-only",
-  "modelUnderstandingVerified": false,
-  "browserRenderedVerified": false,
-  "browserFailure": "The browser access host is unavailable",
-  "full": {
+  "dates": {
     "courses": 16,
-    "ledgerEntries": 32,
-    "attendedPerStudent": 16
+    "entries": 32
   },
-  "narrow": {
+  "narrowDateCase": {
     "courses": 12,
-    "ledgerEntries": 24,
-    "attendedPerStudent": 12
+    "entries": 24
   },
-  "restartReadback": {
-    "passed": true,
-    "serviceRestarted": true,
-    "osRebootTested": false,
-    "liveModel": false,
-    "readback": [
-      {
-        "label": "full",
-        "schedules": 16,
-        "entries": 32,
-        "passed": true
-      },
-      {
-        "label": "narrow",
-        "schedules": 12,
-        "entries": 24,
-        "passed": true
-      }
-    ],
-    "httpLogin": true,
-    "httpStudents": true,
-    "students": {
-      "items": [
+  "peakCostCny": 3.110782,
+  "budgetClosed": true,
+  "unresolvedCalls": 0,
+  "offlineBaseline": {
+    "task": "ASSISTANT-AB-LOCAL-20261211",
+    "request": "DM#283",
+    "sourceCommit": "6761fe9-equivalent-backend",
+    "deployment": {
+      "kind": "ab-local-scripted-test/v1",
+      "root": "D:/xiaosi/worktrees/teacher-platform-d1-d3-20261210",
+      "pid": 46228,
+      "port": 17834,
+      "pgPort": 60001,
+      "source": "6761fe9-equivalent-backend",
+      "liveModel": false,
+      "synthetic": true,
+      "url": "http://127.0.0.1:17834/#/agent",
+      "dates": [
+        "2026-09-05",
+        "2026-09-12",
+        "2026-09-19",
+        "2026-09-26",
+        "2026-10-02",
+        "2026-10-03",
+        "2026-10-04",
+        "2026-10-06",
+        "2026-10-10",
+        "2026-10-17",
+        "2026-10-24",
+        "2026-10-31",
+        "2026-11-07",
+        "2026-11-14",
+        "2026-11-21",
+        "2026-11-28"
+      ]
+    },
+    "businessChecksPassed": 14,
+    "liveModelCalls": 0,
+    "driver": "scripted-test-only",
+    "modelUnderstandingVerified": false,
+    "browserRenderedVerified": false,
+    "browserFailure": "The browser access host is unavailable",
+    "full": {
+      "courses": 16,
+      "ledgerEntries": 32,
+      "attendedPerStudent": 16
+    },
+    "narrow": {
+      "courses": 12,
+      "ledgerEntries": 24,
+      "attendedPerStudent": 12
+    },
+    "restartReadback": {
+      "passed": true,
+      "serviceRestarted": true,
+      "osRebootTested": false,
+      "liveModel": false,
+      "readback": [
         {
-          "id": "cmxhr45860003acmkbgqlt5li",
-          "teacherId": "cmxhr456j0000acmkniuuu54d",
-          "name": "A",
-          "grade": "高二",
-          "source": "本地合成强度验证",
-          "currentStatus": "active",
-          "stageGoal": null,
-          "unitPriceCents": null,
-          "createdAt": "2026-12-10T16:08:15.221Z",
-          "updatedAt": "2026-12-10T16:08:15.221Z"
+          "label": "full",
+          "schedules": 16,
+          "entries": 32,
+          "passed": true
         },
         {
-          "id": "cmxhr458f0004acmkuhvgzqxr",
-          "teacherId": "cmxhr456j0000acmkniuuu54d",
-          "name": "B",
-          "grade": "高二",
-          "source": "本地合成强度验证",
-          "currentStatus": "active",
-          "stageGoal": null,
-          "unitPriceCents": null,
-          "createdAt": "2026-12-10T16:08:15.231Z",
-          "updatedAt": "2026-12-10T16:08:15.231Z"
+          "label": "narrow",
+          "schedules": 12,
+          "entries": 24,
+          "passed": true
         }
       ],
-      "total": 2
+      "httpLogin": true,
+      "httpStudents": true,
+      "students": {
+        "items": [
+          {
+            "id": "cmxhr45860003acmkbgqlt5li",
+            "teacherId": "cmxhr456j0000acmkniuuu54d",
+            "name": "A",
+            "grade": "高二",
+            "source": "本地合成强度验证",
+            "currentStatus": "active",
+            "stageGoal": null,
+            "unitPriceCents": null,
+            "createdAt": "2026-12-10T16:08:15.221Z",
+            "updatedAt": "2026-12-10T16:08:15.221Z"
+          },
+          {
+            "id": "cmxhr458f0004acmkuhvgzqxr",
+            "teacherId": "cmxhr456j0000acmkniuuu54d",
+            "name": "B",
+            "grade": "高二",
+            "source": "本地合成强度验证",
+            "currentStatus": "active",
+            "stageGoal": null,
+            "unitPriceCents": null,
+            "createdAt": "2026-12-10T16:08:15.231Z",
+            "updatedAt": "2026-12-10T16:08:15.231Z"
+          }
+        ],
+        "total": 2
+      },
+      "checkedAt": "2026-12-10T16:11:15.460Z"
     },
-    "checkedAt": "2026-12-10T16:11:15.460Z"
-  },
-  "remaining": {
-    "realDeepseek": "等待本次费用授权；已登记deepseek别名，KeePassXC当前未运行",
-    "browser": "控制宿主不可用，未核对页面渲染"
+    "remaining": {
+      "realDeepseek": "等待本次费用授权；已登记deepseek别名，KeePassXC当前未运行",
+      "browser": "控制宿主不可用，未核对页面渲染"
+    }
   }
 }

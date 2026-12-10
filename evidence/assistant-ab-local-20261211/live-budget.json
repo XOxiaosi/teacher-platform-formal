@@ -1,0 +1,38 @@
+{
+  "authorization": {
+    "kind": "ab-deepseek-30cny/v1",
+    "day": "2026-12-11",
+    "ceilingMicroCny": 30000000,
+    "closed": true,
+    "closedAt": "2026-12-10T18:39:16.175Z",
+    "reason": "本地真实回放已完成",
+    "continuationReason": "补齐原话的国庆星期二四六口径，沿用本次30元累计上限"
+  },
+  "budget": {
+    "configured": true,
+    "day": "2026-12-11",
+    "resetsAt": "2026-12-11T16:00:00.000Z",
+    "tokenLimit": 2000000,
+    "costLimitMicroCny": 0,
+    "heldTokens": 1348682,
+    "heldCostMicroCny": 3110782,
+    "unresolvedCalls": 0,
+    "remainingTokens": 651318,
+    "remainingCostMicroCny": 0,
+    "reconciliationRequired": false
+  },
+  "sourceCommit": "9cb267eeb62f73a9f8a54844c15cb2b1dcf7afbd",
+  "usage": {
+    "calls": 75,
+    "inputTokens": 1279779,
+    "outputTokens": 68903,
+    "peakCostMicroCny": 3110782
+  },
+  "pricing": {
+    "source": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+    "model": "deepseek-flash",
+    "inputCnyPerMillion": 2,
+    "outputCnyPerMillion": 8,
+    "method": "统一按高峰、输入缓存未命中价格向上取整，保守核算，不作供应商账单金额。"
+  }
+}

@@ -8,5 +8,15 @@
     "packages/admin/src/styles/admin-usage.css": "eae62a21d86dd8787c61960d1420dd2634732931761e68ebcc930c7e60358b84",
     "packages/admin/src/styles/admin.css": "b598640c0e68530c4761b4760722c7eeff1de773096db994b06de2ebf226d7e3",
     "packages/admin/src/styles/feedback-board.css": "516c41a8f6c7b3e42672757b8fae126842c50de476d5fa2d5ece881b30751915"
-  }
+  },
+  "liveRecheckedAt": "2026-12-10T18:44:14.577142+00:00",
+  "trackedAdminMatches": {
+    "packages/admin/src/app/AdminShell.tsx": true,
+    "packages/admin/src/main.tsx": true,
+    "packages/admin/src/pages/OverviewPlaceholder.tsx": true,
+    "packages/admin/src/styles/admin-usage.css": true,
+    "packages/admin/src/styles/admin.css": true,
+    "packages/admin/src/styles/feedback-board.css": true
+  },
+  "outsideTaskLogSectionSha256": "19c31ffba82ebfbc7e736302171b8dbaf54b6be6efc8f71baa437ba23352fc3d"
 }

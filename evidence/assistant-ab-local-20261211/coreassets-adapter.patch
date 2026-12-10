@@ -1,0 +1,230 @@
+--- assets-before-KeePass2.py
++++ assets.py
+@@ -1 +1 @@
+-"""Read an explicitly registered asset with KeePassXC and run one local command."""
++"""Read an explicitly registered asset and run one local command."""
+@@ -3,0 +4 @@
++import getpass
+@@ -10,0 +12 @@
++import warnings
+@@ -17,0 +20,15 @@
++try:
++    settings = ROOT / "backend.json"
++    default_backend = json.loads(settings.read_text(encoding="utf-8-sig"))["backend"] if settings.exists() else "keepassxc"
++except (OSError, ValueError, KeyError):
++    raise SystemExit("核心资产后端设置无效，已停止读取。")
++BACKEND = os.environ.get("CORE_ASSETS_BACKEND", default_backend)
++if BACKEND not in ("keepassxc", "keepass2"):
++    raise SystemExit("不支持的核心资产后端。")
++APP_LABEL = "KeePassXC"
++SOCKET = None
++if BACKEND == "keepass2":
++    APP = ROOT / "alternatives" / "KeePass-2.62" / "KeePass.exe"
++    PAIRING = ROOT / "pairing-keepass2.json"
++    APP_LABEL = "KeePass 2"
++    SOCKET = rf"\\.\pipe\keepassxc\{getpass.getuser()}\kpxc_server"
+@@ -20 +37,2 @@
+-FIELDS = ("kind", "description", "endpoint", "ssh_alias", "credential_url")
++FIELDS = ("kind", "description", "endpoint", "ssh_alias", "credential_url", "backend")
++BINDING_ROOT = ROOT / "bindings-keepass2"
+@@ -24,0 +43,21 @@
++
++
++def bind_keepass2_entry(alias, url, entry):
++    # KeePassNatMsg omits group names. Its native user approval remains required;
++    # bind the uniquely returned exact alias to its stable entry UUID and URL.
++    entry_uuid = entry.get("uuid", "")
++    if not isinstance(entry_uuid, str) or not re.fullmatch(r"[a-fA-F0-9]{32}", entry_uuid):
++        raise AssetError("密码条目的稳定标识无效，已停止读取。")
++    expected = {"alias": alias, "url": url, "entry_uuid": entry_uuid.lower()}
++    BINDING_ROOT.mkdir(mode=0o700, exist_ok=True)
++    binding = BINDING_ROOT / f"{alias}.json"
++    try:
++        with binding.open("x", encoding="utf-8") as output:
++            json.dump(expected, output)
++    except FileExistsError:
++        try:
++            current = json.loads(binding.read_text(encoding="utf-8"))
++        except (OSError, ValueError) as error:
++            raise AssetError("凭据条目绑定无法读取，已停止读取。") from error
++        if current != expected:
++            raise AssetError("凭据条目与已授权绑定不符，已停止读取。")
+@@ -40,0 +80,2 @@
++        if "backend" in entry and (entry["backend"] != "wincred" or entry["kind"] != "api"):
++            raise AssetError(f"{alias} 的凭据后端配置无效。")
+@@ -56,0 +98,2 @@
++    if SOCKET:
++        options.extend(["--socket", SOCKET])
+@@ -63 +106 @@
+-        raise AssetError("连接 KeePassXC 超时或失败。请确认它已打开并查看是否有授权弹窗。") from error
++        raise AssetError('连接 密码管理器 超时或失败。请确认它已打开并查看是否有授权弹窗。') from error
+@@ -65 +108 @@
+-        raise AssetError("KeePassXC 已打开。请在本机窗口解锁 CoreAssets.kdbx。")
++        raise AssetError('密码管理器 已打开。请在本机窗口解锁 CoreAssets.kdbx。')
+@@ -69 +112 @@
+-        raise AssetError("KeePassXC 连接失败。请确认保管库已解锁，并查看是否有配对弹窗。")
++        raise AssetError('密码管理器 连接失败。请确认保管库已解锁，并查看是否有配对弹窗。')
+@@ -75 +118 @@
+-        raise AssetError("请先在 KeePassXC 创建 CoreAssets.kdbx。")
++        raise AssetError('请先在 密码管理器 创建 CoreAssets.kdbx。')
+@@ -84 +127 @@
+-            [str(tasklist), "/FI", "IMAGENAME eq KeePassXC.exe", "/FO", "CSV", "/NH"],
++            [str(tasklist), "/FI", f"IMAGENAME eq {APP.name}", "/FO", "CSV", "/NH"],
+@@ -88,2 +131,3 @@
+-        raise AssetError("无法检查 KeePassXC 的运行状态。") from error
+-    return any(line.lower().startswith(b'"keepassxc.exe",') for line in result.stdout.splitlines())
++        raise AssetError('无法检查 密码管理器 的运行状态。') from error
++    expected = f'"{APP.name}",'.lower().encode()
++    return any(line.lower().startswith(expected) for line in result.stdout.splitlines())
+@@ -96 +140 @@
+-        raise AssetError("找不到核心资产目录中的 KeePassXC 程序。")
++        raise AssetError('找不到核心资产目录中的 密码管理器 程序。')
+@@ -106 +150,93 @@
+-        raise AssetError("KeePassXC 启动失败。")
++        raise AssetError('密码管理器 启动失败。')
++
++
++def windows_credential_api():
++    import ctypes as ct
++    from ctypes import wintypes as wt
++
++    class Credential(ct.Structure):
++        _fields_ = [
++            ("Flags", wt.DWORD), ("Type", wt.DWORD),
++            ("TargetName", wt.LPWSTR), ("Comment", wt.LPWSTR),
++            ("LastWritten", wt.FILETIME), ("CredentialBlobSize", wt.DWORD),
++            ("CredentialBlob", ct.POINTER(ct.c_ubyte)), ("Persist", wt.DWORD),
++            ("AttributeCount", wt.DWORD), ("Attributes", ct.c_void_p),
++            ("TargetAlias", wt.LPWSTR), ("UserName", wt.LPWSTR),
++        ]
++
++    ptr_type = ct.POINTER(Credential)
++    advapi = ct.WinDLL("Advapi32", use_last_error=True)
++    advapi.CredReadW.argtypes = (wt.LPCWSTR, wt.DWORD, wt.DWORD, ct.POINTER(ptr_type))
++    advapi.CredReadW.restype = wt.BOOL
++    advapi.CredFree.argtypes = (ct.c_void_p,)
++    advapi.CredFree.restype = None
++    advapi.CredWriteW.argtypes = (ptr_type, wt.DWORD)
++    advapi.CredWriteW.restype = wt.BOOL
++    return ct, Credential, ptr_type, advapi
++
++
++def get_wincred_token(alias):
++    ct, _, ptr_type, advapi = windows_credential_api()
++    target = f"Xiaosi.CoreAssets/api/{alias}"
++    ptr = ptr_type()
++    if not advapi.CredReadW(target, 1, 0, ct.byref(ptr)):
++        if ct.get_last_error() == 1168:
++            raise AssetError(f"Windows 凭据管理器尚未登记 {alias}。")
++        raise AssetError("当前 Windows 登录会话无法读取该凭据。")
++    try:
++        item = ptr.contents
++        if item.Persist != 2:
++            raise AssetError("凭据须设为仅在此计算机持久保存。")
++        if not item.CredentialBlobSize or not item.CredentialBlob:
++            raise AssetError("Windows 凭据为空。")
++        try:
++            token = ct.string_at(item.CredentialBlob, item.CredentialBlobSize).decode("utf-16-le")
++        except UnicodeDecodeError:
++            raise AssetError("Windows 凭据的格式无效。") from None
++        if not re.fullmatch(r"[!-~]+", token):
++            raise AssetError("API 密钥格式无效。")
++        return token
++    finally:
++        advapi.CredFree(ptr)
++
++
++def enroll_wincred(alias, *, skip_existing=False):
++    if asset(alias).get("backend") != "wincred":
++        raise AssetError(f"{alias} 未登记为 Windows 凭据。")
++    if not (sys.stdin.isatty() and sys.stderr.isatty()):
++        raise AssetError("请在本机 PowerShell 窗口录入，不能从命令参数或管道传入密钥。")
++    ct, credential_type, ptr_type, advapi = windows_credential_api()
++    target = f"Xiaosi.CoreAssets/api/{alias}"
++    ptr = ptr_type()
++    if advapi.CredReadW(target, 1, 0, ct.byref(ptr)):
++        advapi.CredFree(ptr)
++        if skip_existing:
++            print(f"{alias} 已登记，未覆盖。")
++            return
++        raise AssetError(f"{alias} 的凭据已存在，不会覆盖。")
++    if ct.get_last_error() != 1168:
++        raise AssetError("无法检查现有试点凭据。")
++    try:
++        with warnings.catch_warnings():
++            warnings.simplefilter("error", getpass.GetPassWarning)
++            secret = getpass.getpass(f"{alias} 的专用 API Key（不回显，直接回车跳过）：")
++    except getpass.GetPassWarning:
++        raise AssetError("当前窗口不能安全隐藏输入，未录入。") from None
++    if not secret:
++        print(f"{alias} 已跳过。")
++        return
++    pattern = r"sk-[!-~]{12,}" if alias == "openai-win-pilot" else r"[!-~]+"
++    if not re.fullmatch(pattern, secret):
++        raise AssetError(f"{alias} 未写入。请输入无空格的 API Key。")
++    encoded = secret.encode("utf-16-le")
++    if len(encoded) > 2560:
++        raise AssetError("未写入。密钥超出 Windows 凭据长度限制。")
++    buffer = (ct.c_ubyte * len(encoded)).from_buffer_copy(encoded)
++    credential = credential_type(Type=1, TargetName=target, CredentialBlobSize=len(buffer),
++                                 CredentialBlob=buffer, Persist=2, UserName=alias)
++    try:
++        if not advapi.CredWriteW(ct.byref(credential), 0):
++            raise AssetError("Windows 凭据未能保存。")
++    finally:
++        ct.memset(buffer, 0, len(buffer))
++    print(f"{alias} 已保存在当前 Windows 账户，尚未验证上游 API。")
+@@ -112,0 +249,2 @@
++    if entry.get("backend") == "wincred":
++        return get_wincred_token(alias)
+@@ -118 +256,2 @@
+-    response = helper("get", "--raw", data=f"url={url}\n\n".encode(), request_unlock=True)
++    response = helper("get", "--raw", data=f"url={url}\n\n".encode(), request_unlock=True,
++                      timeout=180 if BACKEND == "keepass2" else 16)
+@@ -122 +261 @@
+-        raise AssetError("KeePassXC 返回了无法读取的凭据响应。") from error
++        raise AssetError('密码管理器 返回了无法读取的凭据响应。') from error
+@@ -125 +264 @@
+-        if entry.get("name") == alias and entry.get("group") == GROUP
++        if entry.get("name") == alias and (BACKEND == "keepass2" or entry.get("group") == GROUP)
+@@ -128,0 +268,2 @@
++    if BACKEND == "keepass2":
++        bind_keepass2_entry(alias, url, matches[0])
+@@ -155 +296 @@
+-    sub.add_parser("status")
++    sub.add_parser("status").add_argument("alias", nargs="?")
+@@ -156,0 +298,2 @@
++    sub.add_parser("enroll-win-pilot")
++    sub.add_parser("enroll-win").add_argument("aliases", nargs="+")
+@@ -167,0 +311,6 @@
++            if args.alias:
++                if asset(args.alias).get("backend") != "wincred":
++                    raise AssetError("请用不带别名的 status 检查现有密码本。")
++                get_wincred_token(args.alias)
++                print("Windows 凭据可读取，尚未验证上游 API。")
++                return 0
+@@ -170 +319 @@
+-                raise AssetError("KeePassXC 未运行。执行 run 时会自动打开核心资产库。")
++                raise AssetError('密码管理器 未运行。执行 run 时会自动打开核心资产库。')
+@@ -175 +324 @@
+-                raise AssetError("请先在 KeePassXC 创建并解锁 CoreAssets.kdbx。")
++                raise AssetError('请先在 密码管理器 创建并解锁 CoreAssets.kdbx。')
+@@ -178 +327 @@
+-            print("请在 KeePassXC 窗口确认配对，连接名填写 Codex。", flush=True)
++            print('请在 密码管理器 窗口确认配对，连接名填写 Codex。', flush=True)
+@@ -180,0 +330,15 @@
++        elif args.action == "enroll-win-pilot":
++            enroll_wincred("openai-win-pilot")
++        elif args.action == "enroll-win":
++            aliases = tuple(dict.fromkeys(args.aliases))
++            for alias in aliases:
++                if asset(alias).get("backend") != "wincred":
++                    raise AssetError(f"{alias} 未登记为 Windows 凭据。")
++            failed = False
++            for alias in aliases:
++                try:
++                    enroll_wincred(alias, skip_existing=True)
++                except AssetError as error:
++                    print(error, file=sys.stderr)
++                    failed = True
++            return int(failed)

@@ -1,0 +1,16 @@
+{
+  "software": "KeePass 2.62",
+  "portable": true,
+  "source": "https://keepass.info/download.html",
+  "packageSha256": "49B008E4CA9E9DB9CB22E1173EC0F7676235B5309D7B47213CF81010CD1BBEED",
+  "authenticode": "Valid: Dominik Reichl",
+  "compatibilityPlugin": "KeePassNatMsg v2.0.17",
+  "pluginSource": "https://github.com/smorks/keepassnatmsg/releases/tag/v2.0.17",
+  "pluginArchiveSha256": "4AE61924D286D0072412ABA93521D7C98F6455E89D718F4377C2855C35E49D26",
+  "pluginMaintenanceStatus": "上游维护模式",
+  "deepseekReadVerified": true,
+  "userConfirmedSave": true,
+  "managerRestartAfterPairingVerified": false,
+  "oldProgramAndVaultRetained": true,
+  "accessControl": "保留原条目访问确认，名称/登记网址/稳定UUID绑定；仅本轮DeepSeek读取已实际验证。"
+}

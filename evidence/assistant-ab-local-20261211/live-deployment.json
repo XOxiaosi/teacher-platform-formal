@@ -1,0 +1,31 @@
+{
+  "kind": "ab-real-deepseek-test/v1",
+  "root": "D:/xiaosi/worktrees/teacher-platform-d1-d3-20261210",
+  "pid": 31748,
+  "port": 17835,
+  "liveModel": true,
+  "url": "http://127.0.0.1:17835/#/agent",
+  "authorization": {
+    "kind": "ab-deepseek-30cny/v1",
+    "day": "2026-12-11",
+    "ceilingMicroCny": 30000000,
+    "closed": true,
+    "closedAt": "2026-12-10T18:39:16.175Z",
+    "reason": "本地真实回放已完成",
+    "continuationReason": "补齐原话的国庆星期二四六口径，沿用本次30元累计上限"
+  },
+  "sourceCommit": "9cb267eeb62f73a9f8a54844c15cb2b1dcf7afbd",
+  "currentBudget": {
+    "configured": true,
+    "day": "2026-12-11",
+    "resetsAt": "2026-12-11T16:00:00.000Z",
+    "tokenLimit": 2000000,
+    "costLimitMicroCny": 0,
+    "heldTokens": 1348682,
+    "heldCostMicroCny": 3110782,
+    "unresolvedCalls": 0,
+    "remainingTokens": 651318,
+    "remainingCostMicroCny": 0,
+    "reconciliationRequired": false
+  }
+}
