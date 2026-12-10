@@ -125,6 +125,7 @@ RUN apt-get update \
 COPY --from=dsh-runtime /opt/dsh-production /opt/dsh
 COPY --from=build /app/scripts/dsh-teaching-host.ts ./scripts/dsh-teaching-host.ts
 COPY --from=build /app/scripts/dsh-host-budget.ts ./scripts/dsh-host-budget.ts
+COPY --from=build /app/scripts/dsh-backfill-outcomes.ts ./scripts/dsh-backfill-outcomes.ts
 COPY --from=build /app/scripts/dsh-teaching-compaction.ts ./scripts/dsh-teaching-compaction.ts
 COPY --from=build /app/scripts/dsh-teaching-host-protocol.ts ./scripts/dsh-teaching-host-protocol.ts
 COPY --from=build /app/scripts/dsh-teaching-system-prompt.ts ./scripts/dsh-teaching-system-prompt.ts
@@ -134,6 +135,7 @@ COPY --from=build /app/packages/backend/src/app/teaching-runtime/dsh-adapter-con
 COPY --from=build /app/packages/backend/src/app/teaching-runtime/runtime-driver.ts ./packages/backend/src/app/teaching-runtime/runtime-driver.ts
 COPY --from=build /app/packages/backend/src/app/teaching-runtime/teaching-batch-limits.ts ./packages/backend/src/app/teaching-runtime/teaching-batch-limits.ts
 COPY --from=build /app/packages/backend/src/app/teaching-runtime/teaching-capabilities.ts ./packages/backend/src/app/teaching-runtime/teaching-capabilities.ts
+COPY --from=build /app/packages/backend/src/app/teaching-runtime/operation-result-identity.ts ./packages/backend/src/app/teaching-runtime/operation-result-identity.ts
 # Exercise the trimmed runtime, not the larger build tree. No provider call.
 RUN cd /opt/dsh \
     && node --import tsx/esm -e 'const fs = await import("node:fs"); const { tryLockExclusive } = await import("./native/system/packages/entry/src/flock.ts"); const fd = fs.openSync("/tmp/dsh-production-check.lock", "w"); try { await tryLockExclusive(fd); } finally { fs.closeSync(fd); fs.unlinkSync("/tmp/dsh-production-check.lock"); }' \

@@ -3,6 +3,7 @@ export type { RuntimeLeaseScheduler } from './runtime-lease-monitor.js';
 import { createAiOperations } from './ai-operations.js';
 import { avoidUnsupportedDebtSettlement } from './debt-reply-safety.js';
 import { registerOperationTools } from './operation-tools.js';
+import { operationResultIdentity } from './operation-result-identity.js';
 import { deferredIntentRegistry } from './deferred-intent.js';
 import { readSavedExecutionResults } from './workspace-receipts.js';
 import { workspaceWriteGuard } from './workspace-write-guard.js';
@@ -424,12 +425,13 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
               return err(validationError('扣课次数无法从本轮指令核对，请向老师确认；如历史记录可确定，请省略扣课次数字段', 'deductionUnits'));
             }
             const result = await taskTools.execute(name, toolArgs);
-            const itemKey = hash({ name, args: toolArgs });
+            const itemKey = hash({ name, args: operationResultIdentity(name, toolArgs) });
             if (!result.ok) itemIssues.set(itemKey, { kind: 'failure', text: result.error.message });
             else {
               itemIssues.delete(itemKey);
               if (object(result.value) && result.value.saved === false && typeof result.value.question === 'string')
                 itemIssues.set(itemKey, { kind: 'question', text: result.value.question });
+              hadToolError = [...itemIssues.values()].some(item => item.kind === 'failure');
             }
             if (!result.ok) {
               if (['lessons.statusCorrection.prepare', 'lessons.correctAttendance'].includes(name)

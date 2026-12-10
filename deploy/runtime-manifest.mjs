@@ -2,6 +2,7 @@
 export const bridgeFiles = [
   'scripts/dsh-teaching-host.ts',
   'scripts/dsh-host-budget.ts',
+  'scripts/dsh-backfill-outcomes.ts',
   'scripts/dsh-teaching-compaction.ts',
   'scripts/dsh-teaching-host-protocol.ts',
   'scripts/dsh-teaching-system-prompt.ts',
@@ -11,6 +12,7 @@ export const bridgeFiles = [
   'packages/backend/src/app/teaching-runtime/runtime-driver.ts',
   'packages/backend/src/app/teaching-runtime/teaching-batch-limits.ts',
   'packages/backend/src/app/teaching-runtime/teaching-capabilities.ts',
+  'packages/backend/src/app/teaching-runtime/operation-result-identity.ts',
 ];
 
 export const dshEntrypoints = [

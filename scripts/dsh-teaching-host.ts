@@ -9,6 +9,7 @@ import {
 import { TEACHING_CAPABILITIES, isAdmittedTeachingCapability } from '../packages/backend/src/app/teaching-runtime/teaching-capabilities.js';
 import { publicTeachingBatchLimitNotice } from '../packages/backend/src/app/teaching-runtime/teaching-batch-limits.js';
 import { budgetedStream, createTextRequestMeter, createHostBudgetBridge, DshBudgetHostError, settledUsage, validHostBudget } from './dsh-host-budget.js';
+import { recoveredBackfillFormatErrors } from './dsh-backfill-outcomes.js';
 /** One-shot pinned-DSH host; JSONL protocol uses stdout, diagnostics use stderr. */
 type HostRequest = DshHostRunRequest;
 import { startDshHostProtocol } from './dsh-teaching-host-protocol.js';
@@ -235,7 +236,8 @@ export function summarizeDshTurn(events: any[], protocolFailed: boolean, intakeS
   const assistants = events.filter(event => event.type === 'assistant/message');
   const attempts = events.filter(event => event.type === 'assistant/attempt');
   const known = attempts.length === 0 && assistants.every(event => settledUsage(event.data?.usage) !== null);
-  const toolFailed = events.some(event => event.type === 'tool/result' && (event.data?.error
+  const recoveredErrors = recoveredBackfillFormatErrors(events);
+  const toolFailed = events.some(event => event.type === 'tool/result' && !recoveredErrors.has(event.seq) && (event.data?.error
     || event.data?.message?.content?.some((block: any) => block?.type === 'tool-result' && block.isError)));
   const ending = events.findLast(event => event.type === 'turn/end');
   const reason = ending?.data?.reason?.kind;
