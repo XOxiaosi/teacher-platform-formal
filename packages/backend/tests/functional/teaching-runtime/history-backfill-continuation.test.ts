@@ -51,6 +51,19 @@ describe('bounded history for historical class backfill follow-ups', () => {
     return { prisma, teacherId, conversation, send };
   }
 
+  it.each(['每次都来了', '他俩一次没落，都按出勤记', '那就录到十月底', '名字写错了，阿乙改成阿乙乙'])('接住本事项的明确补充：%s', async followUp => {
+    const { conversation, send } = fixture();
+    const current = await conversation();
+    await send(current, original, checkIn);
+    expect((await send(current, followUp)).input.history).toHaveLength(3);
+  });
+  it('跨日明确补充仍读原事项，普通重试不复用旧授权', async () => {
+    const { prisma, conversation, send } = fixture();
+    const current = await conversation();
+    const past = await send(current, original, checkIn);
+    await prisma.conversationTurn.update({ where: { id: past.receipt.userTurnId }, data: { createdAtTs: new Date(Date.now() - 48 * 3600000) } });
+    expect((await send(current, '每次都来了')).input.history).toHaveLength(3);
+  });
   it.each(['录入前十次课', '先只补到10/31', '再次尝试', '对的，你写不进去吗'])('remembers the batch for %s while keeping the current authorization source', async (followUp) => {
     const { prisma, teacherId, conversation, send } = fixture();
     const current = await conversation();

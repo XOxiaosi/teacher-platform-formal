@@ -1,6 +1,8 @@
 import { err, ok, validationError } from '@teacher-platform/contracts';
 import { object } from './deferred-intent-format.js';
 import { hasSourceAmount, hasSourceNumber, hasSourcePrice } from './source-numbers.js';
+import { operationSource, type SourceOperationTarget } from './source-operation-target.js';
+import { sourcePaymentDay, paymentLocalDay } from './source-payment-day.js';
 
 export const SOURCE_WRITE_NOT_AUTHORIZED = '原话没有授权这项操作';
 
@@ -44,9 +46,9 @@ export function sourceEvidenceMatchesStudent(source: string, evidence: string, n
 }
 
 const rules: Array<[RegExp, RegExp]> = [
-  [/^payments\./u, /缴费|交费|付款|收款|支付|预交|充值|交了|缴了|付了|收了|更正.{0,8}(?:款|金额)/u],
+  [/^payments\./u, /缴费|交费|付款|收款|支付|预交|充值|交了|缴了|付了|收了|(?:转来|到账).{0,12}(?:元|块)|更正.{0,8}(?:款|金额)/u],
   [/^lessons\.(?:complete|backfill|statusCorrection)/u, /完课|上完|上过|上了|已上|补录|补记|出勤|扣课|扣.{0,6}课时|考勤|缺勤|(?:各|分别).{0,5}上.{0,5}节.{0,8}扣|(?:今天|今日).{0,8}课.{0,4}(?:记了|登记|记上)|更正.{0,6}(?:课时|课次|出勤)/u],
-  [/^scheduling\.(?:cancel|rule\.endFrom)/u, /删除|取消|停课|停止/u],
+  [/^scheduling\.(?:cancel|rule\.endFrom)/u, /删除|取消|停课|停止|课.{0,8}停(?:一下|掉|了)/u],
 ];
 
 const unquotedSource = (source: string) => source.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
@@ -88,21 +90,27 @@ export function validateDebtSource(source: string, amountCents: unknown) {
     ? ok(undefined) : err(validationError('欠费金额须与本轮老师提供的金额一致', 'authorization'));
 }
 // Value evidence supplements (never replaces) tenant, version and transaction checks.
-export function validateSourceWriteScope(source: string, tool: string, args: unknown, now: Date) {
-  const text = unquotedSource(source);
+export function validateSourceWriteScope(source: string, tool: string, args: unknown, now: Date, target?: SourceOperationTarget) {
+  if (/^(?:如果|假如|比如|转发|引用|家长说|学生说)/u.test(unquotedSource(source).trim()))
+    return err(validationError(SOURCE_WRITE_NOT_AUTHORIZED, 'authorization'));
+  const text = operationSource(unquotedSource(source), target);
+  if (target && !text.trim()) return err(validationError('本轮原话没有授权所选对象的操作', 'authorization'));
+  if (object(args) && object(args.changes) && /其他(?:资料|信息|字段).{0,8}(?:不要|不用|别)/u.test(text)
+    && Object.keys(args.changes).some(key => key !== 'unitPriceCents'))
+    return err(validationError('本轮只授权修改单价，其他资料未修改', 'authorization'));
   if (tool === 'scheduling.prepare' && object(args) && args.recurrence === 'weekly' && !/每周|每星期|每个星期|每礼拜/u.test(text))
     return err(validationError('原话没有授权每周重复排课，请先确认', 'authorization'));
   if (/(?:隔壁班|其他老师|别的老师|不是我的学生|不在我班)/u.test(text)) return err(validationError('涉及其他老师的学生，请先明确本班对象，未写入', 'authorization'));
   if (/(?:全扣|扣光|扣掉.{0,8}全部|清零)/u.test(text) && !/(?:确认|同意|就这样)/u.test(text)) return err(validationError('清空全部课时需要老师明确确认，未写入', 'authorization'));
   if (/^(?:lessons|payments)\./u.test(tool) && /撤回|撤销/u.test(text.replace(/(?:原因[是为：:]|备注[为：:]).*$/u, ''))) return err(validationError('撤回必须使用原写入回执，不得另写一笔补偿操作', 'authorization'));
   const rule = rules.find(([pattern]) => pattern.test(tool));
-  if (rule && (!rule[1].test(text) || /^(?:如果|假如|比如|转发|引用|家长说|学生说)|(?:不要|不用|别|不必).{0,12}(?:缴费|付款|交|付|收|扣课|完课|补录|删除|取消)/u.test(text)))
+  const colloquialComplete = /^lessons\.complete/u.test(tool) && /课.{0,8}结束了/u.test(text) && /(?:记|登记).{0,6}(?:已完成|完成)/u.test(text);
+  if (rule && ((!rule[1].test(text) && !colloquialComplete) || /^(?:如果|假如|比如|转发|引用|家长说|学生说)|(?:不要|不用|别|不必|先不).{0,12}(?:缴费|付款|交|付|收|扣|完课|补录|删除|取消|停|动|办理|保存|登记|记录|记账|录入)/u.test(text)))
     return err(validationError(SOURCE_WRITE_NOT_AUTHORIZED, 'authorization'));
   const numericEvidence = (n: unknown) => hasSourceNumber(text, n);
   const dayEvidence = (value: string) => {
-    const day = value.slice(0, 10), [y, m, d] = day.split('-').map(Number);
-    return text.includes(day) || text.includes(`${y}年${m}月${d}日`) || text.includes(`${y}/${m}/${d}`)
-      || /今天|今日/u.test(text) && day === new Date(now.getTime() + 28_800_000).toISOString().slice(0, 10);
+    const day = paymentLocalDay(value);
+    return day !== undefined && day === sourcePaymentDay(text, now, day);
   };
   const visit = (value: unknown): boolean => {
     if (Array.isArray(value)) return value.every(visit);
@@ -110,7 +118,10 @@ export function validateSourceWriteScope(source: string, tool: string, args: unk
     for (const [key, v] of Object.entries(value)) {
       if (key === 'amount' && !hasSourceAmount(text, v)) return false;
       if (['units', 'lessonCount'].includes(key) && !numericEvidence(v)) return false;
-      if (key === 'unitPriceCents' && (typeof v !== 'number' || /不要|不用|别|假如|如果/u.test(text) || !hasSourcePrice(text, v / 100))) return false;
+      if (key === 'unitPriceCents') {
+        const priceSource = text.split(/[，。；;\n]/u).filter(clause => !/其他(?:资料|信息|字段).{0,8}(?:不要|不用|别)/u.test(clause)).join('，');
+        if (typeof v !== 'number' || /不要|不用|别|假如|如果/u.test(priceSource) || !hasSourcePrice(priceSource, v / 100)) return false;
+      }
       if (key === 'paidAt' && (typeof v !== 'string' || !dayEvidence(v))) return false;
       if (!visit(v)) return false;
     }

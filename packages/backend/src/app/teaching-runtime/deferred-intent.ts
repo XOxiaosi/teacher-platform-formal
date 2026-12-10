@@ -1,5 +1,6 @@
 import { historicalGroupWriteExcluded, naturalHistoricalGroupRequest, explicitReviewRequested, SOURCE_WRITE_NOT_AUTHORIZED, validateSourceWriteScope } from './source-write-scope.js';
 import { paymentIntentDefaults } from './payment-intent-defaults.js';
+import { operationSource, sourceOperationTarget } from './source-operation-target.js';
 import { resolveStudentCreation } from './student-name-decision.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { err, internalError, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
@@ -126,17 +127,18 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
               && lesson.lessonLedgerEntries.reduce((sum, entry) => sum + entry.lessonDelta, 0) === 0);
           }
           let sourceProof = args;
+          const sourceText = decryptFieldValue(options.cipher, source.content);
+          const operationTarget = await sourceOperationTarget(tx, options.cipher, options.teacherId, args);
           if (definition.name === 'payments.create.prepare') {
-            const normalized = await paymentIntentDefaults(tx, options.teacherId, decryptFieldValue(options.cipher, source.content), args, now);
+            const normalized = await paymentIntentDefaults(tx, options.teacherId, operationSource(sourceText, operationTarget), args, now);
             if (!normalized.ok) return normalized;
             sourceProof = normalized.value;
           }
           // Same authenticated utterance retried from another message replays the original receipt.
-          const sourceText = decryptFieldValue(options.cipher, source.content);
           const sourceHash = intentHash(sourceText);
           const attendanceCorrection = definition.name === 'lessons.statusCorrection.prepare';
           const historicalGroup = definition.name === SHARED_HISTORICAL_COMPLETION_TOOL;
-          const scoped = validateSourceWriteScope(sourceText, definition.name, sourceProof, now);
+          const scoped = validateSourceWriteScope(sourceText, definition.name, sourceProof, now, operationTarget);
           const earlier = historicalGroup ? options.historicalBackfillSourceMessages ?? [] : [];
           const naturalGroup = historicalGroup && naturalHistoricalGroupRequest(sourceText);
           const attendanceConfirmed = options.historicalBackfillAttendanceConfirmed === true;
@@ -161,7 +163,7 @@ export function deferredIntentRegistry(registry: ToolRegistry, options: Deferred
             const history = parseSharedHistory(args, now);
             if (!history.ok) return history;
             if (intentResolution !== 'clear') return askGroup('请补充这批课的学生、日期或出勤信息。');
-            const scope = sharedHistoryScope([...earlier, sourceText]);
+            const scope = sharedHistoryScope([...earlier, sourceText], Number(history.value.sessions[0]!.day.slice(0, 4)));
             const range = validateSharedHistoryScope(scope, history.value.sessions);
             if (!range.ok) return range;
             if (scope.first !== undefined && earlier.length && isSharedHistoryReference(sourceText)) {

@@ -4,7 +4,7 @@ import { createAiOperations } from './ai-operations.js';
 import { avoidUnsupportedDebtSettlement } from './debt-reply-safety.js';
 import { registerOperationTools } from './operation-tools.js';
 import { deferredIntentRegistry } from './deferred-intent.js';
-import { readSavedExecutionSummaries } from './workspace-receipts.js';
+import { readSavedExecutionResults } from './workspace-receipts.js';
 import { workspaceWriteGuard } from './workspace-write-guard.js';
 import { registerTeachingProposals } from './teaching-proposals.js';
 import { correctionArguments, correctionDeductionMatchesMessage, explicitUndoRequest } from './source-write-scope.js';
@@ -365,18 +365,21 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         if (monitor.lost) return failed(runtimeFailure('教学任务租约已丢失，拒绝启动运行器', false));
         const preparedIds = new Set<string>();
         const directResults = new Map<string, string>();
+        const undoResults = new Set<string>();
+        const itemIssues = new Map<string, { kind: 'failure' | 'question'; text: string }>();
         const batchLimitNotices = new Set<string>();
         let backfillQuestion: string | undefined;
         let hadToolError = false;
         let correctionNeedsTeacherCount = false;
         let savedStepSyncFailed = false;
+        let itemPartial = false;
         const finishSavedPartial = async (error: TeachingRuntimeError): Promise<Result<RunValue, CommonError>> => {
           await operations.report({ teacherId: input.teacherId, requestId: userTurn.id, kind: /timeout|超时/iu.test(error.message) ? 'timeout' : 'runtime_failed' }).catch(() => undefined);
           if (batchLimitNotices.size) error = { ...error, message: [...batchLimitNotices].join('\n'), retryable: false };
-          if (!directResults.size && error.field === 'DSH_EXECUTION_LIMIT') {
-            const previous = await readSavedExecutionSummaries(db, options.cipher, { teacherId: input.teacherId,
+          {
+            const previous = await readSavedExecutionResults(db, options.cipher, { teacherId: input.teacherId,
               conversationId: snapshot.conversationId, taskId: snapshot.id, executionId: execution.id });
-            for (const summary of previous) directResults.set(summary, summary);
+            for (const [key, summary] of previous) directResults.set(key, summary);
           }
           if (!directResults.size) return finishFailure(claimed, error);
           const partial = await options.tasks.finish({ ...claimed.lease, executionId: claimed.executionId, status: 'partial',
@@ -420,6 +423,13 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
               return err(validationError('扣课次数无法从本轮指令核对，请向老师确认；如历史记录可确定，请省略扣课次数字段', 'deductionUnits'));
             }
             const result = await taskTools.execute(name, toolArgs);
+            const itemKey = hash({ name, args: toolArgs });
+            if (!result.ok) itemIssues.set(itemKey, { kind: 'failure', text: result.error.message });
+            else {
+              itemIssues.delete(itemKey);
+              if (object(result.value) && result.value.saved === false && typeof result.value.question === 'string')
+                itemIssues.set(itemKey, { kind: 'question', text: result.value.question });
+            }
             if (!result.ok) {
               if (['lessons.statusCorrection.prepare', 'lessons.correctAttendance'].includes(name)
                 && result.error.field === 'deductionUnits') correctionNeedsTeacherCount = true;
@@ -437,8 +447,10 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
               && 'executionSource' in result.value && result.value.executionSource === 'agent-autosave'
               && 'saved' in result.value && result.value.saved === true
               && 'summary' in result.value && typeof result.value.summary === 'string') {
-              const key = 'pendingActionId' in result.value ? String(result.value.pendingActionId) : name;
+              const key = 'writeId' in result.value ? String(result.value.writeId)
+                : 'pendingActionId' in result.value ? String(result.value.pendingActionId) : itemKey;
               directResults.set(key, result.value.summary);
+              if (name === 'writes.undo') undoResults.add(key);
               if ('stepSyncWarning' in result.value) savedStepSyncFailed = true;
             } else if (result.ok && result.value && typeof result.value === 'object'
               && 'pendingActionId' in result.value && typeof result.value.pendingActionId === 'string') {
@@ -464,7 +476,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           output.value.reply = '无法从历史记录确定这节课应扣几次。本次更正尚未保存，请告诉我需要扣几节。';
         }
         const singleUndoPartial = output.value.status === 'waiting_input' && hadToolError
-          && directResults.size === 1 && directResults.has('writes.undo') && preparedIds.size === 0
+          && directResults.size === 1 && undoResults.size === 1 && preparedIds.size === 0
           && singleLatestUndoRequest(message);
         if (preparedIds.size && ['succeeded', 'waiting_input'].includes(output.value.status)) {
           // The real persisted intent determines the write state, never an AI
@@ -484,6 +496,8 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           }
         }
         output.value.reply = avoidUnsupportedDebtSettlement(output.value.reply);
+        for (const [key, summary] of await readSavedExecutionResults(db, options.cipher, { teacherId: input.teacherId,
+          conversationId: snapshot.conversationId, taskId: snapshot.id, executionId: execution.id })) directResults.set(key, summary);
         if (directResults.size) {
           const saved = [...directResults.values()].join('\n');
           output.value.reply = singleUndoPartial ? `${saved}\n撤回已完成，后续查询有步骤失败；如需进一步查询请重试。`
@@ -493,6 +507,13 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         if (batchLimitNotices.size) {
           const resolved = directResults.size || preparedIds.size ? output.value.reply : '';
           output.value.reply = [resolved, ...[...batchLimitNotices].filter(notice => !resolved.includes(notice))].filter(Boolean).join('\n');
+        }
+        if (itemIssues.size && !singleUndoPartial && !(batchLimitNotices.size === itemIssues.size && !directResults.size && !preparedIds.size)) {
+          const issues = [...itemIssues.values()].map(item => `${item.kind === 'question' ? '待补充' : '失败'}：${item.text}`);
+          const pending = preparedIds.size ? [output.value.reply.includes('尚未保存') ? '待确认：请核对确认卡，相关事项尚未保存。' : '请查看确认卡与执行回执。'] : [];
+          output.value.reply = [...directResults.values(), ...pending, ...issues].join('\n');
+          itemPartial = directResults.size > 0 || hadToolError && output.value.status === 'succeeded';
+          if (!itemPartial) output.value.status = 'waiting_input';
         }
         const outputCheckpoint = validCheckpoint(
           output.value.checkpoint,
@@ -509,8 +530,8 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         }
         const persisted = await persistCheckpoint(claimed, output.value);
         if (!persisted.ok) return finishSavedPartial({ ...persisted.error, retryable: true });
-        const partialToolFailure = hadToolError && output.value.status === 'succeeded';
-        const finishStatus = savedStepSyncFailed || partialToolFailure || singleUndoPartial ? 'partial' : output.value.status;
+        const partialToolFailure = hadToolError && (output.value.status === 'succeeded' || itemPartial);
+        const finishStatus = savedStepSyncFailed || partialToolFailure || singleUndoPartial || itemPartial ? 'partial' : output.value.status;
         const finished = await options.tasks.finish({
           ...claimed.lease,
           executionId: claimed.executionId,

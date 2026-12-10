@@ -8,20 +8,31 @@ import { captureBusiness, writeReversibleReceipt } from './reversible-write.js';
 import { canonicalIntent, object } from './deferred-intent-format.js';
 import { explicitReviewRequested, sourceEvidenceMatchesStudent, validateDebtSource, validateSourceWriteScope } from './source-write-scope.js';
 import { supersedeEditedContentSources } from '../../features/teaching-tasks/teaching-task-sources.js';
+import { sourceOperationTarget } from './source-operation-target.js';
 
 class Rollback extends Error { constructor(readonly result: Result<unknown, CommonError>) { super('workspace rollback'); } }
 
 export async function readSavedExecutionSummaries(db: Pick<PrismaClient, 'conversationTurn'>, cipher: FieldCipher | undefined,
   scope: { teacherId: string; conversationId: string; taskId: string; executionId: string }): Promise<string[]> {
+  return [...(await readSavedExecutionResults(db, cipher, scope)).values()];
+}
+
+export async function readSavedExecutionResults(db: Pick<PrismaClient, 'conversationTurn'>, cipher: FieldCipher | undefined,
+  scope: { teacherId: string; conversationId: string; taskId: string; executionId: string }): Promise<Map<string, string>> {
   const turns = await db.conversationTurn.findMany({ where: { ...scope, role: 'tool', redactedAtTs: null, invalidatedAtTs: null,
     eventKind: { in: ['step_result', 'agent_auto_save_receipt'] } },
-    select: { toolResults: true, eventKind: true }, orderBy: [{ createdAtTs: 'asc' }, { id: 'asc' }] });
-  return turns.flatMap(turn => {
+    select: { id: true, toolResults: true, eventKind: true }, orderBy: [{ createdAtTs: 'asc' }, { id: 'asc' }] });
+  const results = new Map<string, string>();
+  for (const turn of turns) {
     const data = decryptJsonFieldValue(cipher, turn.toolResults);
     const saved = turn.eventKind === 'step_result' && object(data) ? data.autoSaved : data;
-    return object(saved) && saved.executionSource === 'agent-autosave' && saved.saved === true
-      && typeof saved.summary === 'string' && saved.summary.trim() ? [saved.summary] : [];
-  });
+    if (object(saved) && saved.executionSource === 'agent-autosave' && saved.saved === true
+      && typeof saved.summary === 'string' && saved.summary.trim()) {
+      const id = typeof saved.writeId === 'string' ? saved.writeId : typeof saved.pendingActionId === 'string' ? saved.pendingActionId : turn.id;
+      results.set(id, saved.summary);
+    }
+  }
+  return results;
 }
 
 export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient: () => Promise<PrismaClient>; cipher: FieldCipher;
@@ -54,7 +65,8 @@ export function workspaceReceiptRegistry(base: ToolRegistry, input: { getClient:
           }
           let completionScheduleId: string | undefined;
           if (definition.name.startsWith('lessons.') && sourceText !== undefined) {
-            const scoped = validateSourceWriteScope(sourceText, definition.name, args, clock.value);
+            const target = await sourceOperationTarget(tx, input.cipher, context.teacherId, args);
+            const scoped = validateSourceWriteScope(sourceText, definition.name, args, clock.value, target);
             if (!scoped.ok) return scoped;
             const unquoted = sourceText.replace(/“[^”]*”|「[^」]*」|`[^`]*`|"[^"\n]*"/gu, ' ');
             const attendanceEvidence = /(?:来(?:了)?|上(?:完|了|过))[^，。；;\n]{0,8}(?:一|1)节课/u.exec(unquoted)?.[0];
