@@ -8,6 +8,7 @@ import {
 } from '../packages/backend/src/app/teaching-runtime/dsh-adapter-contract.js';
 import { TEACHING_CAPABILITIES, isAdmittedTeachingCapability } from '../packages/backend/src/app/teaching-runtime/teaching-capabilities.js';
 import { publicTeachingBatchLimitNotice } from '../packages/backend/src/app/teaching-runtime/teaching-batch-limits.js';
+import { GROUP_BACKFILL_FORMAT_ERROR } from '../packages/backend/src/app/teaching-runtime/operation-result-identity.js';
 import { budgetedStream, createTextRequestMeter, createHostBudgetBridge, DshBudgetHostError, settledUsage, validHostBudget } from './dsh-host-budget.js';
 import { recoveredBackfillFormatErrors } from './dsh-backfill-outcomes.js';
 /** One-shot pinned-DSH host; JSONL protocol uses stdout, diagnostics use stderr. */
@@ -47,7 +48,7 @@ function protocolError() { return new Error('DSH_TOOL_PROTOCOL_REJECTED'); }
 function businessError(error: { code: string; message: string; field?: string }): Error {
   const batchLimitNotice = publicTeachingBatchLimitNotice(error);
   if (batchLimitNotice) return new Error(`${error.code}: ${batchLimitNotice}`);
-  const publicMessages = new Set(['参与名单与课程形式不一致', '参与学生不存在', '请明确不重复的参与学生名单',
+  const publicMessages = new Set([GROUP_BACKFILL_FORMAT_ERROR, '参与名单与课程形式不一致', '参与学生不存在', '请明确不重复的参与学生名单',
     '请补充同一天内有效的开始和结束时间', '请提供具体日期，或每周星期以准备最近一次上课的确认卡',
     '这批堂数和老师指定的范围不一致，尚未补录', '这批日期超出老师指定的截止范围，尚未补录',
     '请按原补录清单的日期顺序选择前几堂，尚未补录',

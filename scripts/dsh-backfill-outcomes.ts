@@ -1,7 +1,7 @@
-import { operationResultIdentity } from '../packages/backend/src/app/teaching-runtime/operation-result-identity.js';
+import { operationResultIdentity, GROUP_BACKFILL_FORMAT_ERROR } from '../packages/backend/src/app/teaching-runtime/operation-result-identity.js';
 
 const TOOL = 'lessons_backfillGroupComplete_prepare';
-const ERROR = 'Error: VALIDATION_ERROR: 小班补录的形式已固定';
+const ERROR = `Error: VALIDATION_ERROR: ${GROUP_BACKFILL_FORMAT_ERROR}`;
 const object = (value: unknown): value is Record<string, any> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** A later correlated platform result can resolve a rejected extra format field

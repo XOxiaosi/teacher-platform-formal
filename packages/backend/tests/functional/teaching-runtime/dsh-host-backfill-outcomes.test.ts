@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeDshTurn } from '../../../../../scripts/dsh-teaching-host.js';
+import { summarizeDshTurn, createHostToolBridge } from '../../../../../scripts/dsh-teaching-host.js';
+import { GROUP_BACKFILL_FORMAT_ERROR } from '../../../src/app/teaching-runtime/operation-result-identity.js';
+import { parseSharedHistory } from '../../../src/app/teaching-runtime/shared-historical-completion-snapshot.js';
+import type { DshHostRunRequest } from '../../../src/app/teaching-runtime/dsh-adapter-contract.js';
 
 const session = { day: '2026-09-05', start: '19:00', end: '21:00', attendances: [{ studentId: 'a', status: 'attended', deductionUnits: 1 }] };
 const saved = { status: 'saved', saved: true, executionSource: 'agent-autosave', writeId: 'real-platform-receipt', summary: '已保存1堂' };
@@ -14,12 +17,24 @@ function pair(seq: number, args: unknown, value: unknown, failed = false): any[]
   ];
 }
 function events(value: unknown = saved, secondSession = session) {
-  return [...pair(4, { format: '小班', sessions: [session], intent: '初次提交' }, 'Error: VALIDATION_ERROR: 小班补录的形式已固定，请移除 format 字段', true),
+  return [...pair(4, { format: '小班', sessions: [session], intent: '初次提交' }, `Error: VALIDATION_ERROR: ${GROUP_BACKFILL_FORMAT_ERROR}`, true),
     ...pair(8, { sessions: [secondSession], intent: '修正多余字段' }, value),
     { type: 'assistant/message', seq: 12, data: { turn: 2, usage: { inputTokens: 12, outputTokens: 3, totalTokens: 15 }, message: { content: [{ type: 'text', text: '工具结果已返回' }] } } },
     { type: 'turn/end', seq: 13, data: { turn: 2, reason: { kind: 'completed' } } }];
 }
 describe('小班补录参数修正后的真实工具事件结算', () => {
+  it('实际业务校验经过公开协议投影后仍能被正确识别为已修正', async () => {
+    const request = { sessionId: 'synthetic', executionId: 'synthetic-execution', tools: [{ name: 'lessons.backfillGroupComplete.prepare' }] } as DshHostRunRequest;
+    const bridge = createHostToolBridge(request, () => undefined);
+    const outcome = bridge.execute('lessons.backfillGroupComplete.prepare', { format: '小班', sessions: [session] }).catch(error => error);
+    const result = parseSharedHistory({ format: '小班', sessions: [session] }, new Date('2026-12-11T00:00:00Z'));
+    expect(result.ok).toBe(false);
+    bridge.receive({ type: 'tool_result', sessionId: request.sessionId, executionId: request.executionId, callId: 1, result });
+    const error = await outcome;bridge.close();
+    const source = events();source[1].data.message.content[0].content[0].text = String(error);
+    expect(error.message).toContain('移除 format');
+    expect(summarizeDshTurn(source, false).outcome).toBe('completed');
+  });
   it.each([saved, { status: 'needs_clarification', saved: false, question: '哪堂缺勤？' },
     { status: 'pending_confirmation', saved: false, pendingActionId: 'platform-pending' }])('只消除已由同事项正式结果解决的格式错误', value => {
     const source = events(value), before = structuredClone(source);

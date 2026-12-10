@@ -1,4 +1,5 @@
 import { MAX_HISTORY_SESSIONS } from './teaching-batch-limits.js';
+import { GROUP_BACKFILL_FORMAT_ERROR } from './operation-result-identity.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { err, notFound, ok, validationError, type CommonError, type Result } from '@teacher-platform/contracts';
 import { createLessonLedgerService, type LessonLedgerBalance } from '../../features/payments/index.js';
@@ -85,7 +86,7 @@ export async function groupBackfillFactQuestion(db: HistoryDb, teacherId: string
 
 export function parseSharedHistory(raw: unknown, now: Date): Result<SharedHistoryRequest, CommonError> {
   if (plain(raw) && Object.hasOwn(raw, 'format'))
-    return invalidSharedHistory('小班补录的形式已固定，请移除 format 字段；业务参数只接受 sessions、location、note。');
+    return invalidSharedHistory(GROUP_BACKFILL_FORMAT_ERROR);
   if (!plain(raw) || !exactKeys(raw, ['sessions', 'location', 'note'])) return invalidSharedHistory('尚未整理出有效的小班补录清单');
   if (!Array.isArray(raw.sessions) || !raw.sessions.length) return invalidSharedHistory('请先列出实际要补录的小班课次');
   if (raw.sessions.length > MAX_HISTORY_SESSIONS) return invalidSharedHistory(`请提供 1 至 ${MAX_HISTORY_SESSIONS} 堂实际历史课程`);
