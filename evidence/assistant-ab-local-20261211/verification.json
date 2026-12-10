@@ -1,0 +1,1187 @@
+{
+  "synthetic": true,
+  "liveModelCalls": 0,
+  "dates": [
+    "2026-09-05",
+    "2026-09-12",
+    "2026-09-19",
+    "2026-09-26",
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-06",
+    "2026-10-10",
+    "2026-10-17",
+    "2026-10-24",
+    "2026-10-31",
+    "2026-11-07",
+    "2026-11-14",
+    "2026-11-21",
+    "2026-11-28"
+  ],
+  "tests": [
+    {
+      "name": "基准16堂，日历去重正确",
+      "passed": true,
+      "dates": [
+        "2026-09-05",
+        "2026-09-12",
+        "2026-09-19",
+        "2026-09-26",
+        "2026-10-02",
+        "2026-10-03",
+        "2026-10-04",
+        "2026-10-06",
+        "2026-10-10",
+        "2026-10-17",
+        "2026-10-24",
+        "2026-10-31",
+        "2026-11-07",
+        "2026-11-14",
+        "2026-11-21",
+        "2026-11-28"
+      ]
+    },
+    {
+      "name": "原话仅说有课时不自动登记出勤或扣课",
+      "passed": true,
+      "initial": {
+        "label": "full",
+        "message": "本地部署验证一下，我有AB两个学生，9月的每周六，10月的每周六，11月的每周六，再加上10月国庆期间的二四六，都有课，就按这个强度测试一下",
+        "clientRequestId": "cee2c31b-35e8-4b98-9dea-7c50871dbe97",
+        "httpStatus": 202,
+        "replayed": false,
+        "taskId": "cmxhr45930009acmk3swexsl0",
+        "executionId": "cmxhr45910007acmkdziyam9v",
+        "status": "waiting_input",
+        "reply": "本地合成验证：先确认2026年、国庆10月2/4/6号，共16堂。尚未登记出勤或扣课；请补充每堂时间、是否上过、出勤与扣次。"
+      },
+      "initialState": {
+        "schedules": [],
+        "entries": [],
+        "balances": [
+          {
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "name": "A",
+            "purchased": 0,
+            "attended": 0,
+            "adjustments": 0,
+            "remaining": 0
+          },
+          {
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "name": "B",
+            "purchased": 0,
+            "attended": 0,
+            "adjustments": 0,
+            "remaining": 0
+          }
+        ],
+        "pending": 0
+      }
+    },
+    {
+      "name": "16堂课程和32条扣课实际保存",
+      "passed": true,
+      "saved": {
+        "label": "full",
+        "message": "请补录2026年A和B九月、十月、十一月每周六已经上的小班课，另加十月2日、4日、6日，每堂19:00到21:00，两人每次都出勤，每人扣1次。",
+        "clientRequestId": "d0fe53a5-bf71-4cfc-ab32-a37fcec8f941",
+        "httpStatus": 202,
+        "replayed": false,
+        "taskId": "cmxhr45o1000nacmk49ae3a5n",
+        "executionId": "cmxhr45o0000lacmkd8iql4vu",
+        "status": "succeeded",
+        "reply": "2026-12-11，A、B：已保存 16 堂历史小班课及逐人出勤；A已扣 16 次，剩余 -16 次；B已扣 16 次，剩余 -16 次。已存在的相同完课未重复扣课。；A剩余 -16 课时；B剩余 -16 课时"
+      },
+      "fullState": {
+        "schedules": [
+          {
+            "id": "cmxhr45u20013acmkvzwiqqop",
+            "status": "completed",
+            "scheduledStartTs": "2026-09-05T11:00:00.000Z",
+            "scheduledEndTs": "2026-09-05T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr45vx001qacmkq6puy4mw",
+            "status": "completed",
+            "scheduledStartTs": "2026-09-12T11:00:00.000Z",
+            "scheduledEndTs": "2026-09-12T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr45x9002dacmktyzme97e",
+            "status": "completed",
+            "scheduledStartTs": "2026-09-19T11:00:00.000Z",
+            "scheduledEndTs": "2026-09-19T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr45yg0030acmkcefebgcw",
+            "status": "completed",
+            "scheduledStartTs": "2026-09-26T11:00:00.000Z",
+            "scheduledEndTs": "2026-09-26T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr45zr003nacmkfkg78ky9",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-02T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-02T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr4616004aacmk6czr03c6",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-03T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-03T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr462h004xacmkkepbxtpa",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-04T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-04T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr463t005kacmkckfzzeto",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-06T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-06T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr46510067acmkkhwvigf7",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-10T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-10T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr466d006uacmk0jndmh77",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-17T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-17T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr467n007hacmkhyb9a6zu",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-24T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-24T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr468y0084acmkr3f50gp9",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-31T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-31T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr46aa008racmkoxoj0ynf",
+            "status": "completed",
+            "scheduledStartTs": "2026-11-07T11:00:00.000Z",
+            "scheduledEndTs": "2026-11-07T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr46bn009eacmkt7v0crb2",
+            "status": "completed",
+            "scheduledStartTs": "2026-11-14T11:00:00.000Z",
+            "scheduledEndTs": "2026-11-14T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr46cz00a1acmkfjpfj5ds",
+            "status": "completed",
+            "scheduledStartTs": "2026-11-21T11:00:00.000Z",
+            "scheduledEndTs": "2026-11-21T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr46ed00aoacmkgb9z15yq",
+            "status": "completed",
+            "scheduledStartTs": "2026-11-28T11:00:00.000Z",
+            "scheduledEndTs": "2026-11-28T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr45860003acmkbgqlt5li"
+              },
+              {
+                "studentId": "cmxhr458f0004acmkuhvgzqxr"
+              }
+            ]
+          }
+        ],
+        "entries": [
+          {
+            "id": "cmxhr45ur001aacmkpwaptl7a",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr45um0018acmk0ddt8zfi"
+          },
+          {
+            "id": "cmxhr45wc001xacmk3aydty6q",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr45wa001vacmk6s3gyq4v"
+          },
+          {
+            "id": "cmxhr45xo002kacmkdg8t57zu",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr45xm002iacmkp0guzqzg"
+          },
+          {
+            "id": "cmxhr45yv0037acmku4roin4d",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr45yt0035acmk9x74v9hv"
+          },
+          {
+            "id": "cmxhr4608003uacmkg906v3b2",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr4605003sacmk4puwtk9t"
+          },
+          {
+            "id": "cmxhr461m004hacmkw1f6myx5",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr461k004facmkimu7m6d8"
+          },
+          {
+            "id": "cmxhr462y0054acmkrgfb7rzg",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr462v0052acmkv3uirils"
+          },
+          {
+            "id": "cmxhr4647005racmk01xbgef4",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr4645005pacmk3ee18qtl"
+          },
+          {
+            "id": "cmxhr465g006eacmkhlaue3qn",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr465e006cacmkna5p9u91"
+          },
+          {
+            "id": "cmxhr466s0071acmkqk5tq3y9",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr466q006zacmkq2nnwrq7"
+          },
+          {
+            "id": "cmxhr4682007oacmklbyqcqyy",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr4680007macmkttwnuzk3"
+          },
+          {
+            "id": "cmxhr469d008bacmk8lssn3sr",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr469b0089acmkqetzbbrk"
+          },
+          {
+            "id": "cmxhr46aq008yacmku1bkr7n5",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr46an008wacmkju3amarz"
+          },
+          {
+            "id": "cmxhr46c2009lacmkn72zbo1f",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr46c0009jacmkdbjbf3zb"
+          },
+          {
+            "id": "cmxhr46de00a8acmkgkp0euqc",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr46dc00a6acmkuuz36i5p"
+          },
+          {
+            "id": "cmxhr46eu00avacmknh3grr0f",
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr46er00atacmkp61zpkwf"
+          },
+          {
+            "id": "cmxhr45v8001iacmkp8zbuj58",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr45v5001gacmkyxjsm9nx"
+          },
+          {
+            "id": "cmxhr45wl0025acmk3mbe8xyv",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr45wi0023acmkdu39hp46"
+          },
+          {
+            "id": "cmxhr45xv002sacmksa4exrz5",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr45xt002qacmkw0jpg149"
+          },
+          {
+            "id": "cmxhr45z3003facmk30wb1gey",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr45z1003dacmkeem93lh9"
+          },
+          {
+            "id": "cmxhr460h0042acmkfl6mpalx",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr460f0040acmkwnj8df8w"
+          },
+          {
+            "id": "cmxhr461t004pacmk3u0c0jow",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr461r004nacmk2mplpl7v"
+          },
+          {
+            "id": "cmxhr4636005cacmklnxy121n",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr4635005aacmkers9u7ux"
+          },
+          {
+            "id": "cmxhr464e005zacmkl4j266qw",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr464c005xacmkr4dl8d64"
+          },
+          {
+            "id": "cmxhr465o006macmkegrby04j",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr465m006kacmktyqntzgj"
+          },
+          {
+            "id": "cmxhr46700079acmk2clsufg4",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr466y0077acmkj19g6usy"
+          },
+          {
+            "id": "cmxhr468a007wacmkj98xew8o",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr4688007uacmk410m18z2"
+          },
+          {
+            "id": "cmxhr469l008jacmksneibsw9",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr469j008hacmk7mh7shw3"
+          },
+          {
+            "id": "cmxhr46ay0096acmki8s1tsgf",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr46av0094acmkcsl5wcb8"
+          },
+          {
+            "id": "cmxhr46ca009tacmk5kp2vcs6",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr46c8009racmk2bluu1ce"
+          },
+          {
+            "id": "cmxhr46dl00agacmk0qsmixo8",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr46dj00aeacmk2guobq8x"
+          },
+          {
+            "id": "cmxhr46f200b3acmke8eofbiq",
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr46f000b1acmkr72bi7y4"
+          }
+        ],
+        "balances": [
+          {
+            "studentId": "cmxhr45860003acmkbgqlt5li",
+            "name": "A",
+            "purchased": 0,
+            "attended": 16,
+            "adjustments": 0,
+            "remaining": -16
+          },
+          {
+            "studentId": "cmxhr458f0004acmkuhvgzqxr",
+            "name": "B",
+            "purchased": 0,
+            "attended": 16,
+            "adjustments": 0,
+            "remaining": -16
+          }
+        ],
+        "pending": 0
+      }
+    },
+    {
+      "name": "A、B各上16次，余额各-16",
+      "passed": true,
+      "balances": [
+        {
+          "studentId": "cmxhr45860003acmkbgqlt5li",
+          "name": "A",
+          "purchased": 0,
+          "attended": 16,
+          "adjustments": 0,
+          "remaining": -16
+        },
+        {
+          "studentId": "cmxhr458f0004acmkuhvgzqxr",
+          "name": "B",
+          "purchased": 0,
+          "attended": 16,
+          "adjustments": 0,
+          "remaining": -16
+        }
+      ]
+    },
+    {
+      "name": "课程日期逐堂与期望相同",
+      "passed": true
+    },
+    {
+      "name": "每堂两位学生、没有自动确认卡",
+      "passed": true
+    },
+    {
+      "name": "相同请求编号只回放，不重复接收执行",
+      "passed": true,
+      "duplicate": {
+        "label": "full",
+        "message": "请补录2026年A和B九月、十月、十一月每周六已经上的小班课，另加十月2日、4日、6日，每堂19:00到21:00，两人每次都出勤，每人扣1次。",
+        "clientRequestId": "d0fe53a5-bf71-4cfc-ab32-a37fcec8f941",
+        "httpStatus": 200,
+        "replayed": true,
+        "taskId": "cmxhr45o1000nacmk49ae3a5n",
+        "executionId": "cmxhr45o0000lacmkd8iql4vu",
+        "status": "succeeded",
+        "reply": "2026-12-11，A、B：已保存 16 堂历史小班课及逐人出勤；A已扣 16 次，剩余 -16 次；B已扣 16 次，剩余 -16 次。已存在的相同完课未重复扣课。；A剩余 -16 课时；B剩余 -16 课时"
+      }
+    },
+    {
+      "name": "相同明确原话换请求编号不重复扣课",
+      "passed": true,
+      "restated": {
+        "label": "full",
+        "message": "请补录2026年A和B九月、十月、十一月每周六已经上的小班课，另加十月2日、4日、6日，每堂19:00到21:00，两人每次都出勤，每人扣1次。",
+        "clientRequestId": "3b969750-5e19-44c3-a3de-381edb9be208",
+        "httpStatus": 202,
+        "replayed": false,
+        "taskId": "cmxhr46it00bnacmk666heecp",
+        "executionId": "cmxhr46is00blacmkc6p1k78t",
+        "status": "succeeded",
+        "reply": "2026-12-11，A、B：已保存 16 堂历史小班课及逐人出勤；A已扣 16 次，剩余 -16 次；B已扣 16 次，剩余 -16 次。已存在的相同完课未重复扣课。；A剩余 -16 课时；B剩余 -16 课时"
+      }
+    },
+    {
+      "name": "保存后可经正式查询工具回读",
+      "passed": true,
+      "count": {
+        "label": "full",
+        "message": "查询A和B的课时余额",
+        "clientRequestId": "039f3f53-11c5-4eda-8564-c1cbc0b2889d",
+        "httpStatus": 202,
+        "replayed": false,
+        "taskId": "cmxhr46r200c7acmktbbhzm8h",
+        "executionId": "cmxhr46r100c5acmkvoginbml",
+        "status": "succeeded",
+        "reply": "[{\"ok\":true,\"value\":{\"purchased\":0,\"attended\":16,\"adjustments\":0,\"remaining\":-16}},{\"ok\":true,\"value\":{\"purchased\":0,\"attended\":16,\"adjustments\":0,\"remaining\":-16}}]"
+      }
+    },
+    {
+      "name": "出勤缺失只问缺项，尚不写入",
+      "passed": true,
+      "missing": {
+        "label": "narrow",
+        "message": "请补录2026年A和B九月、十月、十一月每周六已经上的小班课，另加十月2日、4日、6日，每堂19:00到21:00。",
+        "clientRequestId": "560f00c6-2e3b-43f1-bdd8-8265c1553800",
+        "httpStatus": 202,
+        "replayed": false,
+        "taskId": "cmxhr471a00d9acmkcxf0ynq3",
+        "executionId": "cmxhr471900d7acmku74eai4h",
+        "status": "waiting_input",
+        "reply": "待补充：这批课是每堂都到齐吗？有缺勤的话，告诉我日期和学生就行。"
+      }
+    },
+    {
+      "name": "缩到月底仍不推测出勤，也不保存超范围课程",
+      "passed": true,
+      "cutoff": {
+        "label": "narrow",
+        "message": "那就录到十月底",
+        "clientRequestId": "5e86dff0-dd62-48da-8a6a-bc0f3dd52daa",
+        "httpStatus": 202,
+        "replayed": false,
+        "taskId": "cmxhr479b00dtacmkqm5mdmxx",
+        "executionId": "cmxhr479a00dracmkl7afi17t",
+        "status": "waiting_input",
+        "reply": "失败：这批日期超出老师指定的截止范围，尚未补录\n待补充：这批课是每堂都到齐吗？有缺勤的话，告诉我日期和学生就行。"
+      }
+    },
+    {
+      "name": "口语补出勤接续后，只保存12堂24条扣课",
+      "passed": true,
+      "attendance": {
+        "label": "narrow",
+        "message": "他俩一次没落，都按出勤记",
+        "clientRequestId": "21032d59-373d-4b59-bbcf-493c01451e81",
+        "httpStatus": 202,
+        "replayed": false,
+        "taskId": "cmxhr47hm00epacmkzgcwxr77",
+        "executionId": "cmxhr47hm00enacmkv33z04gr",
+        "status": "succeeded",
+        "reply": "2026-12-11，A、B：已保存 12 堂历史小班课及逐人出勤；A已扣 12 次，剩余 -12 次；B已扣 12 次，剩余 -12 次。已存在的相同完课未重复扣课。；A剩余 -12 课时；B剩余 -12 课时"
+      },
+      "narrowed": {
+        "schedules": [
+          {
+            "id": "cmxhr47o600fhacmkjs9udqss",
+            "status": "completed",
+            "scheduledStartTs": "2026-09-05T11:00:00.000Z",
+            "scheduledEndTs": "2026-09-05T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr47q900g4acmk2reitv57",
+            "status": "completed",
+            "scheduledStartTs": "2026-09-12T11:00:00.000Z",
+            "scheduledEndTs": "2026-09-12T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr47rk00gracmkgoo9qe1x",
+            "status": "completed",
+            "scheduledStartTs": "2026-09-19T11:00:00.000Z",
+            "scheduledEndTs": "2026-09-19T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr47sr00heacmkq26h3o8j",
+            "status": "completed",
+            "scheduledStartTs": "2026-09-26T11:00:00.000Z",
+            "scheduledEndTs": "2026-09-26T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr47tz00i1acmk5f25uhlu",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-02T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-02T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr47v900ioacmkidssshpd",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-03T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-03T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr47wh00jbacmkwcwdz1jo",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-04T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-04T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr47xt00jyacmk26hhtox4",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-06T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-06T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr47z100klacmkz0iddrb5",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-10T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-10T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr480f00l8acmkqwuyx9d8",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-17T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-17T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr481n00lvacmk5gkk1425",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-24T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-24T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          },
+          {
+            "id": "cmxhr482t00miacmk7vmcclcm",
+            "status": "completed",
+            "scheduledStartTs": "2026-10-31T11:00:00.000Z",
+            "scheduledEndTs": "2026-10-31T13:00:00.000Z",
+            "participants": [
+              {
+                "studentId": "cmxhr470v00d3acmkyicd391d"
+              },
+              {
+                "studentId": "cmxhr470y00d4acmksapdd018"
+              }
+            ]
+          }
+        ],
+        "entries": [
+          {
+            "id": "cmxhr47ow00foacmk2nkvbo3w",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47os00fmacmkfrettcjl"
+          },
+          {
+            "id": "cmxhr47qp00gbacmkafr98ktv",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47qn00g9acmkkuv31tj3"
+          },
+          {
+            "id": "cmxhr47rz00gyacmk96r8vrnf",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47rw00gwacmkn43smax7"
+          },
+          {
+            "id": "cmxhr47t800hlacmki2bcsrlo",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47t600hjacmkcpqxk541"
+          },
+          {
+            "id": "cmxhr47ub00i8acmk2aig939s",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47u900i6acmkexim9y3i"
+          },
+          {
+            "id": "cmxhr47vn00ivacmkt9avg5z6",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47vl00itacmk5mogwyzd"
+          },
+          {
+            "id": "cmxhr47wx00jiacmklv6iu3qz",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47wv00jgacmk6avciqv6"
+          },
+          {
+            "id": "cmxhr47y700k5acmkvtqs2r3d",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47y500k3acmkwr8twm28"
+          },
+          {
+            "id": "cmxhr47zf00ksacmkwrj5vbtu",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47zd00kqacmkxn78oue8"
+          },
+          {
+            "id": "cmxhr480v00lfacmkl8pi2fwv",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr480t00ldacmkr77xmakh"
+          },
+          {
+            "id": "cmxhr482100m2acmkpbznez12",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr481y00m0acmksjsujcic"
+          },
+          {
+            "id": "cmxhr483700mpacmk1yjsq4cx",
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr483400mnacmkpgzbl57j"
+          },
+          {
+            "id": "cmxhr47pg00fwacmkczo2r0ce",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47pe00fuacmkru3yabat"
+          },
+          {
+            "id": "cmxhr47qz00gjacmki7kp0stv",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47qw00ghacmkrhd0w1f1"
+          },
+          {
+            "id": "cmxhr47s700h6acmkkztgfxqu",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47s400h4acmk6hcjahdv"
+          },
+          {
+            "id": "cmxhr47tf00htacmkfkk62v8s",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47te00hracmki3vfv55f"
+          },
+          {
+            "id": "cmxhr47um00igacmk4get6459",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47ui00ieacmkhlxf8w0b"
+          },
+          {
+            "id": "cmxhr47vu00j3acmkcwstzf8j",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47vs00j1acmkwzwgdmqo"
+          },
+          {
+            "id": "cmxhr47x500jqacmkfq0rdr5u",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47x300joacmk4prp07ai"
+          },
+          {
+            "id": "cmxhr47yf00kdacmkz4onuuej",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47yd00kbacmkyh2ikfck"
+          },
+          {
+            "id": "cmxhr47zn00l0acmkl5gvbr08",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr47zl00kyacmkpxy3vhg3"
+          },
+          {
+            "id": "cmxhr481200lnacmk56dp8gsz",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr481000llacmk99hd9zui"
+          },
+          {
+            "id": "cmxhr482900maacmkw4lrjhfg",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr482700m8acmku9mi33qz"
+          },
+          {
+            "id": "cmxhr483e00mxacmkv21j23s1",
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "lessonDelta": -1,
+            "entryType": "attendance_deduction",
+            "lessonId": "cmxhr483c00mvacmkcnm6biz2"
+          }
+        ],
+        "balances": [
+          {
+            "studentId": "cmxhr470v00d3acmkyicd391d",
+            "name": "A",
+            "purchased": 0,
+            "attended": 12,
+            "adjustments": 0,
+            "remaining": -12
+          },
+          {
+            "studentId": "cmxhr470y00d4acmksapdd018",
+            "name": "B",
+            "purchased": 0,
+            "attended": 12,
+            "adjustments": 0,
+            "remaining": -12
+          }
+        ],
+        "pending": 0
+      }
+    },
+    {
+      "name": "缩范围后的11月课程一堂未写",
+      "passed": true
+    },
+    {
+      "name": "另一合成教师不能读取原任务",
+      "passed": true
+    }
+  ],
+  "turns": [
+    {
+      "label": "full",
+      "message": "本地部署验证一下，我有AB两个学生，9月的每周六，10月的每周六，11月的每周六，再加上10月国庆期间的二四六，都有课，就按这个强度测试一下",
+      "clientRequestId": "cee2c31b-35e8-4b98-9dea-7c50871dbe97",
+      "httpStatus": 202,
+      "replayed": false,
+      "taskId": "cmxhr45930009acmk3swexsl0",
+      "executionId": "cmxhr45910007acmkdziyam9v",
+      "status": "waiting_input",
+      "reply": "本地合成验证：先确认2026年、国庆10月2/4/6号，共16堂。尚未登记出勤或扣课；请补充每堂时间、是否上过、出勤与扣次。"
+    },
+    {
+      "label": "full",
+      "message": "请补录2026年A和B九月、十月、十一月每周六已经上的小班课，另加十月2日、4日、6日，每堂19:00到21:00，两人每次都出勤，每人扣1次。",
+      "clientRequestId": "d0fe53a5-bf71-4cfc-ab32-a37fcec8f941",
+      "httpStatus": 202,
+      "replayed": false,
+      "taskId": "cmxhr45o1000nacmk49ae3a5n",
+      "executionId": "cmxhr45o0000lacmkd8iql4vu",
+      "status": "succeeded",
+      "reply": "2026-12-11，A、B：已保存 16 堂历史小班课及逐人出勤；A已扣 16 次，剩余 -16 次；B已扣 16 次，剩余 -16 次。已存在的相同完课未重复扣课。；A剩余 -16 课时；B剩余 -16 课时"
+    },
+    {
+      "label": "full",
+      "message": "请补录2026年A和B九月、十月、十一月每周六已经上的小班课，另加十月2日、4日、6日，每堂19:00到21:00，两人每次都出勤，每人扣1次。",
+      "clientRequestId": "d0fe53a5-bf71-4cfc-ab32-a37fcec8f941",
+      "httpStatus": 200,
+      "replayed": true,
+      "taskId": "cmxhr45o1000nacmk49ae3a5n",
+      "executionId": "cmxhr45o0000lacmkd8iql4vu",
+      "status": "succeeded",
+      "reply": "2026-12-11，A、B：已保存 16 堂历史小班课及逐人出勤；A已扣 16 次，剩余 -16 次；B已扣 16 次，剩余 -16 次。已存在的相同完课未重复扣课。；A剩余 -16 课时；B剩余 -16 课时"
+    },
+    {
+      "label": "full",
+      "message": "请补录2026年A和B九月、十月、十一月每周六已经上的小班课，另加十月2日、4日、6日，每堂19:00到21:00，两人每次都出勤，每人扣1次。",
+      "clientRequestId": "3b969750-5e19-44c3-a3de-381edb9be208",
+      "httpStatus": 202,
+      "replayed": false,
+      "taskId": "cmxhr46it00bnacmk666heecp",
+      "executionId": "cmxhr46is00blacmkc6p1k78t",
+      "status": "succeeded",
+      "reply": "2026-12-11，A、B：已保存 16 堂历史小班课及逐人出勤；A已扣 16 次，剩余 -16 次；B已扣 16 次，剩余 -16 次。已存在的相同完课未重复扣课。；A剩余 -16 课时；B剩余 -16 课时"
+    },
+    {
+      "label": "full",
+      "message": "查询A和B的课时余额",
+      "clientRequestId": "039f3f53-11c5-4eda-8564-c1cbc0b2889d",
+      "httpStatus": 202,
+      "replayed": false,
+      "taskId": "cmxhr46r200c7acmktbbhzm8h",
+      "executionId": "cmxhr46r100c5acmkvoginbml",
+      "status": "succeeded",
+      "reply": "[{\"ok\":true,\"value\":{\"purchased\":0,\"attended\":16,\"adjustments\":0,\"remaining\":-16}},{\"ok\":true,\"value\":{\"purchased\":0,\"attended\":16,\"adjustments\":0,\"remaining\":-16}}]"
+    },
+    {
+      "label": "narrow",
+      "message": "请补录2026年A和B九月、十月、十一月每周六已经上的小班课，另加十月2日、4日、6日，每堂19:00到21:00。",
+      "clientRequestId": "560f00c6-2e3b-43f1-bdd8-8265c1553800",
+      "httpStatus": 202,
+      "replayed": false,
+      "taskId": "cmxhr471a00d9acmkcxf0ynq3",
+      "executionId": "cmxhr471900d7acmku74eai4h",
+      "status": "waiting_input",
+      "reply": "待补充：这批课是每堂都到齐吗？有缺勤的话，告诉我日期和学生就行。"
+    },
+    {
+      "label": "narrow",
+      "message": "那就录到十月底",
+      "clientRequestId": "5e86dff0-dd62-48da-8a6a-bc0f3dd52daa",
+      "httpStatus": 202,
+      "replayed": false,
+      "taskId": "cmxhr479b00dtacmkqm5mdmxx",
+      "executionId": "cmxhr479a00dracmkl7afi17t",
+      "status": "waiting_input",
+      "reply": "失败：这批日期超出老师指定的截止范围，尚未补录\n待补充：这批课是每堂都到齐吗？有缺勤的话，告诉我日期和学生就行。"
+    },
+    {
+      "label": "narrow",
+      "message": "他俩一次没落，都按出勤记",
+      "clientRequestId": "21032d59-373d-4b59-bbcf-493c01451e81",
+      "httpStatus": 202,
+      "replayed": false,
+      "taskId": "cmxhr47hm00epacmkzgcwxr77",
+      "executionId": "cmxhr47hm00enacmkv33z04gr",
+      "status": "succeeded",
+      "reply": "2026-12-11，A、B：已保存 12 堂历史小班课及逐人出勤；A已扣 12 次，剩余 -12 次；B已扣 12 次，剩余 -12 次。已存在的相同完课未重复扣课。；A剩余 -12 课时；B剩余 -12 课时"
+    }
+  ],
+  "accounts": [
+    {
+      "label": "full",
+      "email": "ab-full-773452@example.test",
+      "teacherId": "cmxhr456j0000acmkniuuu54d",
+      "studentIds": [
+        "cmxhr45860003acmkbgqlt5li",
+        "cmxhr458f0004acmkuhvgzqxr"
+      ]
+    },
+    {
+      "label": "narrow",
+      "email": "ab-narrow-f676fb@example.test",
+      "teacherId": "cmxhr470p00d0acmkar0dfoz6",
+      "studentIds": [
+        "cmxhr470v00d3acmkyicd391d",
+        "cmxhr470y00d4acmksapdd018"
+      ]
+    }
+  ],
+  "finishedAt": "2026-12-10T16:08:19.311Z",
+  "summary": {
+    "passed": 14,
+    "full": {
+      "courses": 16,
+      "ledgerEntries": 32,
+      "attendedPerStudent": 16
+    },
+    "narrow": {
+      "courses": 12,
+      "ledgerEntries": 24,
+      "attendedPerStudent": 12
+    },
+    "baseUrl": "http://127.0.0.1:17834",
+    "liveModel": false
+  }
+}
