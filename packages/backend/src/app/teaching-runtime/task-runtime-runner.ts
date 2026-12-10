@@ -21,6 +21,7 @@ import { createTeachingRegistry } from './create-teaching-registry.js';
 import { historyBackfillContinuation } from './history-backfill-continuation.js';
 import { SHARED_HISTORICAL_COMPLETION_TOOL } from './shared-historical-completion-proposal.js';
 import { object } from './deferred-intent-format.js';
+import { assessTeachingRequest } from './teaching-request-policy.js';
 import { toTaskRuntimeAvailability, type TeachingRuntimeCheckpoint, type TeachingRuntimeDriver, type TeachingRuntimeError } from './runtime-driver.js';
 import { sourceRefsFromQuery } from '../../features/teaching-tasks/teaching-task-sources.js';
 import { createTeacherPreferencesService } from '../../features/teacher-preferences/teacher-preferences-service.js';
@@ -514,6 +515,13 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
           output.value.reply = [...directResults.values(), ...pending, ...issues].join('\n');
           itemPartial = directResults.size > 0 || hadToolError && output.value.status === 'succeeded';
           if (!itemPartial) output.value.status = 'waiting_input';
+        }
+        // A model completion sentence is not a write receipt. This affects only
+        // the result projection; it never grants tools or replays an operation.
+        if (!directResults.size && !preparedIds.size && !itemIssues.size && assessTeachingRequest(message).writes.length > 0
+          && /已(?:经)?(?:保存|登记|记账|扣课)|全部(?:办好|完成)/u.test(output.value.reply)) {
+          output.value.reply = '本轮未取得保存回执，尚不能确认业务已保存。请先核对相关资料，避免重复办理。';
+          output.value.status = 'waiting_input';
         }
         const outputCheckpoint = validCheckpoint(
           output.value.checkpoint,

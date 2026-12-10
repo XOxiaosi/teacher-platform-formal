@@ -11,6 +11,30 @@ const cipher = createFieldCipher(loadEncryptionKey().key);
 beforeAll(async () => { database = await createIsolatedPostgres(); });
 afterAll(async () => { await database?.cleanup(); });
 describe('逐项保存回执', () => {
+  it.each([
+    { message: '新增学生合成小吴', reply: '学生已保存，全部办好了', expected: 'waiting_input' },
+    { message: '查看学生名单', reply: '当前没有学生。', expected: 'succeeded' },
+  ])('没有业务回执时如实报告：$message', async ({ message, reply, expected }) => {
+    const prisma = database.prisma, teacherId = `no-receipt-${randomUUID()}`;
+    const tasks = createTeachingTaskService({ prisma, cipher, runtimeAvailability: 'test_only' });
+    const conversation = await tasks.createConversation({ teacherId });
+    if (!conversation.ok) throw new Error('conversation');
+    const accepted = await tasks.receiveMessage({ teacherId, conversationId: conversation.value.id, clientRequestId: randomUUID(), message });
+    if (!accepted.ok) throw new Error('receive');
+    const runner = createTeachingTaskRuntimeRunner({ prisma, cipher, tasks, actionTokenSigner: createActionTokenSigner({ secret: randomBytes(32) }),
+      driver: { availability: 'test', runtimeVersion: 'dsh-v1', async run(input) {
+        return ok({ reply, status: 'succeeded', sessionRef: `synthetic:${input.taskId}`, checkpoint: null,
+          cost: { modelCalls: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0, synthetic: true } });
+      } } });
+    expect(await runner.run({ teacherId, taskId: accepted.value.task.id })).toMatchObject({ ok: true, value: { status: expected } });
+    const execution = await prisma.agentExecution.findUniqueOrThrow({ where: { id: accepted.value.receipt.executionId } });
+    const savedReply = decryptFieldValue(cipher, execution.reply!);
+    if (expected === 'waiting_input') {
+      expect(savedReply).toContain('未取得保存回执'); expect(savedReply).not.toContain('全部办好了');
+    } else expect(savedReply).toBe(reply);
+    expect(await prisma.student.count({ where: { teacherId } })).toBe(0);
+    expect(await prisma.aiWriteReceipt.count({ where: { teacherId } })).toBe(0);
+  });
   it('两次同工具写入均报告，失败和待补不被模型成功话术覆盖', async () => {
     const prisma = database.prisma;
     const teacherId = `results-${randomUUID()}`;
