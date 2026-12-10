@@ -1,0 +1,47 @@
+{
+  "task": "ASSISTANT-20261210-D1-D3",
+  "originalProjectLogBytesPreserved": true,
+  "onlyTaskEntryStagedInProjectLog": true,
+  "files": {
+    "packages/admin/src/app/AdminShell.tsx": {
+      "sha256": "972d6f4ffd92aba590cbb2b6a4ea15b1e741200f0287fac1c2ebc73580277099",
+      "unchanged": true
+    },
+    "packages/admin/src/main.tsx": {
+      "sha256": "79d111efc61fa4deb6c94208f7bcaa244e386bf923e94866695efd5c557f5232",
+      "unchanged": true
+    },
+    "packages/admin/src/pages/OverviewPlaceholder.tsx": {
+      "sha256": "9ccadeb79209b245d1c1441d03807a801443d6ee6239f1aee040a5672737cf95",
+      "unchanged": true
+    },
+    "packages/admin/src/styles/admin-usage.css": {
+      "sha256": "eae62a21d86dd8787c61960d1420dd2634732931761e68ebcc930c7e60358b84",
+      "unchanged": true
+    },
+    "packages/admin/src/styles/admin.css": {
+      "sha256": "b598640c0e68530c4761b4760722c7eeff1de773096db994b06de2ebf226d7e3",
+      "unchanged": true
+    },
+    "packages/admin/src/styles/feedback-board.css": {
+      "sha256": "516c41a8f6c7b3e42672757b8fae126842c50de476d5fa2d5ece881b30751915",
+      "unchanged": true
+    },
+    "packages/admin/src/styles/admin-pages.css": {
+      "sha256": "219b0eb82aff61f7f267affbd7b912e72203d9ceabc2a0380a5823c709c1c325",
+      "unchanged": true
+    },
+    "packages/admin/src/styles/base.css": {
+      "sha256": "a134dfd3ebcce39249b8f4a2edbd20ab54645c14cf3242290b4bdaed960d8363",
+      "unchanged": true
+    },
+    "packages/admin/src/styles/components-card.css": {
+      "sha256": "de44290d92f29165e53f57dd9eb445207d516ce3efb8a381e985a794787eb2ce",
+      "unchanged": true
+    },
+    "packages/admin/src/styles/components.css": {
+      "sha256": "89f93f3669983422f2adbc3eec8da1be5e8fe057a25a63e7a0dda9d17ed53cd7",
+      "unchanged": true
+    }
+  }
+}
