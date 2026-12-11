@@ -51,6 +51,7 @@ describe('逐项保存回执', () => {
   it.each([
     { message: '新增学生合成小吴', reply: '学生已保存，全部办好了', expected: 'waiting_input' },
     { message: '查看学生名单', reply: '当前没有学生。', expected: 'succeeded' },
+    { message: '学生名单已确认，请继续。', reply: '已根据已保存的上下文继续完成。', expected: 'succeeded' },
   ])('没有业务回执时如实报告：$message', async ({ message, reply, expected }) => {
     const prisma = database.prisma, teacherId = `no-receipt-${randomUUID()}`;
     const tasks = createTeachingTaskService({ prisma, cipher, runtimeAvailability: 'test_only' });

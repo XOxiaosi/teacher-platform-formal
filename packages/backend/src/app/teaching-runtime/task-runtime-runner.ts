@@ -521,7 +521,7 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
         // A model completion sentence is not a write receipt. This affects only
         // the result projection; it never grants tools or replays an operation.
         if (!directResults.size && !preparedIds.size && !itemIssues.size && assessTeachingRequest(message).writes.length > 0
-          && /已(?:经)?(?:保存|登记|记账|扣课)|全部(?:办好|完成)/u.test(output.value.reply)) {
+          && claimsCompletedWrite(output.value.reply)) {
           output.value.reply = '本轮未取得保存回执，尚不能确认业务已保存。请先核对相关资料，避免重复办理。';
           output.value.status = 'waiting_input';
         }
@@ -562,6 +562,11 @@ export function createTeachingTaskRuntimeRunner(options: TeachingTaskRuntimeRunn
       }
     },
   };
+}
+
+function claimsCompletedWrite(reply: string): boolean {
+  return /(?:已经?|都|均|全部)?(?:保存|登记|记账|扣课)(?:好|完成|成功|完毕|了|啦|\d+|[一二三四五六七八九十百]+(?:堂|条|项|次))?(?:[，。！？!?\s]|$)|全部(?:办好|完成)(?:了|啦)?(?:[，。！？!?\s]|$)/u
+    .test(reply);
 }
 
 
